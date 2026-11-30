@@ -18,7 +18,7 @@
     <PackageProjectUrl>https://redbase.app</PackageProjectUrl>
     <RepositoryUrl>https://github.com/redbase-app/redb-route</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <Version>4.7.7</Version>
-    <PackageVersion>4.7.7</PackageVersion>
+    <Version>4.7.8</Version>
+    <PackageVersion>4.7.8</PackageVersion>
   </PropertyGroup>
 </Project>

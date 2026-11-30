@@ -21,14 +21,19 @@ namespace redb.Route.Tests.Llm.Storage;
 /// A second redb Pro instance in a database of its own, next to the default one of <see cref="StorageProFixture"/>: the
 /// "agent memory" database of a host that keeps the agent's data apart from its business data. Registered on a route
 /// context under <see cref="Name"/> with <see cref="AttachTo"/>, so <c>?redb=</c> and a registration name can pick it.
-/// The same provider as the default instance (<c>REDB_PROVIDER</c>); the database is created when it is missing.
+/// The same provider as the default instance (<c>REDB_PROVIDER</c>); the database is created when it is missing. On a
+/// server its name is the default database's with <see cref="Suffix"/> (<c>redb</c> gives <c>redb_agent_memory</c>), so a
+/// run that points the default connection string at a database of its own gets a named database of its own too.
 /// </summary>
 public sealed class NamedRedbFixture : IAsyncLifetime
 {
     /// <summary>The name the instance is registered under.</summary>
     public const string Name = "agent-memory";
 
-    private const string Database = "redb_llm_agent_memory";
+    /// <summary>Appended to the default database's name for the named instance's database on a server.</summary>
+    public const string Suffix = "_agent_memory";
+
+    private const string SqliteFile = "redb_llm_agent_memory.db";
 
     private ServiceProvider? _services;
 
@@ -50,8 +55,8 @@ public sealed class NamedRedbFixture : IAsyncLifetime
             {
                 var cs = new NpgsqlConnectionStringBuilder(
                     global::redb.Route.Tests.Shared.TestDatabases.Postgres(config.GetConnectionString("Postgres")!));
+                cs.Database += Suffix;
                 await EnsurePostgresDatabaseAsync(cs);
-                cs.Database = Database;
                 services.AddRedbPro(o => o.UsePostgres(cs.ConnectionString).Configure(Settings));
                 break;
             }
@@ -59,13 +64,13 @@ public sealed class NamedRedbFixture : IAsyncLifetime
             {
                 var cs = new SqlConnectionStringBuilder(
                     global::redb.Route.Tests.Shared.TestDatabases.MsSql(config.GetConnectionString("MsSql")!));
+                cs.InitialCatalog += Suffix;
                 await EnsureMsSqlDatabaseAsync(cs);
-                cs.InitialCatalog = Database;
                 services.AddRedbPro(o => o.UseMsSql(cs.ConnectionString).Configure(Settings));
                 break;
             }
             default:
-                services.AddRedbPro(o => o.UseSqlite($"Data Source={Database}.db").Configure(Settings));
+                services.AddRedbPro(o => o.UseSqlite($"Data Source={SqliteFile}").Configure(Settings));
                 break;
         }
 
@@ -92,24 +97,26 @@ public sealed class NamedRedbFixture : IAsyncLifetime
 
     private static async Task EnsurePostgresDatabaseAsync(NpgsqlConnectionStringBuilder target)
     {
+        var database = target.Database!;
         var admin = new NpgsqlConnectionStringBuilder(target.ConnectionString) { Database = "postgres" };
         await using var connection = new NpgsqlConnection(admin.ConnectionString);
         await connection.OpenAsync();
         await using var exists = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = @n", connection);
-        exists.Parameters.AddWithValue("n", Database);
+        exists.Parameters.AddWithValue("n", database);
         if (await exists.ExecuteScalarAsync() is null)
         {
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{Database}\"", connection);
+            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", connection);
             await create.ExecuteNonQueryAsync();
         }
     }
 
     private static async Task EnsureMsSqlDatabaseAsync(SqlConnectionStringBuilder target)
     {
+        var database = target.InitialCatalog;
         var admin = new SqlConnectionStringBuilder(target.ConnectionString) { InitialCatalog = "master" };
         await using var connection = new SqlConnection(admin.ConnectionString);
         await connection.OpenAsync();
-        await using var create = new SqlCommand($"IF DB_ID(N'{Database}') IS NULL CREATE DATABASE [{Database}]", connection);
+        await using var create = new SqlCommand($"IF DB_ID(N'{database}') IS NULL CREATE DATABASE [{database}]", connection);
         await create.ExecuteNonQueryAsync();
     }
 

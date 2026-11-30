@@ -65,6 +65,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Pending changes live in `changelog/unreleased/` until the release; `pwsh scripts/changelog.ps1 -Preview` shows them.
 
+## [4.7.8] — 2026-11-30
+
+### Changed
+
+- **Route 4.7.8 is built on redb 4.7.8.** Route's own code is unchanged; the shared connector bundles are rebuilt at
+  4.7.8 and the VS Code extension stays 0.2.30. A database needs no conversion step.
+
 ## [4.7.7] — 2026-11-28
 
 ### Changed
