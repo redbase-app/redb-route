@@ -535,8 +535,10 @@ public static class XmlRouteSchema
                 new XElement(Xs + "restriction", new XAttribute("base", "xs:string"),
                     new XElement(Xs + "pattern", new XAttribute("value", "[a-[a]]")))));
 
+    // An option group member (SearchTerm.Subject) is written with every segment camelCase: searchTerm.subject.
     private static string CamelCase(string name)
-        => name.Length > 0 && char.IsUpper(name[0]) ? char.ToLowerInvariant(name[0]) + name[1..] : name;
+        => string.Join('.', name.Split('.').Select(part =>
+            part.Length > 0 && char.IsUpper(part[0]) ? char.ToLowerInvariant(part[0]) + part[1..] : part));
 
     private static XElement Attribute(AttributeSpec spec)
     {

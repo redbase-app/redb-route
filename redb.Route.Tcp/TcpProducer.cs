@@ -75,11 +75,7 @@ public sealed class TcpProducer : ConnectableProducer
 
         try
         {
-#if NET9_0_OR_GREATER
             return X509CertificateLoader.LoadPkcs12FromFile(_options.ClientCertPath, _options.ClientCertPassword);
-#else
-            return new X509Certificate2(_options.ClientCertPath, _options.ClientCertPassword);
-#endif
         }
         catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
         {

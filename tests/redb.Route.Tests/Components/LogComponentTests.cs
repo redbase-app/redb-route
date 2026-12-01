@@ -53,12 +53,52 @@ public class LogComponentTests
         opts.Level.Should().Be("Warning");
     }
 
-    [Fact]
-    public void Options_Level_FallsBackToInformation_ForInvalidLevel()
+    [Theory]
+    [InlineData("Trace", LogLevel.Trace)]
+    [InlineData("Debug", LogLevel.Debug)]
+    [InlineData("Information", LogLevel.Information)]
+    [InlineData("Warning", LogLevel.Warning)]
+    [InlineData("Error", LogLevel.Error)]
+    [InlineData("Critical", LogLevel.Critical)]
+    [InlineData("None", LogLevel.None)]
+    [InlineData("information", LogLevel.Information)]
+    [InlineData("TRACE", LogLevel.Trace)]
+    [InlineData("DEBUG", LogLevel.Debug)]
+    [InlineData("INFO", LogLevel.Information)]
+    [InlineData("WARN", LogLevel.Warning)]
+    [InlineData("ERROR", LogLevel.Error)]
+    [InlineData("OFF", LogLevel.None)]
+    [InlineData("warn", LogLevel.Warning)]
+    [InlineData("Off", LogLevel.None)]
+    public void Level_TakesTheDotNetAndTheCamelNames_InAnyCase(string name, LogLevel expected)
     {
-        var opts = new LogEndpointOptions { Level = "InvalidLevel" };
-        // Invalid level stored as-is; producer handles fallback
-        opts.Level.Should().Be("InvalidLevel");
+        var endpoint = (LogEndpoint)new LogComponent().CreateEndpoint(EndpointUriParser.Parse($"log://lvl-{name}?level={name}"));
+
+        endpoint.LogOptions.ParsedLevel.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("Info2")]
+    [InlineData("Notice")]
+    [InlineData("2")]
+    [InlineData("Verbose")]
+    public void Level_RefusesAnyOtherName_WhenTheEndpointIsCreated(string name)
+    {
+        var act = () => new LogComponent().CreateEndpoint(EndpointUriParser.Parse($"log://bad-{name}?level={name}"));
+
+        act.Should().Throw<ArgumentException>()
+            .WithMessage($"*level '{name}' is not a log level*INFO, WARN, ERROR, OFF*");
+    }
+
+    [Fact]
+    public async Task ARouteWithAnUnknownLevel_DoesNotStart()
+    {
+        await using var context = new RouteContext();
+        context.AddRoutes(r => r.From("direct://bad-level").To("log://bad?level=Notice"));
+
+        var act = () => context.Start();
+
+        await act.Should().ThrowAsync<Exception>();
     }
 
     [Fact]

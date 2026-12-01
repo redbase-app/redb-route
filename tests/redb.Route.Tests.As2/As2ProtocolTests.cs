@@ -18,12 +18,13 @@ namespace redb.Route.Tests.As2;
 /// </summary>
 public class As2ProtocolTests
 {
-    private static async Task<(RouteContext Context, System.Collections.Concurrent.ConcurrentQueue<IDictionary<string, object?>> Routed, int Port)> StartReceiver()
+    private static async Task<(RouteContext Context, System.Collections.Concurrent.ConcurrentQueue<IDictionary<string, object?>> Routed, int Port)> StartReceiver(
+        Action<As2ConnectionFactory>? configure = null)
     {
         var port = FreePort();
         var context = new RouteContext();
         context.AddComponent(new As2Component());
-        context.AddToRegistry("recv", Receiver());
+        context.AddToRegistry("recv", Receiver(configure));
         var routed = new System.Collections.Concurrent.ConcurrentQueue<IDictionary<string, object?>>();
         context.AddRoutes(r => r.From(As2Dsl.Receive("/in").Host("127.0.0.1").Port(port).ConnectionFactory("recv"))
             .Process(e => routed.Enqueue(new Dictionary<string, object?>(e.In.Headers, StringComparer.OrdinalIgnoreCase))));
@@ -94,6 +95,78 @@ public class As2ProtocolTests
             await response.Content.ReadAsByteArrayAsync(), new As2CryptoEngine(), Cert);
         mdn.ReceivedMic!.Value.Algorithm.Should().Be("sha-384");
         mdn.SignatureValid.Should().BeTrue();
+    }
+
+    private static MdnParser.MdnResult ParseMdn(HttpResponseMessage response) => MdnParser.Parse(
+        response.Content.Headers.ContentType!.ToString(),
+        response.Content.Headers.TryGetValues("Content-Transfer-Encoding", out var v) ? string.Join(",", v) : null,
+        response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult(), new As2CryptoEngine(), Cert);
+
+    [Theory]
+    [InlineData("signed-receipt-protocol=required, pkcs7-signature; signed-receipt-micalg=required, sha-0, gost", "unsupported MIC-algorithms")]
+    [InlineData("signed-receipt-protocol=required, pgp-signature; signed-receipt-micalg=optional, sha-256", "unsupported format")]
+    public async Task Message_RequiringAReceiptOptionThisReceiverLacks_GetsAFailedMdn_AndIsNotProcessed(string options, string failure)
+    {
+        // RFC 4130 §7.5.3: a required option that cannot be honoured is answered failed/Failure, the content not processed.
+        var (context, routed, port) = await StartReceiver();
+        await using var _ = context;
+
+        var response = await PostAsync(port, "/in", BuildMessage("PO*REQUIRED~", Cert, Cert),
+            new Dictionary<string, string?> { ["Disposition-Notification-Options"] = options });
+
+        routed.Should().BeEmpty();
+        response.Content.Headers.ContentType!.MediaType.Should().Be("multipart/report", "no receipt as asked can be made, so it is not signed");
+        var mdn = ParseMdn(response);
+        mdn.Disposition.Should().Be($"automatic-action/MDN-sent-automatically; failed/Failure: {failure}");
+        mdn.IsPositive.Should().BeFalse();
+        mdn.ReceivedMic.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Message_WithAnOptionalMicAlgorithmThisReceiverLacks_IsProcessed_WithTheAgreementsAlgorithm()
+    {
+        var (context, routed, port) = await StartReceiver();
+        await using var _ = context;
+
+        var response = await PostAsync(port, "/in", BuildMessage("PO*OPTIONAL~", Cert, Cert),
+            new Dictionary<string, string?>
+            {
+                ["Disposition-Notification-Options"] = "signed-receipt-protocol=optional, pkcs7-signature; signed-receipt-micalg=optional, sha-0",
+            });
+
+        routed.Should().ContainSingle();
+        var mdn = ParseMdn(response);
+        mdn.IsPositive.Should().BeTrue();
+        mdn.SignatureValid.Should().BeTrue();
+        mdn.ReceivedMic!.Value.Algorithm.Should().Be("sha-256");
+    }
+
+    [Theory]
+    [InlineData("required", false)]
+    [InlineData("optional", true)]
+    public async Task SignedReceipt_WithoutACertificateOfOurs_FailsWhenRequired_AndGoesUnsignedWhenOptional(string importance, bool processed)
+    {
+        // An agreement without signing, encryption or signed MDNs needs no certificate of ours; a signed receipt then
+        // cannot be made. Required: failed/Failure: unsupported format (RFC 4130 §7.5.3). Optional: processed, unsigned.
+        var (context, routed, port) = await StartReceiver(f =>
+        {
+            f.OurCertificate = null; f.PartnerCertificate = null;
+            f.Sign = false; f.Encrypt = false; f.SignedMdn = false;
+        });
+        await using var _ = context;
+
+        var response = await PostAsync(port, "/in", BuildMessage("PO*NOCERT~", null, null),
+            new Dictionary<string, string?>
+            {
+                ["Disposition-Notification-Options"] = $"signed-receipt-protocol={importance}, pkcs7-signature; signed-receipt-micalg={importance}, sha-256",
+            });
+
+        routed.Should().HaveCount(processed ? 1 : 0);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("multipart/report");
+        var mdn = ParseMdn(response);
+        mdn.Disposition.Should().Be(processed
+            ? "automatic-action/MDN-sent-automatically; processed"
+            : "automatic-action/MDN-sent-automatically; failed/Failure: unsupported format");
     }
 
     [Fact]

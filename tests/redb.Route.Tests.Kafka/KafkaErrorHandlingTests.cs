@@ -154,7 +154,7 @@ public sealed class KafkaErrorHandlingTests : IAsyncLifetime
 
         var groupId = $"g-{Guid.NewGuid():N}";
         var endpoint = CreateEndpoint(topic,
-            $"groupId={groupId}&autoOffsetReset=earliest&maxPollRecords=30&pollTimeoutMs=4000");
+            $"groupId={groupId}&autoOffsetReset=earliest&batching=true&maxBatchMessages=30&pollTimeoutMs=4000");
         var consumer = (KafkaConsumer)endpoint.CreateConsumer(processor);
         _consumers.Add(consumer);
         await consumer.Start();

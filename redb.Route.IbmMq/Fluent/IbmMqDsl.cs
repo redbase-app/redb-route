@@ -42,9 +42,14 @@ public sealed class IbmMqBuilder
     private IbmMqReceiveMode? _receiveMode;
     private string? _concurrentConsumers;
     private int? _waitInterval;
-    private int? _batchSize;
+    private bool _batching;
+    private int? _maxBatchMessages;
+    private int? _pollTimeoutMs;
+    private int? _batchingIntervalMs;
+    private bool _disableReplyTo;
     private int? _backoutThreshold;
     private string? _backoutQueue;
+    private int? _backoutDelay;
     private string? _selector;
     private bool? _convert;
 
@@ -64,8 +69,10 @@ public sealed class IbmMqBuilder
 
     // RPC
     private bool _replyTo;
+    private bool _preserveMessageQos;
     private string? _replyToQueue;
     private string? _replyToQueueManager;
+    private string? _temporaryModel;
     private int? _timeout;
     private IbmMqCorrelationPattern? _correlationPattern;
 
@@ -134,14 +141,32 @@ public sealed class IbmMqBuilder
     /// <summary>MQGET wait interval in milliseconds. Default 5000.</summary>
     public IbmMqBuilder WaitInterval(int ms) { _waitInterval = ms; return this; }
 
-    /// <summary>Batch size for bulk receive. 0 = single message.</summary>
-    public IbmMqBuilder BatchSize(int size) { _batchSize = size; return this; }
+    /// <summary>Batch mode (<c>batching=true</c>): the route gets the messages as a <c>List&lt;IMessage&gt;</c>, read under syncpoint.</summary>
+    public IbmMqBuilder Batching() { _batching = true; return this; }
+
+    /// <summary>Largest number of messages in a batch (<c>maxBatchMessages</c>, default 100).</summary>
+    public IbmMqBuilder MaxBatchMessages(int max) { _maxBatchMessages = max; return this; }
+
+    /// <summary>Idle timeout of a batch in milliseconds (<c>pollTimeoutMs</c>, default 1000).</summary>
+    public IbmMqBuilder PollTimeoutMs(int ms) { _pollTimeoutMs = ms; return this; }
+
+    /// <summary>Hard limit of a batch in milliseconds from its first message (<c>batchingIntervalMs</c>).</summary>
+    public IbmMqBuilder BatchingIntervalMs(int ms) { _batchingIntervalMs = ms; return this; }
+
+    /// <summary>The consumer ignores a request's reply-to (Apache Camel <c>disableReplyTo</c>): no reply, and a batch takes it.</summary>
+    public IbmMqBuilder DisableReplyTo() { _disableReplyTo = true; return this; }
 
     /// <summary>Backout threshold before routing to backout queue.</summary>
     public IbmMqBuilder BackoutThreshold(int threshold) { _backoutThreshold = threshold; return this; }
 
     /// <summary>Backout (poison message) queue name.</summary>
     public IbmMqBuilder BackoutQueue(string queue) { _backoutQueue = queue; return this; }
+
+    /// <summary>
+    /// Pause after a backout in milliseconds (default 1000, 0 = none): no worker of the consumer reads again until it
+    /// has passed. Poll and batch modes. redb's addition, not in Apache Camel.
+    /// </summary>
+    public IbmMqBuilder BackoutDelay(int ms) { _backoutDelay = ms; return this; }
 
     /// <summary>Message selector expression.</summary>
     public IbmMqBuilder Selector(string selector) { _selector = selector; return this; }
@@ -204,11 +229,23 @@ public sealed class IbmMqBuilder
     /// <summary>Enable request/reply pattern.</summary>
     public IbmMqBuilder ReplyTo() { _replyTo = true; return this; }
 
+    /// <summary>
+    /// Keep the reply-to headers as the reply-to of an ordinary send (Apache Camel <c>preserveMessageQos</c>); without it a
+    /// forwarded sender's reply-to is not carried on.
+    /// </summary>
+    public IbmMqBuilder PreserveMessageQos() { _preserveMessageQos = true; return this; }
+
     /// <summary>Reply-to queue name (if not using dynamic temporary queue).</summary>
     public IbmMqBuilder ReplyToQueue(string queue) { _replyToQueue = queue; _replyTo = true; return this; }
 
     /// <summary>Reply-to queue manager.</summary>
     public IbmMqBuilder ReplyToQueueManager(string qm) { _replyToQueueManager = qm; return this; }
+
+    /// <summary>
+    /// Model queue of the dynamic reply queue (IBM MQ <c>TEMPMODEL</c>). Default SYSTEM.DEFAULT.MODEL.QUEUE; the
+    /// developer image grants its <c>app</c> user DEV.APP.MODEL.QUEUE.
+    /// </summary>
+    public IbmMqBuilder TemporaryModel(string modelQueue) { _temporaryModel = modelQueue; return this; }
 
     /// <summary>RPC timeout in seconds. Default 30.</summary>
     public IbmMqBuilder Timeout(int seconds) { _timeout = seconds; return this; }
@@ -296,8 +333,13 @@ public sealed class IbmMqBuilder
             Append("receiveMode", _receiveMode.Value.ToString());
         AppendIf("concurrentConsumers", _concurrentConsumers);
         AppendInt("waitInterval", _waitInterval);
-        AppendInt("batchSize", _batchSize);
+        AppendBool("batching", _batching);
+        AppendInt("maxBatchMessages", _maxBatchMessages);
+        AppendInt("pollTimeoutMs", _pollTimeoutMs);
+        AppendInt("batchingIntervalMs", _batchingIntervalMs);
+        AppendBool("disableReplyTo", _disableReplyTo);
         AppendInt("backoutThreshold", _backoutThreshold);
+        AppendInt("backoutDelay", _backoutDelay);
         AppendIf("backoutQueue", _backoutQueue);
         AppendIf("selector", _selector);
         AppendBoolExplicit("convert", _convert);
@@ -323,8 +365,10 @@ public sealed class IbmMqBuilder
 
         // RPC
         AppendBool("replyTo", _replyTo);
+        AppendBool("preserveMessageQos", _preserveMessageQos);
         AppendIf("replyToQueue", _replyToQueue);
         AppendIf("replyToQueueManager", _replyToQueueManager);
+        AppendIf("temporaryModel", _temporaryModel);
         AppendInt("timeout", _timeout);
         if (_correlationPattern.HasValue)
             Append("correlationPattern", _correlationPattern.Value.ToString());

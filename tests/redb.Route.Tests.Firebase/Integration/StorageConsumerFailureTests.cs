@@ -124,6 +124,43 @@ public sealed class StorageConsumerFailureTests : IAsyncLifetime
             "после карантина исходный объект должен исчезнуть из префикса поллинга");
     }
 
+    [Fact]
+    public async Task DeleteAfterRead_RollbackOnly_ObjectSurvives()
+    {
+        var prefix = $"rollback-del-{Guid.NewGuid():N}/";
+        var name = await SeedObjectAsync(prefix, "victim.txt");
+
+        var processor = new RollbackOnlyProcessor();
+        var consumer = CreateConsumer(
+            $"prefix={prefix}&delay=300&initialDelay=100&deleteAfterRead=true&includeBody=false",
+            processor);
+        await consumer.Start();
+        var seen = await WaitUntilAsync(() => Task.FromResult(processor.Attempts >= 2), 6000);
+        await consumer.Stop();
+
+        seen.Should().BeTrue("a rolled-back object is offered again on the next poll");
+        (await ObjectExistsAsync(name)).Should().BeTrue(
+            "a rollback-only exchange (.RollbackAll()) did not commit, so the object is not deleted");
+    }
+
+    [Fact]
+    public async Task MoveFailed_RollbackOnly_ObjectQuarantined()
+    {
+        var prefix = $"rollback-quarantine-{Guid.NewGuid():N}/";
+        var name = await SeedObjectAsync(prefix, "victim.txt");
+
+        var consumer = CreateConsumer(
+            $"prefix={prefix}&delay=300&initialDelay=100&moveAfterRead=processed/&moveFailed=failed/&includeBody=false",
+            new RollbackOnlyProcessor());
+        await consumer.Start();
+        var quarantined = await WaitUntilAsync(() => ObjectExistsAsync("failed/" + name), 6000);
+        await consumer.Stop();
+
+        quarantined.Should().BeTrue("a rollback-only exchange is a failure, so the object goes to moveFailed");
+        (await ObjectExistsAsync("processed/" + name)).Should().BeFalse(
+            "a rollback-only exchange never reaches the moveAfterRead destination");
+    }
+
     // ═══════════════════════════════════════════════════════════════════
     //  А5 — idempotent mark only after success
     // ═══════════════════════════════════════════════════════════════════
@@ -217,6 +254,21 @@ public sealed class StorageConsumerFailureTests : IAsyncLifetime
     {
         public Task Process(IExchange exchange, CancellationToken ct = default)
             => throw new InvalidOperationException("simulated processing failure");
+    }
+
+    /// <summary>Marks every exchange rollback-only without an exception, as <c>.RollbackAll()</c> does.</summary>
+    private sealed class RollbackOnlyProcessor : IProcessor
+    {
+        private int _attempts;
+
+        internal int Attempts => Volatile.Read(ref _attempts);
+
+        public Task Process(IExchange exchange, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _attempts);
+            exchange.MarkRollbackOnly();
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class NoOpProcessor : IProcessor

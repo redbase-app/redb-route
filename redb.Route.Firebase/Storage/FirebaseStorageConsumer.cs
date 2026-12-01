@@ -220,6 +220,8 @@ internal sealed class FirebaseStorageConsumer : DrainableConsumer
     /// context), and reports whether it succeeded. A processing failure must not delete/move the object (data loss):
     /// <see cref="DrainableConsumer.ProcessWithTracking(IExchange, TransportSpan, CancellationToken)"/> leaves a failure
     /// that escaped the pipeline on the exchange too, so an unhandled <c>exchange.Exception</c> is the failure either way.
+    /// A rollback-only exchange (<c>.RollbackAll()</c>) is a failure as well
+    /// (<see cref="ExchangeFailureExtensions.EndedInFailure"/>): the object stays, or goes to <c>moveFailed</c>.
     /// </summary>
     private async Task<bool> ProcessExchangeAsync(Exchange exchange, CancellationToken ct)
     {
@@ -228,7 +230,7 @@ internal sealed class FirebaseStorageConsumer : DrainableConsumer
             $"gcs {_endpoint.BucketName} receive", ActivityKind.Consumer, "redb.system", "gcs", _endpoint.Uri.NormalizedKey,
             null, static (_, _) => null, destination: _endpoint.BucketName, operation: "receive");
         await ProcessWithTracking(exchange, span, ct).ConfigureAwait(false);
-        return exchange.Exception is null || exchange.ExceptionHandled;
+        return !exchange.EndedInFailure();
     }
 
     private async Task<Exchange> CreateExchange(Google.Apis.Storage.v1.Data.Object obj, CancellationToken ct)

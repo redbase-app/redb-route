@@ -1,8 +1,8 @@
-using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using Amazon.SQS;
 using Amazon.SQS.Model;
+using Microsoft.Extensions.Logging;
 using redb.Route.Abstractions;
 using redb.Route.Core;
 using redb.Route.Telemetry;
@@ -11,12 +11,15 @@ using redb.Route.Transactions;
 namespace redb.Route.Sqs;
 
 /// <summary>
-/// SQS producer — sends the exchange body to the queue as a single message, or (when
-/// <c>enableBatch=true</c> and the body is an <see cref="IEnumerable"/>) as a <c>SendMessageBatch</c>.
+/// SQS producer: sends the exchange body to the queue as a single message, or a <c>List&lt;IMessage&gt;</c> body as
+/// one SQS message per element in <c>SendMessageBatch</c> calls of up to 10. Any other list is one message, its JSON.
 /// User headers become message attributes; FIFO group/dedup ids are resolved from headers or options.
 /// </summary>
 internal sealed class SqsProducer : ConnectableProducer
 {
+    /// <summary>The most entries one <c>SendMessageBatch</c> takes.</summary>
+    private const int SqsBatchLimit = 10;
+
     private readonly SqsEndpoint _endpoint;
     private readonly SqsEndpointOptions _options;
     private readonly IHeaderFilterStrategy _headerFilter;
@@ -60,8 +63,10 @@ internal sealed class SqsProducer : ConnectableProducer
         // No RecordMessageOut: the core (ToProcessor / the template) owns it (ownership audit).
         // The requests are built now, from the exchange as it is at this step; only the send itself waits for the
         // commit when the producer joins the enclosing .Transacted() block.
-        var send = _options.EnableBatch && exchange.In.Body is IEnumerable and not string and not byte[]
-            ? PrepareBatch(exchange, activity)
+        // A list of IMessage goes out element by element in SendMessageBatch calls; any other body, a plain list
+        // included (as JSON), is one message.
+        var send = ListBody.Messages(exchange.In.Body) is { } messages
+            ? await PrepareListAsync(exchange, messages, activity).ConfigureAwait(false)
             : PrepareSingle(exchange, activity);
 
         if (TransactedActions.Defers(exchange, _options.Transacted))
@@ -105,45 +110,79 @@ internal sealed class SqsProducer : ConnectableProducer
         };
     }
 
-    private Func<CancellationToken, Task> PrepareBatch(IExchange exchange, Activity? activity)
+    /// <summary>
+    /// A list of <see cref="IMessage"/>: one <c>SendMessageBatch</c> per 10 elements, each element its own SQS message
+    /// with its own body and attributes and, on a FIFO queue, its own group and deduplication id (its headers, else the
+    /// endpoint's options), as a Split part's single send would have them. As in Apache Camel's <c>sendBatchMessage</c>,
+    /// entries SQS refuses do not throw: the counts land in <see cref="SqsHeaders.BatchSuccessful"/> and
+    /// <see cref="SqsHeaders.BatchFailed"/>, the refused entries in <see cref="SqsHeaders.BatchFailedEntries"/>, and
+    /// the endpoint records an error.
+    /// </summary>
+    private async Task<Func<CancellationToken, Task>> PrepareListAsync(IExchange exchange, IReadOnlyList<IMessage> messages,
+        Activity? activity)
     {
         var requests = new List<SendMessageBatchRequest>();
-        var items = ((IEnumerable)exchange.In.Body!).Cast<object?>().ToList();
-        var groupId = ResolveGroupId(exchange);
         var index = 0;
-
-        foreach (var chunk in items.Chunk(_options.BatchMaxMessages))
+        foreach (var chunk in messages.Chunk(SqsBatchLimit))
         {
-            // AWS SDK v4 does not initialize request collections — start with an empty entry list.
+            // AWS SDK v4 does not initialize request collections: start with an empty entry list.
             var request = new SendMessageBatchRequest { QueueUrl = _queueUrl, Entries = [] };
-            foreach (var item in chunk)
+            foreach (var message in chunk)
             {
-                var entry = new SendMessageBatchRequestEntry
+                var element = ListBody.ElementExchange(exchange, message);
+                try
                 {
-                    Id = $"m{index++}",
-                    MessageBody = AwsClientSupport.ResolveTextBody(item),
-                    MessageAttributes = BuildAttributes(exchange, activity),
-                };
-                if (_endpoint.IsFifo)
-                {
-                    entry.MessageGroupId = groupId ?? throw new InvalidOperationException(
-                        "FIFO queue requires a messageGroupId (set the option or the redbSqs.messageGroupId header).");
-                    var dedup = _options.MessageDeduplicationId?.Resolve(exchange);
-                    if (!string.IsNullOrEmpty(dedup))
-                        // The option resolves once per exchange; make it unique per entry so distinct
-                        // batch bodies are not collapsed by FIFO deduplication.
-                        entry.MessageDeduplicationId = $"{dedup}-{entry.Id}";
+                    var entry = new SendMessageBatchRequestEntry
+                    {
+                        Id = $"m{index++}",
+                        MessageBody = AwsClientSupport.ResolveTextBody(element.In.Body),
+                        MessageAttributes = BuildAttributes(element, activity),
+                    };
+                    if (_options.DelaySeconds > 0 && !_endpoint.IsFifo)
+                        entry.DelaySeconds = _options.DelaySeconds;
+                    if (_endpoint.IsFifo)
+                    {
+                        entry.MessageGroupId = ResolveGroupId(element) ?? throw new InvalidOperationException(
+                            "FIFO queue requires a messageGroupId (set the option or the redbSqs.messageGroupId header).");
+                        var dedup = ResolveDeduplicationId(element);
+                        if (!string.IsNullOrEmpty(dedup))
+                            entry.MessageDeduplicationId = dedup;
+                    }
+                    request.Entries.Add(entry);
                 }
-                request.Entries.Add(entry);
+                finally
+                {
+                    if (element is IAsyncDisposable disposable)
+                        await disposable.DisposeAsync().ConfigureAwait(false);
+                }
             }
             requests.Add(request);
         }
+        activity?.SetTag("messaging.batch.message_count", messages.Count);
 
         return async ct =>
         {
+            var successful = 0;
+            var failed = new List<string>();
             foreach (var request in requests)
-                await _client!.SendMessageBatchAsync(request, ct).ConfigureAwait(false);
-            exchange.In.Headers[SqsHeaders.Queue] = _endpoint.QueueName;
+            {
+                var response = await _client!.SendMessageBatchAsync(request, ct).ConfigureAwait(false);
+                successful += response.Successful?.Count ?? 0;
+                foreach (var entry in response.Failed ?? [])
+                    failed.Add($"{entry.Id}: {entry.Code} {entry.Message}");
+            }
+            var headers = exchange.In.Headers;
+            headers[SqsHeaders.Queue] = _endpoint.QueueName;
+            headers[SqsHeaders.BatchSuccessful] = successful;
+            headers[SqsHeaders.BatchFailed] = failed.Count;
+            if (failed.Count > 0)
+            {
+                headers[SqsHeaders.BatchFailedEntries] = failed;
+                _endpoint.RecordError();
+                Logger?.LogWarning(
+                    "SQS SendMessageBatch to {Queue}: {Failed} of {Total} messages refused: {Entries}",
+                    _endpoint.QueueName, failed.Count, messages.Count, string.Join("; ", failed));
+            }
         };
     }
 
@@ -154,14 +193,16 @@ internal sealed class SqsProducer : ConnectableProducer
         request.MessageGroupId = ResolveGroupId(exchange) ?? throw new InvalidOperationException(
             "FIFO queue requires a messageGroupId (set the option or the redbSqs.messageGroupId header).");
 
-        var dedup = ResolveHeader(exchange, SqsHeaders.MessageDeduplicationId)
-                    ?? _options.MessageDeduplicationId?.Resolve(exchange);
+        var dedup = ResolveDeduplicationId(exchange);
         if (!string.IsNullOrEmpty(dedup))
             request.MessageDeduplicationId = dedup;
     }
 
     private string? ResolveGroupId(IExchange exchange) =>
         ResolveHeader(exchange, SqsHeaders.MessageGroupId) ?? _options.MessageGroupId?.Resolve(exchange);
+
+    private string? ResolveDeduplicationId(IExchange exchange) =>
+        ResolveHeader(exchange, SqsHeaders.MessageDeduplicationId) ?? _options.MessageDeduplicationId?.Resolve(exchange);
 
     private static string? ResolveHeader(IExchange exchange, string key) =>
         exchange.In.Headers.TryGetValue(key, out var v) && v is not null ? v.ToString() : null;

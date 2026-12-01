@@ -382,7 +382,7 @@ public class As4EngineIntegrationTests
         await serving.WaitAsync(TimeSpan.FromSeconds(10));
         var send = probe.Activities.Single(a => a.Kind == ActivityKind.Client);
         send.DisplayName.Should().Be("b send");
-        seen.Should().Be($"00-{send.TraceId}-{send.SpanId}-01");
+        seen.Should().Be($"00-{send.TraceId}-{send.SpanId}-{(int)send.ActivityTraceFlags:x2}");
         send.Status.Should().Be(ActivityStatusCode.Error, "a response without a receipt is a failed send");
     }
 

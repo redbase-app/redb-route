@@ -86,10 +86,11 @@ public class KafkaBuilderTests
     }
 
     [Fact]
-    public void MaxPollRecords_SetsParam()
+    public void Batching_SetsTheBatchOptions()
     {
-        var uri = KafkaDsl.Topic("t").MaxPollRecords(100).Build();
-        uri.Should().Contain("maxPollRecords=100");
+        var uri = KafkaDsl.Topic("t").Batching().MaxBatchMessages(100).BatchingIntervalMs(2000).Build();
+        uri.Should().Contain("batching=true").And.Contain("maxBatchMessages=100").And.Contain("batchingIntervalMs=2000");
+        KafkaDsl.Topic("t").Build().Should().NotContain("batching");
     }
 
     [Fact]
@@ -149,13 +150,6 @@ public class KafkaBuilderTests
         KafkaDsl.Topic("t").SslVerifyHostname(false).Build().Should().Contain("sslEndpointIdentificationAlgorithm=none");
         KafkaDsl.Topic("t").SslVerifyHostname().Build().Should().Contain("sslEndpointIdentificationAlgorithm=https");
         KafkaDsl.Topic("t").Build().Should().NotContain("sslEndpointIdentificationAlgorithm");
-    }
-
-    [Fact]
-    public void KeyFromHeader_SetsParamOnlyWhenCalled()
-    {
-        KafkaDsl.Topic("t").KeyFromHeader(false).Build().Should().Contain("keyFromHeader=false");
-        KafkaDsl.Topic("t").Build().Should().NotContain("keyFromHeader");
     }
 
     [Fact]
@@ -226,7 +220,8 @@ public class KafkaBuilderTests
             .Brokers(C("broker1:9092,broker2:9092"))
             .GroupId(C("order-group"))
             .AutoOffsetReset("Earliest")
-            .MaxPollRecords(500)
+            .Batching()
+            .MaxBatchMessages(500)
             .BreakOnFirstError()
             .IsolationLevel("ReadCommitted")
             .Build();
@@ -234,7 +229,7 @@ public class KafkaBuilderTests
         uri.Should().StartWith("kafka:orders?");
         uri.Should().Contain("groupId=order-group");
         uri.Should().Contain("autoOffsetReset=Earliest");
-        uri.Should().Contain("maxPollRecords=500");
+        uri.Should().Contain("batching=true").And.Contain("maxBatchMessages=500");
         uri.Should().Contain("breakOnFirstError=true");
     }
 

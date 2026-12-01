@@ -68,7 +68,7 @@ The hub path is always part of the prefix. A prefix you set names the applicatio
 share one Redis:
 
 ```csharp
-o.UseRedisBackplane("redis:6379", redis => redis.Configuration.ChannelPrefix = RedisChannel.Literal("honest-prod"));
+o.UseRedisBackplane("redis:6379", redis => redis.Configuration.ChannelPrefix = RedisChannel.Literal("shop-prod"));
 ```
 
 The port is not part of the prefix: replicas behind a balancer may listen on different ports and still meet on the

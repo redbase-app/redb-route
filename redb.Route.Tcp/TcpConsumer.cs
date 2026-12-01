@@ -116,11 +116,7 @@ public sealed class TcpConsumer : IConsumer
 
         try
         {
-#if NET9_0_OR_GREATER
             return X509CertificateLoader.LoadPkcs12FromFile(_options.SslCertPath, _options.SslCertPassword);
-#else
-            return new X509Certificate2(_options.SslCertPath, _options.SslCertPassword);
-#endif
         }
         catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
         {

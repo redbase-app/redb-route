@@ -9,9 +9,9 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.RabbitMQ;
 
 /// <summary>
-/// TLS, mutual TLS, EXTERNAL and OAuth 2.0 against a real broker: the stand in <c>C:\Work\yaml\rabbit-tls</c>
-/// (<c>docker compose up -d</c>; certificates from its <c>gen-certs.sh</c>, a test CA the operating system does not
-/// trust). AMQPS on localhost:5671, plain AMQP on 5674, management on 15674 (admin/admin), token endpoint on 9299.
+/// TLS, mutual TLS, EXTERNAL and OAuth 2.0 against a real broker: profile <c>rabbitmq-tls</c> of
+/// <c>docker-compose.tests.yml</c> (certificates from <c>tests/docker/gen-certs.sh</c> in .generated/rabbit-tls, a test
+/// CA the operating system does not trust). AMQPS on localhost:5671, plain AMQP on 5674, management on 15674 (admin/admin), token endpoint on 9299.
 /// The broker's own view of each connection (user, login mechanism, TLS version) is read from its management API.
 /// Override the certificate folder with REDB_RABBIT_TLS_CERTS.
 /// </summary>
@@ -19,7 +19,8 @@ namespace redb.Route.Tests.RabbitMQ;
 public sealed class RabbitMQTlsBrokerTests
 {
     private static readonly string Certs =
-        Environment.GetEnvironmentVariable("REDB_RABBIT_TLS_CERTS") ?? @"C:\Work\yaml\rabbit-tls\certs";
+        Environment.GetEnvironmentVariable("REDB_RABBIT_TLS_CERTS")
+        ?? global::redb.Route.Tests.Shared.TestStand.Generated("rabbit-tls");
 
     private readonly ITestOutputHelper _output;
 
@@ -75,11 +76,7 @@ public sealed class RabbitMQTlsBrokerTests
     [Fact]
     public async Task A_factory_takes_the_client_certificate_and_the_roots_as_objects()
     {
-#if NET9_0_OR_GREATER
         using var client = X509CertificateLoader.LoadPkcs12FromFile(Cert("client.pfx"), "test");
-#else
-        using var client = new X509Certificate2(Cert("client.pfx"), "test");
-#endif
         var roots = new X509Certificate2Collection();
         roots.ImportFromPemFile(Cert("ca.pem"));
         var name = Unique("objects");

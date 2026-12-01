@@ -90,9 +90,15 @@ internal sealed class As2Producer : ConnectableProducer
 
         // 1. Payload MIME entity from the exchange body.
         MimeEntity entity = BuildPayload(exchange.In);
-        var uncompressed = entity;   // handle to the pre-compression payload, for the unsigned MIC
 
         // 2. compress → sign (compute MIC over what we sign) → encrypt, per profile.
+        // Unsigned: over the uncompressed payload with its MIME headers when it is encrypted (RFC 4130 §7.3.1, RFC 5402
+        // §4.2), over its content alone when it is not, compressed or plain. Computed before compressing: the payload
+        // prepared for the MIC is the one compressed and encrypted, so the receiver hashes the same bytes.
+        As2Mic? unsignedMic = profile.Sign
+            ? null
+            : _engine.ComputeMic(entity, profile.SignAlg, includeHeaders: profile.Encrypt);
+
         if (profile.Compress)
             entity = _engine.Compress(entity);
 
@@ -100,16 +106,12 @@ internal sealed class As2Producer : ConnectableProducer
         if (profile.Sign)
         {
             // Signed: the MIC is over the signed content (the compressed part, when compress-then-sign) —
-            // which is exactly what the receiver hashes from the signed entity.
+            // which is exactly what the receiver hashes from the signed entity (RFC 5402 §4.1).
             mic = _engine.ComputeMic(entity, profile.SignAlg, includeHeaders: true);
             entity = _engine.Sign(entity, profile.OurCertificate!, profile.SignAlg);
         }
         else
-        {
-            // Unsigned: the receiver decompresses first and hashes the DECOMPRESSED payload, so compute the MIC
-            // over the uncompressed entity here — otherwise compress-without-sign always reported a MIC mismatch.
-            mic = _engine.ComputeMic(uncompressed, profile.SignAlg, includeHeaders: false);
-        }
+            mic = unsignedMic!.Value;
 
         if (profile.Encrypt)
             entity = _engine.Encrypt(entity, profile.PartnerCertificate!, profile.EncryptAlg);

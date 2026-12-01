@@ -51,15 +51,18 @@ await producer.Process(exchange);
 var id = exchange.In.Headers[AzureServiceBusHeaders.MessageId];
 ```
 
-### Batch Mode
+### A list body
 
-Enable with `enableBatch=true`. Body must be `IEnumerable`. Each item is serialized to `BinaryData` and added to one batch, which Service Bus takes whole or not at all. A body with more items than `batchMaxMessages`, or items that do not fit in `batchMaxSizeBytes`, fails the send and nothing is sent.
+A list body is sent as one Service Bus batch, one message per element, as Apache Camel's azure-servicebus sends an
+`Iterable` body; Service Bus takes the batch whole or not at all. A list of `IMessage` (a batch consumer's body, for
+one) sends each element with its own body and headers as application properties, none of the exchange's; any other list
+sends each value as the body under the exchange's headers, each with a message id of its own. Messages that do not fit
+in `batchMaxSizeBytes` (and the entity's own limit) fail the send and nothing is sent. To send a list as one message,
+serialize it in the route.
 
 ```csharp
 .To(Asb.Queue("orders")
     .ConnectionString("...")
-    .EnableBatch(true)
-    .BatchMaxMessages(50)
     .BatchMaxSizeBytes(262144))
 
 var items = new[] { "msg-1", "msg-2", "msg-3" };
@@ -67,33 +70,6 @@ var exchange = new Exchange(new Message(items));
 await producer.Process(exchange);
 
 var count = (int)exchange.In.Headers[AzureServiceBusHeaders.BatchMessageCount]!; // 3
-```
-
-### Body Resolution
-
-| Body Type | Serialization |
-|-----------|---------------|
-| `byte[]` | `BinaryData.FromBytes` |
-| `BinaryData` | Passthrough |
-| `string` | `BinaryData.FromString` |
-| `Stream` | `BinaryData.FromStream` |
-| Any object | `BinaryData.FromObjectAsJson` |
-
-### Producer Headers
-
-Headers with the `redbAsb.` prefix are mapped to native `ServiceBusMessage` properties.  
-All other headers are copied to `ApplicationProperties`.
-
-```csharp
-// Native ASB properties
-exchange.In.Headers[AzureServiceBusHeaders.MessageId] = "custom-id";
-exchange.In.Headers[AzureServiceBusHeaders.SessionId] = "session-1";
-exchange.In.Headers[AzureServiceBusHeaders.ScheduledEnqueueTime] = DateTimeOffset.UtcNow.AddMinutes(5);
-exchange.In.Headers[AzureServiceBusHeaders.TimeToLive] = TimeSpan.FromMinutes(30);
-
-// Application properties (forwarded as-is)
-exchange.In.Headers["X-Trace-Id"] = "abc-123";
-exchange.In.Headers["X-Priority"] = "high";
 ```
 
 > **Note:** `PartitionKey` is only set when `SessionId` is empty (ASB constraint).
@@ -136,6 +112,31 @@ Messages are removed from the queue immediately upon receipt. No acknowledgement
     .ConnectionString("...")
     .AckMode(AckMode.Auto))          // ReceiveAndDelete
 ```
+
+### Batch mode
+
+`batching=true` makes the consumer hand the route one exchange per batch of messages, by the batch contract every
+broker of redb.Route follows. Apache Camel's azure-servicebus has no batch consumer (it batches only the producer); the
+contract is redb.Route's own, the same as for Kafka, RabbitMQ, IBM MQ, SQS and AMQP 1.0.
+
+- `maxBatchMessages` (default 100) caps the batch; `pollTimeoutMs` (default 1000) sends a batch on once no message came
+  for that long, restarted by every message; `batchingIntervalMs` sends it on once that long has passed since its first
+  message. A batch option without `batching=true`, a value out of range, and `batching=true` with `enableSessions=true`
+  (the messages of a session entity are received and settled per session) fail the start.
+- Each of `maxConcurrentCalls` workers has a receiver of its own and collects with `ReceiveMessagesAsync`, one batch at
+  a time.
+- The body is a `List<IMessage>`, one message per Service Bus message with the same body and headers a single message
+  gets, even for a batch of one; the size is `body.Count`. The exchange is InOnly. `Split` over the body gives each part
+  its message.
+- With `ackMode=manual` (PeekLock) every message is completed after the route. A failed batch follows the rule of a
+  failed message for every message in it: abandoned, delivered again, and moved to the dead letter sub-queue by the
+  entity after its `MaxDeliveryCount`; with `autoDeadLetter=true` dead-lettered at once with `deadLetterReason`. A batch
+  the route rolled back (`.RollbackAll()`) is abandoned. The locks of the batch are renewed while the route runs, up to
+  `maxAutoLockRenewalDuration`, as the processor renews a single message's lock; keep `batchingIntervalMs` well below the
+  entity's lock duration, since a lock is not renewed while the batch is still being collected.
+- With `ackMode=auto` (ReceiveAndDelete) the messages are gone on receipt, and a failure does not bring them back.
+- A batch half collected when the consumer stops is not run: its messages are abandoned. The stop waits for the receive
+  in progress, at most `pollTimeoutMs`.
 
 ### Sub-Queues
 
@@ -301,6 +302,10 @@ services.AddRedbRouteAzureServiceBus();
 | `subQueue` | — | `deadletter` or `transferdeadletter` |
 | `autoDeadLetter` | `false` | Dead-letter on processing error |
 | `deadLetterReason` | — | Dead-letter reason string |
+| `batching` | `false` | Batch mode: the route gets a `List<IMessage>` (see [Batch mode](#batch-mode)) |
+| `maxBatchMessages` | `100` | Batch mode: largest batch |
+| `pollTimeoutMs` | `1000` | Batch mode: idle timeout, restarted by every message |
+| `batchingIntervalMs` | — | Batch mode: hard limit since a batch's first message |
 | `transacted` | unset | Producer: unset follows an enclosing `.Transacted()` block, `false` sends at once, `true` requires a block |
 
 ### Sessions
@@ -326,9 +331,7 @@ services.AddRedbRouteAzureServiceBus();
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `enableBatch` | `false` | Enable batch send mode |
-| `batchMaxMessages` | `100` | Max messages per batch |
-| `batchMaxSizeBytes` | `262144` | Max batch size (bytes, default 256 KB) |
+| `batchMaxSizeBytes` | `262144` | Max size of the batch a list body or a `batchCommit` block is sent as (bytes, default 256 KB) |
 
 ### Retry
 
@@ -389,8 +392,7 @@ ctx.AddToRegistry("correlationOnly", new DefaultHeaderFilterStrategy
 ## Requirements
 
 - **Azure Service Bus** or Azure Service Bus Emulator
-- .NET 8.0 / 9.0 / 10.0. 4.7 is the last release that targets .NET 8 and .NET 9 (Microsoft's support for both ends on
-  10 November 2026); from 4.8 the package targets .NET 10 and later.
+- .NET 10.0 / 11.0. The 4.7 line stays on .NET 8, 9 and 10 for applications that cannot move yet.
 - `Azure.Messaging.ServiceBus` 7.x
 
 ## Concurrency

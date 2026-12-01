@@ -24,7 +24,8 @@ public enum InterceptKind
 /// <c>Split</c>, <c>Multicast</c>, <c>TryCatch</c> and every other scope.
 /// <para>
 /// For <see cref="InterceptKind.SendToEndpoint"/> the target URI is available to the intercept steps
-/// in headers <c>redb.toEndpoint</c> and <c>CamelToEndpoint</c>; <see cref="SkipSendToOriginalEndpoint"/>
+/// in the exchange property <c>CamelToEndpoint</c> (<see cref="ExchangePropertyKeys.ToEndpoint"/>), as in Apache Camel;
+/// <see cref="SkipSendToOriginalEndpoint"/>
 /// makes the interception replace the send (dry runs, test doubles). A <c>Stop()</c> inside the
 /// intercept stops the exchange as anywhere else.
 /// </para>

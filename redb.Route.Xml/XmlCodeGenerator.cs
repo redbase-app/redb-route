@@ -178,6 +178,8 @@ public static class XmlCodeGenerator
                 if (handler.Attribute("onCompleteOnly")?.Value == "true") writer.Config("OnCompleteOnly()");
                 if (handler.Attribute("onFailureOnly")?.Value == "true") writer.Config("OnFailureOnly()");
                 if (handler.Attribute("modeBeforeConsumer")?.Value == "true") writer.Config("ModeBeforeConsumer()");
+                if (handler.Attribute("parallelProcessing")?.Value == "true") writer.Config("ParallelProcessing()");
+                if (handler.Attribute("executorService")?.Value is { } pool) writer.Config($"ExecutorService({XmlCodeWriter.Str(pool)})");
                 CoreElements.CoreContributions.PrintWhenConditionThenSteps(handler, writer);
                 writer.PopReceiver();
                 break;

@@ -14,7 +14,7 @@ namespace redb.Route.Tests.As4;
 public class As4HolodeckReferenceTests
 {
     private const string Capture = "push-signed-encrypted-gzip";
-    private const string Needs = @"captures\" + Capture;
+    private const string Needs = "captures/" + Capture;
 
     private static readonly TimeSpan Tolerance = TimeSpan.FromMinutes(5);
 

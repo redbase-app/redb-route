@@ -476,30 +476,41 @@ public interface IRouteDefinition : IProcessorDefinition
 
     // ── Enrichment ──
 
-    /// <summary>Sends exchange to a URI and continues (wire tap).</summary>
-    IRouteDefinition WireTap(string uri);
+    /// <summary>
+    /// Sends a copy of the exchange to a URI and continues (wire tap). The copy runs on the tap's own bounded pool;
+    /// when the pool and its queue are full, the profile's rejected policy decides (by default the caller runs it).
+    /// </summary>
+    /// <param name="executorService">The thread pool profile the tap builds its own pool from (Camel <c>executorService</c>); the context's default profile when <c>null</c>. An unknown name fails when the route is built.</param>
+    IRouteDefinition WireTap(string uri, string? executorService = null);
 
     /// <summary>Sends a wire-tap copy to a URI, calling <paramref name="onPrepare"/> on the clone before dispatching.</summary>
-    IRouteDefinition WireTap(string uri, Action<IExchange> onPrepare);
+    /// <param name="executorService">The thread pool profile the tap builds its own pool from (Camel <c>executorService</c>); the context's default profile when <c>null</c>. An unknown name fails when the route is built.</param>
+    IRouteDefinition WireTap(string uri, Action<IExchange> onPrepare, string? executorService = null);
 
     /// <summary>Sends a wire-tap copy to a URI, replacing the clone's body with the result of <paramref name="newBodyFactory"/>.</summary>
-    IRouteDefinition WireTap(string uri, Func<IExchange, object?> newBodyFactory);
+    /// <param name="executorService">The thread pool profile the tap builds its own pool from (Camel <c>executorService</c>); the context's default profile when <c>null</c>. An unknown name fails when the route is built.</param>
+    IRouteDefinition WireTap(string uri, Func<IExchange, object?> newBodyFactory, string? executorService = null);
 
     /// <summary>Sends a wire-tap copy to a URI with both an <paramref name="onPrepare"/> callback and a body replacement factory.</summary>
-    IRouteDefinition WireTap(string uri, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory);
+    /// <param name="executorService">The thread pool profile the tap builds its own pool from (Camel <c>executorService</c>); the context's default profile when <c>null</c>. An unknown name fails when the route is built.</param>
+    IRouteDefinition WireTap(string uri, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory, string? executorService = null);
 
     /// <summary>Wire-tap to a dynamic URI computed per message from a factory.
     /// Producers are cached per resolved URI.</summary>
-    IRouteDefinition WireTap(Func<IExchange, string> uriFactory);
+    /// <param name="executorService">The thread pool profile the tap builds its own pool from (Camel <c>executorService</c>); the context's default profile when <c>null</c>. An unknown name fails when the route is built.</param>
+    IRouteDefinition WireTap(Func<IExchange, string> uriFactory, string? executorService = null);
 
     /// <summary>Dynamic-URI wire-tap with an <paramref name="onPrepare"/> callback.</summary>
-    IRouteDefinition WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare);
+    /// <param name="executorService">The thread pool profile the tap builds its own pool from (Camel <c>executorService</c>); the context's default profile when <c>null</c>. An unknown name fails when the route is built.</param>
+    IRouteDefinition WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare, string? executorService = null);
 
     /// <summary>Dynamic-URI wire-tap with a body replacement factory.</summary>
-    IRouteDefinition WireTap(Func<IExchange, string> uriFactory, Func<IExchange, object?> newBodyFactory);
+    /// <param name="executorService">The thread pool profile the tap builds its own pool from (Camel <c>executorService</c>); the context's default profile when <c>null</c>. An unknown name fails when the route is built.</param>
+    IRouteDefinition WireTap(Func<IExchange, string> uriFactory, Func<IExchange, object?> newBodyFactory, string? executorService = null);
 
     /// <summary>Dynamic-URI wire-tap with both an <paramref name="onPrepare"/> callback and a body factory.</summary>
-    IRouteDefinition WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory);
+    /// <param name="executorService">The thread pool profile the tap builds its own pool from (Camel <c>executorService</c>); the context's default profile when <c>null</c>. An unknown name fails when the route is built.</param>
+    IRouteDefinition WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory, string? executorService = null);
 
     /// <summary>Content enricher — calls an endpoint and merges the result.</summary>
     IRouteDefinition Enrich(string resourceUri, Func<IExchange, IExchange, IExchange> mergeStrategy);
@@ -690,7 +701,10 @@ public interface IRouteDefinition : IProcessorDefinition
 
     /// <summary>
     /// Opens a streaming Split scope backed by an async enumerable (no parallel / aggregation).
-    /// Parts are processed one at a time without buffering.
+    /// Parts are processed one at a time without buffering. One part is read ahead, as Apache Camel's streaming split
+    /// asks its iterator: whether a part is the last one (<c>CamelSplitComplete</c>) is known only once the next read
+    /// finds nothing. A part must therefore stay valid after the next one is read: yield a value, not a view into a
+    /// buffer the next read reuses.
     /// Close with <see cref="SplitDefinition.EndSplit"/>.
     /// </summary>
     SplitDefinition Split(Func<IExchange, IAsyncEnumerable<object?>> splitter);

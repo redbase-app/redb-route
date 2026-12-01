@@ -92,7 +92,7 @@ public class As4MessagingTests
         As4ErrorCode.Find(error.ErrorCode).Should().Be(As4ErrorCode.ProcessingModeMismatch);
     }
 
-    [As4StandFact(@"captures\push-signed-encrypted-gzip")]
+    [As4StandFact("captures/push-signed-encrypted-gzip")]
     public void HolodeckRequestAndReceipt_AreRead()
     {
         var (requestBody, requestType) = As4Stand.Capture("push-signed-encrypted-gzip", "request");

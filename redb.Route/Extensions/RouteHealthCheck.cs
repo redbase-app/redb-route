@@ -8,9 +8,18 @@ namespace redb.Route.Extensions;
 /// <summary>
 /// Health check that reports per-route status and endpoint health.
 /// Aggregates route lifecycle state and endpoint statistics into an overall health result.
+/// <para>
+/// Unhealthy: an <c>Errored</c> route, or a route whose source endpoint is <c>Critical</c> or <c>Failed</c>.
+/// Degraded: a stopped or suspended route, a source endpoint with a <c>Warning</c>, or an endpoint the routes send to
+/// that is <c>Critical</c> or <c>Failed</c> (a broker that blocks it, a high error rate); those are listed under
+/// <c>endpoints</c> by masked URI, at most <see cref="MaxListedEndpoints"/>. URIs in the result never carry secrets.
+/// </para>
 /// </summary>
 public sealed class RouteHealthCheck : IHealthCheck
 {
+    /// <summary>How many failing send-side endpoints the result lists; the rest are counted in <c>endpointsNotListed</c>.</summary>
+    public const int MaxListedEndpoints = 10;
+
     private readonly IRouteContext _context;
 
     /// <summary>Creates a route context health check.</summary>
@@ -51,9 +60,17 @@ public sealed class RouteHealthCheck : IHealthCheck
             });
 
             // Route status aggregation
-            if (route.Status == RouteStatus.Errored)
+            // An Errored route is Unhealthy unless ConsumerStartRetry's UnhealthyOnRestarting / UnhealthyOnExhausted
+            // say Degraded for its phase (Camel's supervising route controller switches).
+            if (route.Status == RouteStatus.Errored
+                && (_context is not RouteContext routeContext || routeContext.IsErroredRouteUnhealthy(route)))
             {
                 overallStatus = HealthStatus.Unhealthy;
+            }
+            else if (route.Status == RouteStatus.Errored)
+            {
+                if (overallStatus != HealthStatus.Unhealthy)
+                    overallStatus = HealthStatus.Degraded;
             }
             else if (route.Status is RouteStatus.Stopped or RouteStatus.Suspended or RouteStatus.Suspending or RouteStatus.Stopping
                      && overallStatus != HealthStatus.Unhealthy)
@@ -73,11 +90,49 @@ public sealed class RouteHealthCheck : IHealthCheck
             }
         }
 
+        // The endpoints the routes send to. One that knows it is broken (a broker that blocks it, a high error rate)
+        // makes the context Degraded, never Unhealthy: the routes still run and their consumers still take messages,
+        // so a readiness probe must not read a broker's alarm as a dead node. Only such endpoints are listed, at most
+        // MaxListedEndpoints, under their masked URIs: a context with many dynamic endpoints keeps a small payload.
+        var sources = new HashSet<IEndpoint>(routes.Select(r => r.Endpoint), ReferenceEqualityComparer.Instance);
+        var failingEndpoints = new List<object>();
+        var notListed = 0;
+        foreach (var endpoint in _context.GetEndpoints())
+        {
+            if (sources.Contains(endpoint) || endpoint is not IEndpointStatistics stats)
+                continue;
+
+            var status = stats.HealthStatus;
+            if (status is not (EndpointHealthStatus.Critical or EndpointHealthStatus.Failed))
+                continue;
+
+            if (overallStatus == HealthStatus.Healthy)
+                overallStatus = HealthStatus.Degraded;
+
+            if (failingEndpoints.Count == MaxListedEndpoints)
+            {
+                notListed++;
+                continue;
+            }
+            failingEndpoints.Add(new Dictionary<string, object?>
+            {
+                ["uri"] = endpoint.Uri.ToMaskedUriString(),
+                ["endpointHealth"] = status.ToString(),
+                ["reason"] = stats.HealthReason,
+            });
+        }
+
         var data = new Dictionary<string, object>
         {
             ["routeCount"] = routes.Count,
             ["routes"] = routeDetails,
         };
+        if (failingEndpoints.Count > 0)
+        {
+            data["endpoints"] = failingEndpoints;
+            if (notListed > 0)
+                data["endpointsNotListed"] = notListed;
+        }
 
         var description = overallStatus switch
         {

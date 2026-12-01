@@ -140,7 +140,7 @@ public sealed class AmqpLocalTransactionTests : IAsyncLifetime
     [Fact]
     public void The_builder_writes_it_out()
     {
-        redb.Route.Amqp.Amqp.Address("q").LocalTransactions().Build().Should().Contain("localTransactions=true");
-        redb.Route.Amqp.Amqp.Address("q").Build().Should().NotContain("localTransactions");
+        AmqpDsl.Address("q").LocalTransactions().Build().Should().Contain("localTransactions=true");
+        AmqpDsl.Address("q").Build().Should().NotContain("localTransactions");
     }
 }

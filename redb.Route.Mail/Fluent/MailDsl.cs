@@ -98,7 +98,7 @@ public sealed class MailBuilder
     private bool _idempotent;
     private string? _idempotentRepository;
     private bool? _idempotentRepositoryRemoveOnCommit;
-    private string? _searchQuery;
+    private readonly List<KeyValuePair<string, string>> _searchTerm = [];
     private long? _minAge;
     private long? _maxAge;
     private string? _subjectFilter;
@@ -270,8 +270,24 @@ public sealed class MailBuilder
         return this;
     }
 
-    /// <summary>Not applied; see <see cref="MailEndpointOptions.SearchQuery"/>.</summary>
-    public MailBuilder SearchQuery(string query) { _searchQuery = query; return this; }
+    /// <summary>
+    /// Apache Camel's <c>searchTerm=#name</c>: a MailKit <c>SearchQuery</c> registered under <paramref name="reference"/>,
+    /// sent to the IMAP server as it is.
+    /// </summary>
+    public MailBuilder SearchTerm(string reference) { _searchTerm.Add(new("searchTerm", reference)); return this; }
+
+    /// <summary>
+    /// Apache Camel's <c>searchTerm.*</c> options (<see cref="MailSearchTerm"/>): <c>.SearchTerm(t => t.Subject("invoice").FromSentDate("now-24h"))</c>
+    /// writes <c>searchTerm.subject=invoice&amp;searchTerm.fromSentDate=now-24h</c>.
+    /// </summary>
+    public MailBuilder SearchTerm(Action<MailSearchTermBuilder> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        var builder = new MailSearchTermBuilder();
+        configure(builder);
+        _searchTerm.AddRange(builder.Terms);
+        return this;
+    }
 
     /// <summary>Minimum message age in milliseconds.</summary>
     public MailBuilder MinAge(long ms) { _minAge = ms; return this; }
@@ -367,7 +383,8 @@ public sealed class MailBuilder
         AppendBool("idempotent", _idempotent);
         AppendIf("idempotentRepository", _idempotentRepository);
         AppendBoolExplicit("idempotentRepositoryRemoveOnCommit", _idempotentRepositoryRemoveOnCommit);
-        AppendIf("searchQuery", _searchQuery);
+        foreach (var (key, value) in _searchTerm)
+            Append(key, value);
         AppendLong("minAge", _minAge);
         AppendLong("maxAge", _maxAge);
         AppendIf("subjectFilter", _subjectFilter);
@@ -384,4 +401,46 @@ public sealed class MailBuilder
 
     /// <inheritdoc/>
     public override string ToString() => Build();
+}
+
+/// <summary>The <c>searchTerm.*</c> options of a mail consumer (<see cref="MailSearchTerm"/>), in Apache Camel's names.</summary>
+public sealed class MailSearchTermBuilder
+{
+    internal List<KeyValuePair<string, string>> Terms { get; } = [];
+
+    private MailSearchTermBuilder Set(string member, string value)
+    {
+        Terms.Add(new("searchTerm." + member, value));
+        return this;
+    }
+
+    /// <summary>Only unseen mails (default true); <c>false</c> takes the seen ones too.</summary>
+    public MailSearchTermBuilder Unseen(bool unseen = true) => Set("unseen", unseen ? "true" : "false");
+
+    /// <summary>Text the subject or the body contains.</summary>
+    public MailSearchTermBuilder SubjectOrBody(string text) => Set("subjectOrBody", text);
+
+    /// <summary>Text the subject contains.</summary>
+    public MailSearchTermBuilder Subject(string text) => Set("subject", text);
+
+    /// <summary>Text the body contains.</summary>
+    public MailSearchTermBuilder Body(string text) => Set("body", text);
+
+    /// <summary>Text the From address contains.</summary>
+    public MailSearchTermBuilder From(string text) => Set("from", text);
+
+    /// <summary>Text a To address contains.</summary>
+    public MailSearchTermBuilder To(string text) => Set("to", text);
+
+    /// <summary>Sent at or after: <c>yyyy-MM-dd HH:mm:ss</c> or <c>now</c> with an offset (<c>now-24h</c>).</summary>
+    public MailSearchTermBuilder FromSentDate(string date) => Set("fromSentDate", date);
+
+    /// <summary>Sent at or before: <c>yyyy-MM-dd HH:mm:ss</c> or <c>now</c> with an offset.</summary>
+    public MailSearchTermBuilder ToSentDate(string date) => Set("toSentDate", date);
+
+    /// <summary>Received at or after (IMAP): <c>yyyy-MM-dd HH:mm:ss</c> or <c>now</c> with an offset.</summary>
+    public MailSearchTermBuilder FromReceivedDate(string date) => Set("fromReceivedDate", date);
+
+    /// <summary>Received at or before (IMAP): <c>yyyy-MM-dd HH:mm:ss</c> or <c>now</c> with an offset.</summary>
+    public MailSearchTermBuilder ToReceivedDate(string date) => Set("toReceivedDate", date);
 }

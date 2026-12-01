@@ -79,6 +79,7 @@ internal static class SoapEncryption
     {
         var encKeyEl = (XmlElement)(doc.GetElementsByTagName("EncryptedKey", XmlEncNs)[0]
             ?? throw new InvalidOperationException("No EncryptedKey to decrypt."));
+        RefuseNonCanonical(encKeyEl);
         var encKey = new EncryptedKey();
         encKey.LoadXml(encKeyEl);
 
@@ -96,6 +97,8 @@ internal static class SoapEncryption
             targets.AddRange(doc.GetElementsByTagName("EncryptedData", XmlEncNs).OfType<XmlElement>());
 
         foreach (var edEl in targets)
+            RefuseNonCanonical(edEl);
+        foreach (var edEl in targets)
         {
             var encData = new EncryptedData();
             encData.LoadXml(edEl);
@@ -105,6 +108,13 @@ internal static class SoapEncryption
             var plain = eXml.DecryptData(encData, alg);
             eXml.ReplaceData(edEl, plain);
         }
+    }
+
+    /// <summary>base64Binary has one spelling: a value with non-zero unused bits is refused on every runtime before EncryptedXml decodes it.</summary>
+    private static void RefuseNonCanonical(XmlElement element)
+    {
+        if (SoapBase64.FirstNonCanonical(element) is { } bad)
+            throw new CryptographicException($"{bad.Name} is not canonical base64 (non-zero unused bits in its last character).");
     }
 
     private static XmlElement? FindById(XmlDocument doc, string id) =>

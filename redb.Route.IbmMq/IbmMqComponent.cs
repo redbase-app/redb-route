@@ -53,6 +53,7 @@ public sealed class IbmMqComponent : ComponentBase
         var options = new IbmMqEndpointOptions();
         options.BindFromUri(uri.RawParameters);
         options.Validate();
+        options.ResolveBatch(EndpointUri.Sanitize(uri.BaseKey));
 
         return new IbmMqEndpoint(uri, this, options);
     }

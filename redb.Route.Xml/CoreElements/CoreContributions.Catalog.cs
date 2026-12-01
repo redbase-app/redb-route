@@ -913,6 +913,8 @@ internal static partial class CoreContributions
         if (ctx.Convert<bool>(e, "onCompleteOnly") == true) scope.OnCompleteOnly();
         if (ctx.Convert<bool>(e, "onFailureOnly") == true) scope.OnFailureOnly();
         if (ctx.Convert<bool>(e, "modeBeforeConsumer") == true) scope.ModeBeforeConsumer();
+        if (ctx.Convert<bool>(e, "parallelProcessing") == true) scope.ParallelProcessing();
+        if (ctx.Attr(e, "executorService") is { } pool) scope.ExecutorService(pool);
         foreach (var child in e.Elements())
         {
             if (IsConditionChild(child, ctx, out var condition))

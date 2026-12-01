@@ -1,3 +1,5 @@
+using redb.Route.Serialization;
+
 namespace redb.Route.As2.Crypto;
 
 /// <summary>
@@ -46,6 +48,6 @@ public readonly record struct As2Mic(string Digest, string Algorithm)
         if (compact.Length % 4 != 0)
             compact = compact.PadRight(compact.Length + (4 - compact.Length % 4), '=');
         var buffer = new byte[compact.Length * 3 / 4];
-        return Convert.TryFromBase64String(compact, buffer, out var written) && written > 0 ? buffer[..written] : null;
+        return Base64Text.TryDecode(compact, buffer, out var written) && written > 0 ? buffer[..written] : null;
     }
 }

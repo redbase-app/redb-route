@@ -960,6 +960,16 @@
         "name": "modeBeforeConsumer",
         "type": "Bool",
         "required": false
+      },
+      {
+        "name": "parallelProcessing",
+        "type": "Bool",
+        "required": false
+      },
+      {
+        "name": "executorService",
+        "type": "String",
+        "required": false
       }
     ],
     "children": [
@@ -3134,6 +3144,11 @@
       {
         "name": "uri",
         "type": "Uri",
+        "required": false
+      },
+      {
+        "name": "executorService",
+        "type": "String",
         "required": false
       }
     ],

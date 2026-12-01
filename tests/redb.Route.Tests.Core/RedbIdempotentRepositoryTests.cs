@@ -501,4 +501,12 @@ public sealed class RedbIdempotentRepositoryTests
         await _redb.DidNotReceive().DeleteAsync(Arg.Any<IRedbObject>());
     }
 
+    [Fact]
+    public async Task Claim_WhileTheEntryIsBeingDeleted_DoesNotThrow()
+    {
+        SetupQuery([EntryBeingDeleted()]);
+        _redb.SaveAsync(Arg.Any<IRedbObject<IdempotentEntryProps>>()).Returns(1L);
+
+        (await CreateSut().Claim("msg-001", TimeSpan.FromMinutes(10))).Should().Be(IdempotentClaim.Claimed);
+    }
 }

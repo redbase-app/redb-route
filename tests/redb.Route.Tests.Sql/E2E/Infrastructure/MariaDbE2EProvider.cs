@@ -1,7 +1,7 @@
 namespace redb.Route.Tests.Sql.E2E.Infrastructure;
 
 /// <summary>
-/// MariaDB 11 through MySqlConnector (tier 2). Container <c>route-mariadb</c>, compose in <c>C:\Work\yaml\mariadb</c>, brought
+/// MariaDB 11 through MySqlConnector (tier 2). Container <c>route-mariadb</c>, profile <c>mariadb</c> of <c>docker-compose.tests.yml</c>, brought
 /// up for a run and removed after it.
 /// </summary>
 public sealed class MariaDbE2EProvider : MySqlFamilyE2EProvider

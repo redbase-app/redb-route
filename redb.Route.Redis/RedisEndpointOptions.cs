@@ -1,3 +1,4 @@
+using redb.Route.Batching;
 using redb.Route.Core;
 
 namespace redb.Route.Redis;
@@ -135,6 +136,45 @@ public sealed class RedisEndpointOptions : EndpointOptions
     /// entry claimed while it still works on it. Not with <c>ackMode=auto</c>, which leaves nothing pending.
     /// </summary>
     public int? StreamClaimMinIdleMs { get; set; }
+
+    // ── Streams: batch mode ──
+
+    /// <summary>
+    /// Batch mode of a stream consumer (Apache Camel <c>batching</c>, the batch contract of every broker of redb.Route):
+    /// the route gets one InOnly exchange whose body is a <c>List&lt;IMessage&gt;</c> of up to
+    /// <see cref="MaxBatchMessages"/> entries, settled once after the route: with a consumer group acknowledged in one
+    /// XACK on success, left pending on failure, as a failed single entry is. XREAD/XGROUP only.
+    /// </summary>
+    public bool Batching { get; set; }
+
+    /// <summary>Largest number of entries in a batch (default <see cref="StreamReadCount"/>).</summary>
+    public int? MaxBatchMessages { get; set; }
+
+    /// <summary>
+    /// Batch mode: a batch with entries is sent on once no entry came for this many milliseconds, restarted by every
+    /// entry (default 1000).
+    /// </summary>
+    public int PollTimeoutMs { get; set; } = 1000;
+
+    /// <summary>Batch mode: a batch is sent on once this many milliseconds have passed since its first entry.</summary>
+    public int? BatchingIntervalMs { get; set; }
+
+    /// <summary>The batch options, or <c>null</c> outside batch mode. Set by <see cref="ResolveBatch"/>.</summary>
+    internal BatchOptions? Batch { get; private set; }
+
+    /// <summary>
+    /// Resolves the batch options. Fails, naming the endpoint, where batch mode cannot work: a batch option without
+    /// <c>batching=true</c>, a value out of range, and an operation other than XREAD/XGROUP: pub/sub and lists have no
+    /// acknowledgement a batch could be settled by.
+    /// </summary>
+    internal void ResolveBatch(string endpoint, RedisOperationType operation)
+    {
+        Batch = BatchOptions.Resolve(endpoint, Batching, MaxBatchMessages, PollTimeoutMs, BatchingIntervalMs, StreamReadCount);
+        if (Batch is not null && operation is not (RedisOperationType.XREAD or RedisOperationType.XGROUP))
+            throw new InvalidOperationException(
+                $"Endpoint '{endpoint}': batching=true needs a stream consumer (XREAD or XGROUP); {operation} has no " +
+                "acknowledgement a batch could be settled by.");
+    }
 
     /// <summary>
     /// A BLPOP/BRPOP consumer moves an item into this list (LMOVE) instead of popping it, and removes it from there after

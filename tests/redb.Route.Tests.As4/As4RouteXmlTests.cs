@@ -29,8 +29,8 @@ public sealed class As4RouteXmlTests : IDisposable
     [Fact]
     public async Task NodeAndRouteFromXml_ReceiveAMessage_AndAnswerWithAReceipt()
     {
-        // The PFX through the X509Certificate2 constructor, the overload named by <constructorArg type=…>: it runs on net8,
-        // where X509CertificateLoader (the README's loader) does not exist yet.
+        // The PFX through the X509Certificate2 constructor, the overload named by <constructorArg type=…>, which the README
+        // shows with X509CertificateLoader; both are calls the markup has to reach.
         File.WriteAllBytes(Path.Combine(_dir, "b.pfx"), NodeB.Export(X509ContentType.Pfx, Password));
         File.WriteAllBytes(Path.Combine(_dir, "a.cer"), NodeA.Export(X509ContentType.Cert));
         var port = global::redb.Route.Tests.Shared.TestPorts.Next();

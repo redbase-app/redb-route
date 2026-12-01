@@ -4,7 +4,7 @@ using Oracle.ManagedDataAccess.Client;
 namespace redb.Route.Tests.Sql.E2E.Infrastructure;
 
 /// <summary>
-/// Oracle Free 23 through ODP.NET (tier 2). Container <c>route-oracle</c>, compose in <c>C:\Work\yaml\oracle</c>, brought up for
+/// Oracle Free 23 through ODP.NET (tier 2). Container <c>route-oracle</c>, profile <c>oracle</c> of <c>docker-compose.tests.yml</c>, brought up for
 /// a run and removed after it. The connector reaches Oracle with <c>placeholderStyle=Colon</c>.
 /// </summary>
 public sealed class OracleE2EProvider : SqlE2EProvider
@@ -21,8 +21,8 @@ public sealed class OracleE2EProvider : SqlE2EProvider
         Environment.GetEnvironmentVariable(EnvironmentVariable)?.Trim() is { Length: > 0 } cs ? cs : DefaultConnectionString;
 
     public override string StartHint =>
-        "Tier 2, temporary: 'docker compose -f C:\\Work\\yaml\\oracle\\docker-compose.yml up -d' (container route-oracle), " +
-        $"and 'down -v' after the run; override the connection with {EnvironmentVariable}.";
+        $"Tier 2, temporary: '{(global::redb.Route.Tests.Shared.TestStand.Up(Name))}' (container route-{Name}), " +
+        $"and 'docker compose -f redb.Route/docker-compose.tests.yml --profile {Name} down -v' after the run; override the connection with {EnvironmentVariable}.";
 
     public override string CreateTableSql(string table) =>
         $"CREATE TABLE {table} (id NUMBER(10) PRIMARY KEY, val VARCHAR2(50) NOT NULL)";

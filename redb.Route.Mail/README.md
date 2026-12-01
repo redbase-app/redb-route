@@ -60,18 +60,55 @@ From(Pop3.Read("pop3.example.com")
 |----------|---------|
 | **Connection** | `.Port()`, `.Security(mode)`, `.ConnectionTimeout()`, `.Timeout()`, `.Username()`, `.Password()`, `.AccessToken()`, `.AuthMechanism()`, `.TrustAllCertificates()`, `.ClientCert()` |
 | **SMTP** | `Smtp.Send(server)`, `.From()`, `.To()`, `.Cc()`, `.Bcc()`, `.ReplyTo()`, `.Subject()`, `.ContentType()`, `.AlternativeBody()`, `.Attachments()` |
-| **IMAP** | `Imap.Read(server)`, `.Folder()`, `.AdditionalFolders()`, `.Idle()`, `.IdleTimeout()`, `.SearchQuery()` (not applied, see below) |
+| **IMAP** | `Imap.Read(server)`, `.Folder()`, `.AdditionalFolders()`, `.Idle()`, `.IdleTimeout()`, `.SearchTerm(t => ...)`, `.SearchTerm("#name")` (see [Search term](#search-term)) |
 | **POP3** | `Pop3.Read(server)` |
 | **Consumer** | `.Delay()`, `.InitialDelay()`, `.Unseen()`, `.MaxMessages()`, `.FetchFilter()`, `.FetchBody()`, `.FetchAttachments()`, `.MaxAttachmentSize()`, `.Peek(bool)`, `.Idempotent()`, `.IdempotentRepository()`, `.IdempotentRepositoryRemoveOnCommit()`, `.SortBy()`, `.MinAge()`, `.MaxAge()`, `.SubjectFilter()`, `.FromFilter()` |
 | **Post-process** | `.PostProcess(action)`, `.MoveTo()`, `.Delete()`, `.CopyTo()` |
 
-`searchQuery` is not applied: the consumer selects the mails by `fetchFilter` and filters them with `subjectFilter`,
-`fromFilter`, `minAge` and `maxAge`; a raw IMAP search string is not read.
 
 The three schemes share one set of options, but each option belongs to one side: the SMTP group to `smtp:`, the
 IMAP, consumer and post-process groups to `imap:` and `pop3:`. An option written on the other side is refused when the endpoint
 is created, naming it ("smtp producer '...' sets postProcess: only an imap or pop3 consumer reads it."); connection,
 authentication and TLS options are read by both.
+
+## Search term
+
+Which mails a consumer takes is Apache Camel's `searchTerm`, written as an option group: each option of the group is
+`searchTerm.` and its name, as in Camel, so a Camel URI carries over.
+
+```
+imap://mail.example.com?username=u&password=p&searchTerm.subject=invoice&searchTerm.fromSentDate=now-24h
+```
+
+| Option | Default | Takes the mails |
+|--------|---------|-----------------|
+| `searchTerm.unseen` | `true` | not yet seen (IMAP; POP3 keeps no flags) |
+| `searchTerm.subjectOrBody` | | whose subject or body contains the text |
+| `searchTerm.subject` | | whose subject contains the text |
+| `searchTerm.body` | | whose body contains the text |
+| `searchTerm.from` | | whose From address contains the text |
+| `searchTerm.to` | | whose To addresses contain the text |
+| `searchTerm.fromSentDate`, `searchTerm.toSentDate` | | sent at or after, at or before the date |
+| `searchTerm.fromReceivedDate`, `searchTerm.toReceivedDate` | | received at or after, at or before the date (IMAP) |
+
+- The options that are set are ANDed. Text matches ignore case.
+- A date is `yyyy-MM-dd HH:mm:ss` in the host's time zone, or `now` with an offset: `now-24h`, `now - 1d12h`,
+  `now+30m` (units `d`, `h`, `m`, `s`, `ms`, or a number of milliseconds). Camel writes the same, though its parser
+  reads the seconds field as milliseconds; here the seconds are seconds.
+- `searchTerm=#name` names a MailKit `SearchQuery` in the registry instead, sent to the IMAP server as it is; the
+  `searchTerm.*` options are not read beside it, as in Camel.
+- A set search term replaces `fetchFilter`, so the two are not set together (the endpoint refuses it at start;
+  `searchTerm.unseen=false` takes the seen mails too).
+- IMAP sends the options to the server as one SEARCH. IMAP compares dates by whole days, so the consumer checks the
+  date bounds again against the exact time, the Date header for the sent dates and the arrival time (INTERNALDATE) for
+  the received ones, before `maxMessages` counts. A mail without the date a bound reads is not taken.
+- POP3 has no search: the consumer checks the options on each mail it reads (the body ones need `fetchBody=true`, the
+  default). `searchTerm=#name` and the received dates cannot be checked on POP3 and stop the route at start.
+- `subjectFilter`, `fromFilter`, `minAge` and `maxAge` still filter on the client after the search.
+
+In route XML the group is written as attributes with the same names (an XML name may hold a dot):
+`<from><imap path="mail.example.com" username="u" searchTerm.subject="invoice"
+searchTerm.fromSentDate="now-24h"/></from>`.
 
 ## Three Schemes
 

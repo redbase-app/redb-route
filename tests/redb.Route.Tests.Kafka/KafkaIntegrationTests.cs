@@ -115,9 +115,10 @@ public sealed class KafkaIntegrationTests
         await producer.Process(exchange);
         await producer.Stop();
 
-        exchange.In.Headers.Should().ContainKey(KafkaHeaders.SentTopic);
-        exchange.In.Headers.Should().ContainKey(KafkaHeaders.SentPartition);
-        exchange.In.Headers.Should().ContainKey(KafkaHeaders.SentOffset);
+        var meta = exchange.In.Headers[KafkaHeaders.RecordMeta].Should().BeOfType<List<KafkaRecordMetadata>>().Subject;
+        meta.Should().ContainSingle();
+        meta[0].Topic.Should().Be(topic);
+        meta[0].Offset.Should().BeGreaterThanOrEqualTo(0);
     }
 
     [Fact]
@@ -227,7 +228,7 @@ public sealed class KafkaIntegrationTests
             await ProduceMessage(topic, $"batch-{i}");
 
         var ep = CreateEndpoint(topic,
-            $"groupId=grp-{Guid.NewGuid():N}&autoOffsetReset=Earliest&maxPollRecords=10&pollTimeoutMs=5000");
+            $"groupId=grp-{Guid.NewGuid():N}&autoOffsetReset=Earliest&batching=true&maxBatchMessages=10&pollTimeoutMs=5000");
 
         var processedMessages = new ConcurrentBag<object?>();
         var tcs = new TaskCompletionSource();
@@ -238,7 +239,7 @@ public sealed class KafkaIntegrationTests
             {
                 var ex = callInfo.Arg<IExchange>();
                 processedMessages.Add(ex.In.Body);
-                if (ex.In.Headers.TryGetValue(KafkaHeaders.BatchSize, out _))
+                if (ex.In.Body is List<IMessage>)
                     tcs.TrySetResult();
                 return Task.CompletedTask;
             });
@@ -327,7 +328,7 @@ public sealed class KafkaIntegrationTests
     public async Task Producer_PassingARecordOn_KeepsItsKey()
     {
         // Review R3 (docs/kafka/REVIEW-2026-09-28.md): the consumer put the record's key on the exchange and the
-        // producer dropped it with the other redbKafka.* headers: a passthrough changed partition and compaction.
+        // producer dropped it with its own metadata headers: a passthrough changed partition and compaction.
         var topic = $"test-key-carry-{Guid.NewGuid():N}";
 
         var record = await PassOn(topic, null, m => m.Headers[KafkaHeaders.Key] = "order-7");
@@ -347,11 +348,11 @@ public sealed class KafkaIntegrationTests
     }
 
     [Fact]
-    public async Task Producer_KeyFromHeaderFalse_SendsWithoutAKey()
+    public async Task Producer_WithoutTheKeyHeader_SendsWithoutAKey()
     {
         var topic = $"test-key-off-{Guid.NewGuid():N}";
 
-        var record = await PassOn(topic, "keyFromHeader=false", m => m.Headers[KafkaHeaders.Key] = "order-7");
+        var record = await PassOn(topic, null, m => m.Headers.Remove(KafkaHeaders.Key));
 
         record.Should().NotBeNull();
         record!.Key.Should().BeNull();
@@ -377,13 +378,13 @@ public sealed class KafkaIntegrationTests
     [Fact]
     public async Task Consumer_BatchMode_GivesARecordTheSameHeadersAsSingleMode()
     {
-        // Review R4 (docs/kafka/REVIEW-2026-09-28.md): the batch path left out redbKafka.Key and redbKafka.Timestamp,
-        // so a route reading the key worked record by record and got null once maxPollRecords was set.
+        // Review R4 (docs/kafka/REVIEW-2026-09-28.md): the batch path left out the key and the timestamp headers,
+        // so a route reading the key worked record by record and got null once batch mode was on.
         var topic = $"test-batch-shape-{Guid.NewGuid():N}";
         await ProduceMessage(topic, "shape-test", key: "order-42");
 
         var single = (await FirstExchange(topic, "pollTimeoutMs=5000")).In;
-        var batch = await FirstExchange(topic, "maxPollRecords=10&pollTimeoutMs=5000");
+        var batch = await FirstExchange(topic, "batching=true&maxBatchMessages=10&pollTimeoutMs=5000");
         var inBatch = batch.In.Body.Should().BeAssignableTo<IReadOnlyList<IMessage>>().Subject[0];
 
         inBatch.Headers.Keys.Should().BeEquivalentTo(single.Headers.Keys);
@@ -420,8 +421,7 @@ public sealed class KafkaIntegrationTests
     [Fact]
     public async Task TransactedProducer_DeferredCommit_RecordsTheSameMetadataAsAnImmediateSend()
     {
-        // Review R6 (docs/kafka/REVIEW-2026-09-28.md): the deferred send wrote three of the four redbKafka.Sent.*
-        // headers; redbKafka.Sent.Timestamp was there outside .Transacted() and null inside it.
+        // Review R6 (docs/kafka/REVIEW-2026-09-28.md): the deferred send recorded less metadata than the immediate one.
         var topic = $"test-tx-metadata-{Guid.NewGuid():N}";
         var ep = CreateEndpoint(topic, "transacted=true&recordMetadata=true");
         var producer = (KafkaProducer)ep.CreateProducer();
@@ -431,10 +431,9 @@ public sealed class KafkaIntegrationTests
         await InTransaction(exchange, (ex, ct) => producer.Process(ex, ct));
         await producer.Stop();
 
-        exchange.In.Headers.Should().ContainKey(KafkaHeaders.SentTopic);
-        exchange.In.Headers.Should().ContainKey(KafkaHeaders.SentPartition);
-        exchange.In.Headers.Should().ContainKey(KafkaHeaders.SentOffset);
-        exchange.In.Headers.Should().ContainKey(KafkaHeaders.SentTimestamp);
+        var meta = exchange.In.Headers[KafkaHeaders.RecordMeta].Should().BeOfType<List<KafkaRecordMetadata>>().Subject;
+        meta.Should().ContainSingle().Which.Topic.Should().Be(topic, "a deferred send records its metadata as an immediate one");
+        meta[0].Timestamp.Should().BePositive();
     }
 
     [Fact]

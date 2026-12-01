@@ -157,14 +157,14 @@ public abstract partial class RouteDefinitionBase<TSelf>
     IRouteDefinition IRouteDefinition.SpanTag(string key, IExpression value, Telemetry.SpanTarget target) => SpanTag(key, value, target);
 
     // ── Enrichment ──
-    IRouteDefinition IRouteDefinition.WireTap(string uri) => WireTap(uri);
-    IRouteDefinition IRouteDefinition.WireTap(string uri, Action<IExchange> onPrepare) => WireTap(uri, onPrepare);
-    IRouteDefinition IRouteDefinition.WireTap(string uri, Func<IExchange, object?> newBodyFactory) => WireTap(uri, newBodyFactory);
-    IRouteDefinition IRouteDefinition.WireTap(string uri, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory) => WireTap(uri, onPrepare, newBodyFactory);
-    IRouteDefinition IRouteDefinition.WireTap(Func<IExchange, string> uriFactory) => WireTap(uriFactory);
-    IRouteDefinition IRouteDefinition.WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare) => WireTap(uriFactory, onPrepare);
-    IRouteDefinition IRouteDefinition.WireTap(Func<IExchange, string> uriFactory, Func<IExchange, object?> newBodyFactory) => WireTap(uriFactory, newBodyFactory);
-    IRouteDefinition IRouteDefinition.WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory) => WireTap(uriFactory, onPrepare, newBodyFactory);
+    IRouteDefinition IRouteDefinition.WireTap(string uri, string? executorService) => WireTap(uri, executorService);
+    IRouteDefinition IRouteDefinition.WireTap(string uri, Action<IExchange> onPrepare, string? executorService) => WireTap(uri, onPrepare, executorService);
+    IRouteDefinition IRouteDefinition.WireTap(string uri, Func<IExchange, object?> newBodyFactory, string? executorService) => WireTap(uri, newBodyFactory, executorService);
+    IRouteDefinition IRouteDefinition.WireTap(string uri, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory, string? executorService) => WireTap(uri, onPrepare, newBodyFactory, executorService);
+    IRouteDefinition IRouteDefinition.WireTap(Func<IExchange, string> uriFactory, string? executorService) => WireTap(uriFactory, executorService);
+    IRouteDefinition IRouteDefinition.WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare, string? executorService) => WireTap(uriFactory, onPrepare, executorService);
+    IRouteDefinition IRouteDefinition.WireTap(Func<IExchange, string> uriFactory, Func<IExchange, object?> newBodyFactory, string? executorService) => WireTap(uriFactory, newBodyFactory, executorService);
+    IRouteDefinition IRouteDefinition.WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory, string? executorService) => WireTap(uriFactory, onPrepare, newBodyFactory, executorService);
     IRouteDefinition IRouteDefinition.Enrich(string resourceUri, Func<IExchange, IExchange, IExchange> mergeStrategy) => Enrich(resourceUri, mergeStrategy);
     IRouteDefinition IRouteDefinition.Enrich(Func<IExchange, string> uriFactory, Func<IExchange, IExchange, IExchange> mergeStrategy) => Enrich(uriFactory, mergeStrategy);
     IRouteDefinition IRouteDefinition.PollEnrich(string resourceUri, Func<IExchange, IExchange?, IExchange> mergeStrategy, TimeSpan? timeout) => PollEnrich(resourceUri, mergeStrategy, timeout);

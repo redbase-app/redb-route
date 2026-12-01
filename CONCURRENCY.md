@@ -117,8 +117,10 @@ processed — because the receive handler returns as soon as the exchange is que
 at-most-once (a crash mid-processing loses the message).
 
 The native `.ConcurrentConsumers(N)` dispatches to N workers but sets `AutoAcknowledge = false` and
-**acknowledges only after** the worker finishes processing. Concurrency **and** at-least-once are preserved;
-a failed message is not acked, so the broker redelivers on reconnect. Ordering is not preserved when `N > 1`.
+**acknowledges only after** the worker finishes processing. Concurrency **and** at-least-once are preserved.
+A failed message follows the same rule as in serial mode: acknowledged when the broker would never send it again,
+else left unacknowledged while the consumer reconnects (the MQTT package README, "Acknowledgement and failed
+messages"). Ordering is not preserved when `N > 1`.
 
 > **Quartz note.** A stateful Quartz job (`[DisallowConcurrentExecution]`) will not overlap regardless of
 > `Threads(N > 1)` — that's correct by design (stateful means "never run me concurrently"). The `Threads`

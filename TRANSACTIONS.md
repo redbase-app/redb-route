@@ -327,13 +327,11 @@ for that whole time, so keep transacted blocks short. A block that needs longer 
 
 ## Parallelism
 
-A parallel fan-out **inside** a transaction is not refused. A parallel `.Split()` or `.Multicast()` runs each branch
-under a dependent clone of the route's transaction (`DependentClone(BlockCommitUntilComplete)`): the transaction commits
-only after every branch finished, and a branch that fails rolls the whole transaction back. A parallel
-`.RecipientList()` or `.ScatterGather()` runs its branches on the route's transaction itself, at the same time, without
-that isolation: a failed branch in best-effort mode (`stopOnException=false`) is aggregated, the block still commits, and
-the other branches' sends go out (4.8.0 gives these two the dependent clone of `Split` and `Multicast`). The broker sends
-of the branches join the block and leave after the commit, as any send in it does.
+A parallel `.Split()`, `.Multicast()`, `.RecipientList()` or `.ScatterGather()` **inside** a transaction is not
+refused. Each branch runs under a dependent clone of the route's transaction (`DependentClone(BlockCommitUntilComplete)`):
+the transaction commits only after every branch finished, and a branch that fails rolls the whole transaction back,
+best-effort mode (`stopOnException=false`) included: the fan-out still aggregates and returns, but the block cannot
+commit. The broker sends of the branches join the block and leave after the commit, as any send in it does.
 
 Database work in the branches is another matter: each parallel branch has a DI scope of its own and opens its own
 connection while the other branches hold theirs, and two connections at once in one transaction need a distributed

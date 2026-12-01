@@ -327,12 +327,14 @@ public sealed class RequestTimeoutTests
     [Fact]
     public async Task Stream_KeepAliveComments_HoldOffTheIdleLimit()
     {
-        // Nothing but keep-alive comments for 1.6 s, with a 600 ms silence limit: the provider is there, only slow.
+        // Nothing but keep-alive comments for 2 s, with a 1 s silence limit: the provider is there, only slow. A comment
+        // every 100 ms leaves ten times the gap before the limit (row 67: at 200 ms against 600 ms a loaded release
+        // stand stretched one gap past the limit); the 2 s in total still exceed it, so the comments are what hold it off.
         var lines = new List<string>();
-        for (var i = 0; i < 8; i++) lines.Add(": keep-alive");
+        for (var i = 0; i < 20; i++) lines.Add(": keep-alive");
         lines.AddRange(OpenAiLines(1));
-        var provider = new OpenAiProvider(Factory("deepseek", "deepseek-flash", timeoutMs: 60_000, idleMs: 600),
-            Client(new TrickleHandler(lines, TimeSpan.FromMilliseconds(200), TimeSpan.Zero)));
+        var provider = new OpenAiProvider(Factory("deepseek", "deepseek-flash", timeoutMs: 60_000, idleMs: 1_000),
+            Client(new TrickleHandler(lines, TimeSpan.FromMilliseconds(100), TimeSpan.Zero)));
 
         var chunks = await DrainAsync(provider).WaitAsync(Guard);
 

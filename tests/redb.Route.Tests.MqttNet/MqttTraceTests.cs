@@ -137,7 +137,7 @@ public sealed class MqttTraceTests
         using var cts = new CancellationTokenSource(Wait);
         var received = await messages.ReadAsync(cts.Token);
         var send = probe.Activities.Should().ContainSingle().Subject;
-        UserProperty(received, "traceparent").Should().Equal($"00-{send.TraceId}-{send.SpanId}-01");
+        UserProperty(received, "traceparent").Should().Equal($"00-{send.TraceId}-{send.SpanId}-{(int)send.ActivityTraceFlags:x2}");
         UserProperty(received, "k").Should().Equal("v");
     }
 

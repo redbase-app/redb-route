@@ -55,6 +55,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/redb.Route.Tests.As2/redb.Route.Tests.As2.csproj" />
     <Project Path="tests/redb.Route.Tests.As4/redb.Route.Tests.As4.csproj" />
+    <Project Path="tests/redb.Route.Tests.Brokers/redb.Route.Tests.Brokers.csproj" />
     <Project Path="tests/redb.Route.Tests.File/redb.Route.Tests.File.csproj" />
     <Project Path="tests/redb.Route.Tests.GenericFile/redb.Route.Tests.GenericFile.csproj" />
     <Project Path="tests/redb.Route.Tests.Ftp/redb.Route.Tests.Ftp.csproj" />

@@ -165,7 +165,7 @@ public class S3EndpointOptions : EndpointOptions
 
     /// <summary>
     /// Delete objects from S3 after they have been successfully consumed.
-    /// Only performed if the exchange completes without error. (default: true; with <see cref="MoveAfterRead"/> the
+    /// Only performed if the exchange completes without error and is not marked rollback-only. (default: true; with <see cref="MoveAfterRead"/> the
     /// object is moved instead, as Apache Camel's <c>move</c> takes the place of the delete)
     /// </summary>
     public bool DeleteAfterRead

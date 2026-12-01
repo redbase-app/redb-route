@@ -99,7 +99,9 @@ internal static partial class CoreContributions
             ["to"] = (e, w) => w.Verb(e, "To", AddressUri(e)),
             ["bean"] = PrintBeanStep,
             ["toD"] = (e, w) => w.Verb(e, "ToD", AddressUri(e)),
-            ["wireTap"] = (e, w) => w.Verb(e, "WireTap", AddressUri(e)),
+            ["wireTap"] = (e, w) => w.Verb(e, "WireTap", A(e, "executorService") is { } pool
+                ? [AddressUri(e), "executorService: " + XmlCodeWriter.Str(pool)]
+                : [AddressUri(e)]),
             ["enrich"] = (e, w) => w.Verb(e, "Enrich", A(e, "strategy") is { } s
                 ? [AddressUri(e), StrategyArg(s)]
                 : [AddressUri(e)]),
@@ -398,6 +400,8 @@ internal static partial class CoreContributions
                 if (A(e, "onCompleteOnly") == "true") w2.Config("OnCompleteOnly()");
                 if (A(e, "onFailureOnly") == "true") w2.Config("OnFailureOnly()");
                 if (A(e, "modeBeforeConsumer") == "true") w2.Config("ModeBeforeConsumer()");
+                if (A(e, "parallelProcessing") == "true") w2.Config("ParallelProcessing()");
+                if (A(e, "executorService") is { } pool) w2.Config($"ExecutorService({XmlCodeWriter.Str(pool)})");
                 PrintWhenConditionThenSteps(e, w2);
             }),
             ["tryCatch"] = (e, w) => w.Scope(e, "TryCatch", [], "EndTryCatch", body: w2 =>

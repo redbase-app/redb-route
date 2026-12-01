@@ -84,6 +84,19 @@ public class RouteContext : IRouteContext, IAsyncDisposable
 
     /// <summary>The engine's <see cref="RouteEngineOptions.EnableTelemetry"/>, read by transport spans too.</summary>
     internal bool TelemetryEnabled => _options.EnableTelemetry;
+
+    /// <summary>
+    /// Whether an <c>Errored</c> route of this context makes health Unhealthy rather than Degraded
+    /// (<see cref="ConsumerStartRetryOptions.UnhealthyOnRestarting"/> while a start retry waits for it,
+    /// <see cref="ConsumerStartRetryOptions.UnhealthyOnExhausted"/> otherwise). A route that is not Errored: <c>false</c>.
+    /// </summary>
+    public bool IsErroredRouteUnhealthy(CompiledRoute route)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        return route.Status == RouteStatus.Errored
+               && _options.ConsumerStartRetry.ErroredRouteIsUnhealthy(_startRetryRoutes.ContainsKey(route));
+    }
+
     private readonly List<RouteBuilder> _builders = [];
     // Builder types added by AddRoutes(Assembly[]); an explicit AddRoutes(builder) of one of them is a duplicate.
     private readonly HashSet<Type> _discoveredBuilderTypes = [];
@@ -117,12 +130,24 @@ public class RouteContext : IRouteContext, IAsyncDisposable
     // Route currently being compiled — set around definition.CreateProcessor so a nested
     // ReplayableDefinition can register itself against the right routeId.
     private string? _compilingRouteId;
+
+    /// <summary>The route being compiled, for the steps that name it in their metrics.</summary>
+    internal string? CompilingRouteId => _compilingRouteId;
     // Message-history state for the route currently being compiled (set alongside _compilingRouteId).
     private bool _compilingMessageHistory;
     private int _compilingNodeCounter;
     private readonly List<IAsyncDisposable> _disposableProcessors = new();
 
+    /// <summary>The compiled processors the context owns, for tests.</summary>
+    internal IReadOnlyList<IAsyncDisposable> DisposableProcessors => _disposableProcessors;
+
     private volatile bool _started;
+
+    // Cancels the background start retries of consumers that failed with the context (ConsumerStartRetry).
+    private CancellationTokenSource? _startRetryCts;
+
+    // The routes a start retry still owns. A start, stop or resume by hand takes the route out of it.
+    private readonly ConcurrentDictionary<CompiledRoute, byte> _startRetryRoutes = new();
 
     /// <summary>
     /// Optional callback invoked after routes are compiled but before consumers are started.
@@ -160,6 +185,10 @@ public class RouteContext : IRouteContext, IAsyncDisposable
         _loggerFactory = loggerFactory;
         _logger = loggerFactory?.CreateLogger<RouteContext>();
         _options = options ?? new RouteEngineOptions();
+        _options.ConsumerStartRetry.Validate();
+        _options.DefaultThreadPoolProfile.Validate("default");
+        foreach (var (name, profile) in _options.ThreadPoolProfiles)
+            AddThreadPoolProfile(name, profile);
 
         // A collectible load context of a host's module unloads only once the .NET library caches let its types go.
         CollectibleContextCleanup.EnsureWatching(_logger);
@@ -784,6 +813,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
             if (route.Status == RouteStatus.Started)
                 throw new InvalidOperationException($"Route '{routeId}' is already started.");
 
+            _startRetryRoutes.TryRemove(route, out _);
             route.Status = RouteStatus.Starting;
             _logger?.LogInformation("Starting route '{RouteId}'...", routeId);
 
@@ -836,6 +866,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
             if (route.Status == RouteStatus.Started)
                 return;
 
+            _startRetryRoutes.TryRemove(route, out _);
             if (route.Policy is not { } policy)
             {
                 // No policy — release lock and delegate to normal StartRoute
@@ -880,6 +911,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
             var route = GetRoute(routeId)
                 ?? throw new InvalidOperationException($"Route '{routeId}' not found.");
 
+            _startRetryRoutes.TryRemove(route, out _);
             if (route.Status == RouteStatus.Stopped)
                 throw new InvalidOperationException($"Route '{routeId}' is already stopped.");
 
@@ -1184,7 +1216,11 @@ public class RouteContext : IRouteContext, IAsyncDisposable
                     // checkpoints, message history), detached from its intercepts; they are attached
                     // further down, outside every error handler.
                     completionHandlers = builder.OnCompletions.Concat(definition.GetOnCompletions())
-                        .Select(c => new CompletionHandler(CompileDetached(c.Outputs), c.Mode, c.Condition, c.BeforeConsumer))
+                        .Select(c => new CompletionHandler(CompileDetached(c.Outputs), c.Mode, c.Condition, c.BeforeConsumer,
+                            c.IsParallelProcessing
+                                ? new DetachedExecutor(c.ExecutorServiceName ?? "default", GetThreadPoolProfile(c.ExecutorServiceName),
+                                    "onCompletion", routeId, _loggerFactory?.CreateLogger<DetachedExecutor>())
+                                : null))
                         .ToList();
 
                     // The static targets' endpoints, now: a bad URI fails here like any compile error, not on the
@@ -1315,7 +1351,13 @@ public class RouteContext : IRouteContext, IAsyncDisposable
                 // OnCompletion blocks: outside every error handler, so "failure" is the escaping exception
                 // and a handled error is a completion. Their bodies compile detached (no intercepts).
                 if (completionHandlers.Count > 0)
-                    finalProcessor = new OnCompletionProcessor(finalProcessor, completionHandlers, routeId, _loggerFactory?.CreateLogger<OnCompletionProcessor>());
+                {
+                    var completions = new OnCompletionProcessor(finalProcessor, completionHandlers, routeId, _loggerFactory?.CreateLogger<OnCompletionProcessor>());
+                    // Its pools drain when the consumers have stopped, as a WireTap's do.
+                    if (completionHandlers.Any(h => h.Pool is not null))
+                        _disposableProcessors.Add(completions);
+                    finalProcessor = completions;
+                }
 
                 // The exchange's unit of work: outside every error handler, inside the statistics, inflight tracking and
                 // exchange events, so a completion (an idempotent key confirmed or removed) has run before the consumer
@@ -1352,7 +1394,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
                     PolicyDescriptor = descriptor
                 });
 
-                logger?.LogInformation("Compiled route '{RouteId}': {FromUri}", routeId, EndpointUri.Sanitize(fromUri));
+                logger?.LogInformation("Compiled route '{RouteId}': {FromUri}", routeId, EndpointUri.ForLog(fromUri, logger));
             }
         }
 
@@ -1399,7 +1441,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
             {
                 await endpoint.Start(ct).ConfigureAwait(false);
                 startedCount++;
-                logger?.LogInformation("Endpoint {Uri} started successfully", EndpointUri.Sanitize(key));
+                logger?.LogInformation("Endpoint {Uri} started successfully", EndpointUri.ForLog(key, logger));
             }
             catch (Exception ex)
             {
@@ -1446,6 +1488,9 @@ public class RouteContext : IRouteContext, IAsyncDisposable
 
         _started = true;
 
+        var retryStart = _options.ConsumerStartRetry.Enabled;
+        var toRetry = new List<CompiledRoute>();
+
         // Mark compiled routes based on their AutoStart flag
         foreach (var route in _routes)
         {
@@ -1456,6 +1501,8 @@ public class RouteContext : IRouteContext, IAsyncDisposable
                 await NotifyRouteErrored(route.RouteId,
                     new InvalidOperationException($"Consumer failed to start for route '{route.RouteId}'"), ct)
                     .ConfigureAwait(false);
+                if (retryStart)
+                    toRetry.Add(route);
             }
             else if (route.AutoStart)
             {
@@ -1497,14 +1544,141 @@ public class RouteContext : IRouteContext, IAsyncDisposable
         }
         else
         {
-            logger?.LogInformation("Context '{ContextId}' started successfully: all {Count} endpoints operational",
-                ContextId, startedCount);
+            var errored = _routes.Where(r => r.Status == RouteStatus.Errored).Select(r => r.RouteId).ToList();
+            if (errored.Count > 0)
+                logger?.LogWarning(
+                    "Context '{ContextId}' started with {ErroredCount} of {RouteCount} route(s) Errored: {ErroredRoutes}. {Retry}",
+                    ContextId, errored.Count, _routes.Count, string.Join(", ", errored),
+                    toRetry.Count > 0
+                        ? $"The consumers of {toRetry.Count} of them are started again in the background."
+                        : "They stay Errored until started by hand.");
+            else
+                logger?.LogInformation("Context '{ContextId}' started successfully: all {Count} endpoints operational",
+                    ContextId, startedCount);
+        }
+
+        StartConsumerRetries(toRetry, logger);
+    }
+
+    /// <summary>
+    /// Starts again, in the background, the consumers that failed to start with the context
+    /// (<see cref="RouteEngineOptions.ConsumerStartRetry"/>). Each route waits on its own back-off; it leaves the
+    /// loop when its consumer starts, when the retries run out, when the context stops, or when the route was started,
+    /// stopped or removed by hand meanwhile.
+    /// </summary>
+    private void StartConsumerRetries(List<CompiledRoute> routes, ILogger? logger)
+    {
+        if (routes.Count == 0)
+            return;
+
+        _startRetryCts?.Dispose();
+        var cts = _startRetryCts = new CancellationTokenSource();
+        _startRetryRoutes.Clear();
+        foreach (var route in routes)
+        {
+            _startRetryRoutes[route] = 0;
+            _ = RetryConsumerStartAsync(route, logger, cts.Token);
+        }
+    }
+
+    private async Task RetryConsumerStartAsync(CompiledRoute route, ILogger? logger, CancellationToken stopToken)
+    {
+        try
+        {
+            await RetryConsumerStartLoopAsync(route, logger, stopToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, "Route '{RouteId}': consumer start retry ended by an error", route.RouteId);
+        }
+        finally
+        {
+            _startRetryRoutes.TryRemove(route, out _);
+        }
+    }
+
+    private async Task RetryConsumerStartLoopAsync(CompiledRoute route, ILogger? logger, CancellationToken stopToken)
+    {
+        var retry = _options.ConsumerStartRetry;
+        var delay = retry.Delay;
+
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await Task.Delay(delay, stopToken).ConfigureAwait(false);
+                await _routeLock.WaitAsync(stopToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            try
+            {
+                // Started, stopped, resumed or removed by hand meanwhile: no longer the retry's to start.
+                if (route.Status != RouteStatus.Errored || !_startRetryRoutes.ContainsKey(route) || !_routes.Contains(route))
+                    return;
+
+                // The policy first, as StartRoute does: a policy that refuses leaves no consumer running under a
+                // route reported Errored.
+                if (route.Policy is { } policy)
+                {
+                    try
+                    {
+                        await policy.OnStart(this, route, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger?.LogError(ex, "RoutePolicy.OnStart failed for route '{RouteId}'; the route stays Errored",
+                            route.RouteId);
+                        await NotifyRouteErrored(route.RouteId, ex, CancellationToken.None).ConfigureAwait(false);
+                        return;
+                    }
+                }
+
+                try
+                {
+                    // Not the stop token: a consumer ties its processing to the token it starts with, and the context
+                    // stops a started consumer by Stop, draining what it holds.
+                    await route.Consumer.Start(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    if (retry.MaxAttempts > 0 && attempt >= retry.MaxAttempts)
+                    {
+                        logger?.LogError(ex,
+                            "Route '{RouteId}': consumer start retry {Attempt} of {MaxAttempts} failed, no retries left; " +
+                            "the route stays Errored", route.RouteId, attempt, retry.MaxAttempts);
+                        return;
+                    }
+
+                    delay = TimeSpan.FromTicks((long)Math.Min(delay.Ticks * retry.Multiplier, retry.MaxDelay.Ticks));
+                    logger?.LogWarning(
+                        "Route '{RouteId}': consumer start retry {Attempt} failed: {Error}. Next retry in {Delay:F0}s",
+                        route.RouteId, attempt, ex.Message, delay.TotalSeconds);
+                    continue;
+                }
+
+                route.Status = RouteStatus.Started;
+                logger?.LogInformation("Route '{RouteId}' started on consumer start retry {Attempt}",
+                    route.RouteId, attempt);
+                await NotifyRouteStarted(route.RouteId, CancellationToken.None).ConfigureAwait(false);
+                return;
+            }
+            finally
+            {
+                _routeLock.Release();
+            }
         }
     }
 
     /// <inheritdoc />
     public async Task Stop(CancellationToken ct = default)
     {
+        // Before the lock: a start retry waiting for it leaves at once, one holding it finishes and is stopped below.
+        _startRetryCts?.Cancel();
+
         await _routeLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -1649,6 +1823,38 @@ public class RouteContext : IRouteContext, IAsyncDisposable
 
     /// <inheritdoc />
     public IReadOnlyList<IEndpoint> GetEndpoints() => _endpoints.Values.ToList();
+
+    private readonly ConcurrentDictionary<string, ThreadPoolProfile> _threadPoolProfiles = new(StringComparer.Ordinal);
+
+    /// <inheritdoc />
+    public void AddThreadPoolProfile(string name, ThreadPoolProfile profile)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(profile);
+        profile.Validate(name);
+
+        var added = _threadPoolProfiles.GetOrAdd(name, _ => profile.Copy());
+        if (!added.SameAs(profile))
+            throw new InvalidOperationException(
+                $"Thread pool profile '{name}' is already registered with {added}; it cannot be registered again with " +
+                $"{profile}. Two modules that need different bounds use two names.");
+    }
+
+    /// <inheritdoc />
+    public ThreadPoolProfile GetThreadPoolProfile(string? name)
+    {
+        if (name is null)
+            return _options.DefaultThreadPoolProfile;
+        if (_threadPoolProfiles.TryGetValue(name, out var profile))
+            return profile;
+
+        var known = _threadPoolProfiles.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
+        throw new InvalidOperationException(
+            $"Unknown thread pool profile '{name}' (executorService). " +
+            (known.Length == 0
+                ? "No named profile is registered: add it to RouteEngineOptions.ThreadPoolProfiles or with AddThreadPoolProfile."
+                : $"Registered: {string.Join(", ", known)}."));
+    }
 
     /// <summary>In-process consumers (Direct, Seda, DirectVm, Vm) that must start first and stop last.</summary>
     private static bool IsInProcessConsumer(IConsumer consumer) =>
@@ -1864,7 +2070,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
             if (intercept.Kind != InterceptKind.SendToEndpoint) continue;
             Func<IExchange, string>? target = staticUri is not null ? _ => staticUri
                 : dynamicResolver is not null ? dynamicResolver.ResolveUri
-                : definition is ToDynamicDefinition dynamic ? dynamic.CreateResolver(this).ResolveUri
+                : definition is ToDynamicDefinition toD ? toD.CreateResolver(this).ResolveUri
                 : null;
             if (target is null) continue;
             if (staticUri is not null && !UriMask.IsMatch(intercept.UriPattern!, staticUri)) continue;
@@ -1984,7 +2190,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
     // Policy:
     //   * OnContextStarting → fail-fast. This is the only pre-initialization hook where
     //     listeners perform work required for correctness (seed DataProtection key-ring,
-    //     sync EAV schemas, etc.). If it fails, the system is half-initialized and must
+    //     sync redb schemes, etc.). If it fails, the system is half-initialized and must
     //     NOT accept traffic — so we aggregate errors across listeners and re-throw.
     //   * All other phases (OnContextStarted/Stopping/Stopped, OnRouteStarted/Stopped/
     //     Suspending/Errored, OnExchangeTimedOut) → resilient. These are post-factum

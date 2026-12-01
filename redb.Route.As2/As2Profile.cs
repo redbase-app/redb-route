@@ -110,6 +110,12 @@ internal sealed class As2Profile
             throw new InvalidOperationException($"{owner}: As2From (our AS2 identifier) is required.");
         if (string.IsNullOrWhiteSpace(As2To))
             throw new InvalidOperationException($"{owner}: As2To (the partner's AS2 identifier) is required.");
+        // RFC 4130 §6.2: an AS2-name is 1 to 128 printable ASCII characters (a space only in its quoted form, which the
+        // wire format adds where needed).
+        foreach (var (name, value) in new[] { ("As2From", As2From), ("As2To", As2To) })
+            if (value.Length > 128 || value.Any(c => c is < ' ' or > '~'))
+                throw new InvalidOperationException(
+                    $"{owner}: {name} '{value}' is not an AS2 identifier: 1 to 128 printable ASCII characters (RFC 4130 §6.2).");
 
         // The digest is the MIC algorithm even when nothing is signed.
         if (!As2CryptoEngine.IsSupportedDigest(SignAlg))

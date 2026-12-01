@@ -9,6 +9,7 @@ using redb.Route.Llm.Engine.Storage;
 using redb.Route.Llm.Providers;
 using redb.Route.Llm.Storage.Redb;
 using redb.Route.Llm.Storage.Redb.Schemas;
+using redb.Route.RedbCore.Extensions;
 
 namespace redb.Route.Tests.Llm.Storage;
 
@@ -261,7 +262,7 @@ public sealed class UniqueRaceBarrierTests
         };
         var winnerId = await _fx.Redb.SaveAsync(winner);
 
-        var store = new RedbToolIdempotencyStore(Substitute.For<IIdempotentRepository>(), _fx.RouteContext);
+        var store = new RedbToolIdempotencyStore(_fx.RouteContext);
         await store.CompleteAsync(convId, toolUseId, """{"v":"new"}""");
 
         (await KeyRowIdsAsync<ToolIdempotencyProps>(key)).Should().Equal([winnerId]);
@@ -427,7 +428,8 @@ public sealed class UniqueRaceBarrierTests
         // unique violation no longer aborts that transaction (25P02 on PostgreSQL before
         // the core fix) — the catch resolves the winner and later writes in the SAME
         // transaction still commit. This is what makes the barrier legal in .Transacted()
-        // routes.
+        // routes. The shape is that of a .Transacted() route: an ambient TransactionScope and a
+        // store call on the route's exchange, so the call joins the caller's transaction.
         var key = $"race-tx-{Guid.NewGuid():N}";
         var sentinelKey = $"race-tx-sentinel-{Guid.NewGuid():N}";
         var winner = new RedbObject<ToolCacheProps>
@@ -438,19 +440,23 @@ public sealed class UniqueRaceBarrierTests
         };
         var winnerId = await _fx.Redb.SaveAsync(winner);
 
-        await _fx.Redb.Context.ExecuteAtomicAsync(async () =>
+        await using (var exchange = new Exchange(new Message(), _fx.ScopeFactory))
         {
-            var store = new RedbToolResultCache(_fx.RouteContext);
-            await store.SetAsync(key, """{"v":"new"}""");
-
-            // The transaction must still be alive after the recovered violation.
-            await _fx.Redb.SaveAsync(new RedbObject<ToolCacheProps>
+            using (var tx = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled))
             {
-                value_string = sentinelKey,
-                ValueUnique = sentinelKey,
-                Props = new ToolCacheProps { OutputJson = """{"v":"sentinel"}""", CreatedAtUtc = DateTimeOffset.UtcNow }
-            });
-        });
+                var store = new RedbToolResultCache(_fx.RouteContext);
+                await store.SetAsync(key, """{"v":"new"}""", exchange: exchange);
+
+                // The transaction must still be alive after the recovered violation.
+                await _fx.RouteContext.GetRedbService(string.Empty, exchange).SaveAsync(new RedbObject<ToolCacheProps>
+                {
+                    value_string = sentinelKey,
+                    ValueUnique = sentinelKey,
+                    Props = new ToolCacheProps { OutputJson = """{"v":"sentinel"}""", CreatedAtUtc = DateTimeOffset.UtcNow }
+                });
+                tx.Complete();
+            }
+        }
 
         (await KeyRowIdsAsync<ToolCacheProps>(key)).Should().Equal([winnerId]);
         var row = await _fx.Redb.LoadAsync<ToolCacheProps>(winnerId);
@@ -458,6 +464,32 @@ public sealed class UniqueRaceBarrierTests
 
         (await KeyRowIdsAsync<ToolCacheProps>(sentinelKey)).Should().ContainSingle(
             "a write issued after the recovered violation must have committed — the transaction survived");
+    }
+
+    [Fact]
+    public async Task AStoreCallWithoutAnExchange_InsideARedbTransactionOfTheSharedInstance_IsNotPartOfIt()
+    {
+        // The rule of every store AddRedbLlmStorage registers: without an exchange a call works on a connection
+        // of its own, so it does not join a transaction opened with ExecuteAtomicAsync on the context's shared
+        // IRedbService, and a rollback of that transaction leaves the call's write in place.
+        // SQLite has one writer: the call's own connection waits for the caller's write lock and fails after the
+        // busy timeout, so on SQLite the rule is the same but this shape cannot be run; the Postgres and SQL Server
+        // runs pin it.
+        if (_fx.Provider == "sqlite")
+            return;
+
+        var key = $"own-conn-{Guid.NewGuid():N}";
+        var store = new RedbToolResultCache(_fx.RouteContext);
+
+        var act = () => _fx.Redb.Context.ExecuteAtomicAsync(async () =>
+        {
+            await store.SetAsync(key, """{"v":"outside"}""");
+            throw new InvalidOperationException("the caller rolls back");
+        });
+        await act.Should().ThrowAsync<InvalidOperationException>();
+
+        (await store.GetAsync(key)).Should().Be("""{"v":"outside"}""",
+            "the call ran on its own connection and committed there; the caller's rollback does not reach it");
     }
 
     // ── review wave: terminal status survives a raced re-register ──

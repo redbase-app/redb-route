@@ -155,12 +155,12 @@ public sealed class KafkaTracingTests : IDisposable
         var first = new ActivityContext(ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded);
         var second = new ActivityContext(ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded);
         await ProduceRaw(topic,
-            $"00-{first.TraceId}-{first.SpanId}-01",
-            $"00-{second.TraceId}-{second.SpanId}-01");
+            $"00-{first.TraceId}-{first.SpanId}-{(int)first.TraceFlags:x2}",
+            $"00-{second.TraceId}-{second.SpanId}-{(int)second.TraceFlags:x2}");
         await using var context = new RouteContext();
 
         // A long poll window gathers both records into one batch.
-        await Consume(Endpoint(context, topic, $"{Group()}&maxPollRecords=10&pollTimeoutMs=5000"));
+        await Consume(Endpoint(context, topic, $"{Group()}&batching=true&maxBatchMessages=10&pollTimeoutMs=5000"));
 
         var batch = Spans(topic, ActivityKind.Consumer).Should().ContainSingle().Subject;
         batch.GetTagItem("messaging.batch.message_count").Should().Be(2);
@@ -227,7 +227,7 @@ public sealed class KafkaTracingTests : IDisposable
         await ProduceRaw(topic, null, null);
         await using var context = new RouteContext();
 
-        await Consume(Endpoint(context, topic, $"{Group()}&maxPollRecords=10&pollTimeoutMs=5000"),
+        await Consume(Endpoint(context, topic, $"{Group()}&batching=true&maxBatchMessages=10&pollTimeoutMs=5000"),
             routeFails: new InvalidOperationException("route failed"));
 
         Spans(topic, ActivityKind.Consumer).Should().ContainSingle()
@@ -257,7 +257,7 @@ public sealed class KafkaTracingTests : IDisposable
         await ProduceRaw(topic, null, null);
         await using var context = new RouteContext();
 
-        await Consume(Endpoint(context, topic, $"{Group()}&maxPollRecords=10&pollTimeoutMs=5000"),
+        await Consume(Endpoint(context, topic, $"{Group()}&batching=true&maxBatchMessages=10&pollTimeoutMs=5000"),
             routeFails: new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"));
 
         Spans(topic, ActivityKind.Consumer).Should().ContainSingle()

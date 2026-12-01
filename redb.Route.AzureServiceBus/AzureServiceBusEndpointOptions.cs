@@ -1,5 +1,6 @@
-using redb.Route.Abstractions;
 using Azure.Messaging.ServiceBus;
+using redb.Route.Abstractions;
+using redb.Route.Batching;
 using redb.Route.Core;
 
 namespace redb.Route.AzureServiceBus;
@@ -49,7 +50,10 @@ public sealed class AzureServiceBusEndpointOptions : EndpointOptions
 
     /// <inheritdoc />
     protected override string? UnknownParameterHint(string name)
-        => name.Equals("receiveMode", StringComparison.OrdinalIgnoreCase)
+        => name.Equals("enableBatch", StringComparison.OrdinalIgnoreCase) || name.Equals("batchMaxMessages", StringComparison.OrdinalIgnoreCase)
+            ? $"'{name}' is gone: any list body is sent as one Service Bus batch, one message per element (a list of IMessage "
+              + "with each element's own body and properties), as in Apache Camel; batchMaxSizeBytes bounds it."
+            : name.Equals("receiveMode", StringComparison.OrdinalIgnoreCase)
             ? "'receiveMode' is replaced by 'ackMode': ackMode=manual (the default) is PeekLock, ackMode=auto is ReceiveAndDelete."
             : null;
 
@@ -91,6 +95,48 @@ public sealed class AzureServiceBusEndpointOptions : EndpointOptions
     /// <summary>Dead-letter reason string when AutoDeadLetter is enabled.</summary>
     public string? DeadLetterReason { get; set; }
 
+    // ── Consumer: Batch mode ──
+
+    /// <summary>
+    /// Batch mode (Apache Camel <c>batching</c>, the batch contract of every broker of redb.Route): the route gets one
+    /// InOnly exchange whose body is a <c>List&lt;IMessage&gt;</c> of up to <see cref="MaxBatchMessages"/> messages,
+    /// received with <c>ReceiveMessagesAsync</c> and settled once after the route: completed on success; on failure each
+    /// is abandoned, or dead-lettered with <see cref="AutoDeadLetter"/>, as a failed single message is.
+    /// </summary>
+    public bool Batching { get; set; }
+
+    /// <summary>Largest number of messages in a batch (default 100).</summary>
+    public int? MaxBatchMessages { get; set; }
+
+    /// <summary>
+    /// Batch mode: a batch with messages is sent on once no message came for this many milliseconds, restarted by every
+    /// message (default 1000).
+    /// </summary>
+    public int PollTimeoutMs { get; set; } = 1000;
+
+    /// <summary>Batch mode: a batch is sent on once this many milliseconds have passed since its first message.</summary>
+    public int? BatchingIntervalMs { get; set; }
+
+    /// <summary>The batch options, or <c>null</c> outside batch mode. Set by <see cref="ResolveBatch"/>.</summary>
+    internal BatchOptions? Batch { get; private set; }
+
+    /// <summary>The default of <see cref="MaxBatchMessages"/>.</summary>
+    internal const int DefaultMaxBatchMessages = 100;
+
+    /// <summary>
+    /// Resolves the batch options. Fails, naming the endpoint, where batch mode cannot work: a batch option without
+    /// <c>batching=true</c>, a value out of range, and a session entity (<see cref="EnableSessions"/>): its messages are
+    /// received and settled per session, and the batch consumer reads the entity's plain receiver.
+    /// </summary>
+    internal void ResolveBatch(string endpoint)
+    {
+        Batch = BatchOptions.Resolve(endpoint, Batching, MaxBatchMessages, PollTimeoutMs, BatchingIntervalMs, DefaultMaxBatchMessages);
+        if (Batch is not null && EnableSessions)
+            throw new InvalidOperationException(
+                $"Endpoint '{endpoint}': batching=true cannot be combined with enableSessions=true: the messages of a session " +
+                "entity are received and settled per session. Consume the session entity message by message.");
+    }
+
     // ── Producer: Transacted ──
 
     /// <summary>
@@ -127,18 +173,11 @@ public sealed class AzureServiceBusEndpointOptions : EndpointOptions
     /// <summary>Message TTL as TimeSpan string (e.g. "00:05:00").</summary>
     public string? TimeToLive { get; set; }
 
-    // ── Producer: Batch ──
-
-    /// <summary>Send body as a batch of messages (default false).</summary>
-    public bool EnableBatch { get; set; }
+    // ── Producer: a list body ──
 
     /// <summary>
-    /// Maximum messages per batch (default 100). A body with more items fails the send: nothing is dropped silently.
-    /// </summary>
-    public int BatchMaxMessages { get; set; } = 100;
-
-    /// <summary>
-    /// Maximum batch size in bytes (default 256 KB). Items that do not fit fail the send: nothing is dropped silently.
+    /// Maximum size in bytes of the one Service Bus batch a list body or a <see cref="BatchCommit"/> block is sent as
+    /// (default 256 KB). Messages that do not fit fail the send: nothing is dropped silently.
     /// </summary>
     public long BatchMaxSizeBytes { get; set; } = 256 * 1024;
 
@@ -180,9 +219,6 @@ public sealed class AzureServiceBusEndpointOptions : EndpointOptions
             && !SubQueue.Equals("deadletter", StringComparison.OrdinalIgnoreCase)
             && !SubQueue.Equals("transferdeadletter", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentOutOfRangeException(nameof(SubQueue), "Must be deadletter or transferdeadletter");
-
-        if (BatchMaxMessages < 1)
-            throw new ArgumentOutOfRangeException(nameof(BatchMaxMessages), "Must be >= 1");
 
         if (BatchMaxSizeBytes < 1)
             throw new ArgumentOutOfRangeException(nameof(BatchMaxSizeBytes), "Must be >= 1");

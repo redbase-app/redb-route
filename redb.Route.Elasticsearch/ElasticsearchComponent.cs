@@ -120,7 +120,7 @@ public sealed class ElasticsearchEndpoint : EndpointBase<ElasticsearchEndpointOp
         // ElasticsearchClient uses HttpClient internally — no explicit dispose needed
         _client = null;
         _clientLock.Dispose();
-        Logger?.LogInformation("Elasticsearch endpoint stopped: {Uri}", Uri);
+        Logger?.LogInformation("Elasticsearch endpoint stopped: {Uri}", EndpointUri.ForLog(Uri.ToString(), Logger));
         return base.Stop(ct);
     }
 

@@ -2,6 +2,96 @@
     <partner name="openas2" as2_id="openas2" x509_alias="openas2" email="openas2@example.com"/>
     <partner name="redb"    as2_id="redb"    x509_alias="redb"    email="redb@example.com"/>
     <partner name="redb-async" as2_id="redb-async" x509_alias="redb" email="redb@example.com"/>
+    <!-- MIC interop (redb.Route As2MicInteropTests): one partner per profile, each with its partnership both ways. -->
+    <partner name="redb-enc"     as2_id="redb-enc"     x509_alias="redb" email="redb@example.com"/>
+    <partner name="redb-zip"     as2_id="redb-zip"     x509_alias="redb" email="redb@example.com"/>
+    <partner name="redb-zipenc"  as2_id="redb-zipenc"  x509_alias="redb" email="redb@example.com"/>
+    <partner name="redb-signzip" as2_id="redb-signzip" x509_alias="redb" email="redb@example.com"/>
+
+    <!-- redb sends unsigned profiles; OpenAS2 returns its Received-Content-MIC in a signed sync MDN. -->
+    <partnership name="redb-enc-to-openas2">
+        <sender name="redb-enc"/>
+        <receiver name="openas2"/>
+        <attribute name="protocol" value="as2"/>
+        <attribute name="content_transfer_encoding" value="binary"/>
+        <attribute name="encrypt" value="AES128"/>
+        <attribute name="as2_mdn_options" value="signed-receipt-protocol=optional, pkcs7-signature; signed-receipt-micalg=optional, sha-256"/>
+        <attribute name="prevent_canonicalization_for_mic" value="false"/>
+    </partnership>
+    <partnership name="redb-zip-to-openas2">
+        <sender name="redb-zip"/>
+        <receiver name="openas2"/>
+        <attribute name="protocol" value="as2"/>
+        <attribute name="content_transfer_encoding" value="binary"/>
+        <attribute name="compression_type" value="ZLIB"/>
+        <attribute name="as2_mdn_options" value="signed-receipt-protocol=optional, pkcs7-signature; signed-receipt-micalg=optional, sha-256"/>
+        <attribute name="prevent_canonicalization_for_mic" value="false"/>
+    </partnership>
+    <partnership name="redb-zipenc-to-openas2">
+        <sender name="redb-zipenc"/>
+        <receiver name="openas2"/>
+        <attribute name="protocol" value="as2"/>
+        <attribute name="content_transfer_encoding" value="binary"/>
+        <attribute name="compression_type" value="ZLIB"/>
+        <attribute name="encrypt" value="AES128"/>
+        <attribute name="as2_mdn_options" value="signed-receipt-protocol=optional, pkcs7-signature; signed-receipt-micalg=optional, sha-256"/>
+        <attribute name="prevent_canonicalization_for_mic" value="false"/>
+    </partnership>
+
+    <!-- OpenAS2 sends the same profiles, plus sign-then-compress, to redb receivers on 15083..15086. -->
+    <partnership name="openas2-to-redb-enc">
+        <sender name="openas2"/>
+        <receiver name="redb-enc"/>
+        <pollerConfig enabled="true"/>
+        <attribute name="subject" value="AS2 MIC interop"/>
+        <attribute name="protocol" value="as2"/>
+        <attribute name="content_transfer_encoding" value="binary"/>
+        <attribute name="encrypt" value="AES128"/>
+        <attribute name="as2_url" value="http://host.docker.internal:15083/inbound"/>
+        <attribute name="as2_mdn_options" value="signed-receipt-protocol=optional, pkcs7-signature; signed-receipt-micalg=optional, sha-256"/>
+        <attribute name="prevent_canonicalization_for_mic" value="false"/>
+    </partnership>
+    <partnership name="openas2-to-redb-zip">
+        <sender name="openas2"/>
+        <receiver name="redb-zip"/>
+        <pollerConfig enabled="true"/>
+        <attribute name="subject" value="AS2 MIC interop"/>
+        <attribute name="protocol" value="as2"/>
+        <attribute name="content_transfer_encoding" value="binary"/>
+        <attribute name="compression_type" value="ZLIB"/>
+        <attribute name="as2_url" value="http://host.docker.internal:15084/inbound"/>
+        <attribute name="as2_mdn_options" value="signed-receipt-protocol=optional, pkcs7-signature; signed-receipt-micalg=optional, sha-256"/>
+        <attribute name="prevent_canonicalization_for_mic" value="false"/>
+    </partnership>
+    <partnership name="openas2-to-redb-zipenc">
+        <sender name="openas2"/>
+        <receiver name="redb-zipenc"/>
+        <pollerConfig enabled="true"/>
+        <attribute name="subject" value="AS2 MIC interop"/>
+        <attribute name="protocol" value="as2"/>
+        <attribute name="content_transfer_encoding" value="binary"/>
+        <attribute name="compression_type" value="ZLIB"/>
+        <attribute name="encrypt" value="AES128"/>
+        <attribute name="as2_url" value="http://host.docker.internal:15085/inbound"/>
+        <attribute name="as2_mdn_options" value="signed-receipt-protocol=optional, pkcs7-signature; signed-receipt-micalg=optional, sha-256"/>
+        <attribute name="prevent_canonicalization_for_mic" value="false"/>
+    </partnership>
+    <partnership name="openas2-to-redb-signzip">
+        <sender name="openas2"/>
+        <receiver name="redb-signzip"/>
+        <pollerConfig enabled="true"/>
+        <attribute name="subject" value="AS2 MIC interop"/>
+        <attribute name="protocol" value="as2"/>
+        <attribute name="content_transfer_encoding" value="binary"/>
+        <attribute name="sign" value="SHA-256"/>
+        <attribute name="compression_type" value="ZLIB"/>
+        <attribute name="compression_mode" value="compress-after-signing"/>
+        <attribute name="encrypt" value="AES128"/>
+        <attribute name="as2_url" value="http://host.docker.internal:15086/inbound"/>
+        <attribute name="as2_mdn_options" value="signed-receipt-protocol=optional, pkcs7-signature; signed-receipt-micalg=optional, sha-256"/>
+        <attribute name="prevent_canonicalization_for_mic" value="false"/>
+    </partnership>
+
 
     <partnership name="redb-to-openas2">
         <sender name="redb"/>

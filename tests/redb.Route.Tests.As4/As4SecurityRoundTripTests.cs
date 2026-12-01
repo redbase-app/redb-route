@@ -166,6 +166,46 @@ public class As4SecurityRoundTripTests
         act.Should().Throw<CryptographicException>().WithMessage("xenc:CipherValue is not valid base64.");
     }
 
+    // A value whose last character has non-zero unused bits decodes to the right bytes on .NET 10, so without the check the
+    // message below would decrypt and verify there and be refused on .NET 11. XML Schema base64Binary forbids that spelling:
+    // refused on every runtime, for the same reason as any other malformed value.
+
+    [Fact]
+    public void Verify_SignatureValueWithUnusedBitsSet_IsAMalformedSignatureValue()
+    {
+        var received = Transfer(Build(As4KeyReference.BinarySecurityToken, timestamp: false));
+        As4SecurityEngine.Decrypt(received, [Receiver]);
+        var value = (XmlElement)received.Envelope.GetElementsByTagName("SignatureValue", WsSecurityNames.Ds)[0]!;
+        value.InnerText = As4TestMessages.WithUnusedBitsSet(value.InnerText);
+
+        var act = () => As4SecurityEngine.Verify(received, [PublicOnly(Sender)], Tolerance, DateTimeOffset.UtcNow);
+        act.Should().Throw<MalformedSignatureValueException>().WithMessage("ds:SignatureValue is not valid base64.");
+    }
+
+    [Fact]
+    public void Verify_DigestValueWithUnusedBitsSet_IsRefused()
+    {
+        var received = Transfer(Build(As4KeyReference.BinarySecurityToken, timestamp: false));
+        As4SecurityEngine.Decrypt(received, [Receiver]);
+        var digest = (XmlElement)received.Envelope.GetElementsByTagName("DigestValue", WsSecurityNames.Ds)[0]!;
+        digest.InnerText = As4TestMessages.WithUnusedBitsSet(digest.InnerText);
+        Resign(received.Envelope, Sender);   // SignedInfo itself verifies, only the digest value is judged
+
+        var act = () => As4SecurityEngine.Verify(received, [PublicOnly(Sender)], Tolerance, DateTimeOffset.UtcNow);
+        act.Should().Throw<CryptographicException>().WithMessage("ds:DigestValue is not valid base64.");
+    }
+
+    [Fact]
+    public void Decrypt_CipherValueWithUnusedBitsSet_IsRefused()
+    {
+        var received = Transfer(Build(As4KeyReference.BinarySecurityToken, timestamp: false));
+        var value = (XmlElement)received.Envelope.GetElementsByTagName("CipherValue", WsSecurityNames.Xenc)[0]!;
+        value.InnerText = As4TestMessages.WithUnusedBitsSet(value.InnerText);
+
+        var act = () => As4SecurityEngine.Decrypt(received, [Receiver]);
+        act.Should().Throw<CryptographicException>().WithMessage("xenc:CipherValue is not valid base64.");
+    }
+
     [Fact]
     public void Verify_SignedByAStranger_IsRefused()
     {
@@ -350,11 +390,10 @@ public class As4SecurityRoundTripTests
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, critical: false));
         using var created = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
         // Round-trip through PFX so the key is usable for decryption on every platform.
-#pragma warning disable SYSLIB0057 // net8.0 is a target framework; X509CertificateLoader is net9+.
-        return new X509Certificate2(created.Export(X509ContentType.Pfx), (string?)null, X509KeyStorageFlags.Exportable);
+        return X509CertificateLoader.LoadPkcs12(created.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.Exportable);
     }
 
-    private static X509Certificate2 PublicOnly(X509Certificate2 certificate) => new(certificate.Export(X509ContentType.Cert));
+    private static X509Certificate2 PublicOnly(X509Certificate2 certificate) => X509CertificateLoader.LoadCertificate(certificate.Export(X509ContentType.Cert));
 
     /// <summary>An authority (public part only) and a certificate with its key that it issued to another party.</summary>
     private static (X509Certificate2 Authority, X509Certificate2 Issued) IssuedByAnAuthority()
@@ -370,9 +409,8 @@ public class As4SecurityRoundTripTests
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, critical: false));
         using var issued = request.Create(authority, DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddMonths(6), [1, 2, 3, 4, 5, 6, 7, 8]);
         using var withKey = issued.CopyWithPrivateKey(key);
-        return (PublicOnly(authority), new X509Certificate2(withKey.Export(X509ContentType.Pfx), (string?)null, X509KeyStorageFlags.Exportable));
+        return (PublicOnly(authority), X509CertificateLoader.LoadPkcs12(withKey.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.Exportable));
     }
-#pragma warning restore SYSLIB0057
 
     /// <summary>Signs SignedInfo again after a test changed it, so that only the change itself is judged.</summary>
     private static void Resign(XmlDocument envelope, X509Certificate2 signer)

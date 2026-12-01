@@ -89,6 +89,13 @@ node ids and labels, `WeaveById` targets, generated-code comments).
 **Branching** — `choice` with `when` (expression or `predicate="#name"` registry reference)
 and `otherwise`.
 
+**Pools of detached steps** (Apache Camel's attributes) — `<wireTap executorService="name">` runs the tap on a pool
+built from that thread pool profile instead of the context's default profile. `<onCompletion>` runs in the caller,
+which waits for it; `parallelProcessing="true"` runs it on a pool of its own built from the default profile and
+`executorService="name"` on one built from a named profile (it implies `parallelProcessing`). A profile is registered
+in `RedbRoute:ThreadPoolProfiles:<name>` or with `IRouteContext.AddThreadPoolProfile`; an unknown name fails when the
+route is built.
+
 **Container level** (directly under `<routes>`; the handlers apply to the routes of this file) —
 `bean`, `onException`, `intercept`, `interceptFrom`, `interceptSendToEndpoint`,
 `onCompletion`, and package-contributed top-level elements such as `rest`. `routeConfiguration` is the
@@ -243,8 +250,8 @@ arguments must be optional and take their defaults (`LoadPkcs12FromFile` has two
 overload no markup value can reach (a `ReadOnlySpan<char>` password) is not a candidate. When
 several overloads still fit the values, name the parameter types with `type=` on every
 `<constructorArg>`, Spring's `constructor-arg type`; the values are then converted to exactly those
-types. `X509CertificateLoader` exists from .NET 9; on .NET 8 the certificate comes from its own
-`(string, string)` constructor, one of several two-argument ones:
+types. The `(string, string)` constructor of `X509Certificate2` (obsolete in favour of `X509CertificateLoader`)
+is one of several two-argument ones:
 
 ```xml
 <bean name="node-cert" type="System.Security.Cryptography.X509Certificates.X509Certificate2, System.Security.Cryptography">
@@ -580,7 +587,7 @@ of the runtime):
 | Command | What it does |
 |---|---|
 | `new Orders --context orders` | scaffolds a route project: an ordinary `.csproj`, `context.xml`, `routes/`, `resources/`, layered `config/`, the generated XSD wired into `.vscode` |
-| `pack . --version 1.0.0 [--bin bin/Debug/net9.0] [--entry bin/Debug/net9.0/Orders.dll] [--depends shared-beans]` | runs the checks, then builds the package layout (`manifest.json`, config, artifacts, resources) and a `.tpkg` zip; `--entry` (repeatable) adds a DLL as the package's entry point; `--depends` (repeatable) names a package the worker opens before this one |
+| `pack . --version 1.0.0 [--bin bin/Debug/net10.0] [--entry bin/Debug/net10.0/Orders.dll] [--depends shared-beans]` | runs the checks, then builds the package layout (`manifest.json`, config, artifacts, resources) and a `.tpkg` zip; `--entry` (repeatable) adds a DLL as the package's entry point; `--depends` (repeatable) names a package the worker opens before this one |
 | `check . [--depends shared-beans]` | the same gate for CI — findings only |
 | `catalog <binDir> --out dir` | builds the component catalog + catalog-aware XSD from built connector assemblies |
 | `csharp routes/x.route.xml --namespace My.Routes` | fluent C# (readable, or `--style machine` with `#line` mapping diagnostics back to the XML) |

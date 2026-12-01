@@ -11,5 +11,8 @@
     <PackageReference Include="Testcontainers.Kafka" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/TestStand.cs" Link="Shared/TestStand.cs" />
+  </ItemGroup>
 </Project>
 

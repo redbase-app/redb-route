@@ -63,6 +63,14 @@ public sealed class SqsBuilder
     public SqsBuilder AckMode(AckMode mode) => Set("ackMode", mode.ToString().ToLowerInvariant());
     /// <summary>Reset visibility to 0 on failure for immediate redelivery.</summary>
     public SqsBuilder ResetVisibilityOnFailure(bool value = true) => Set("resetVisibilityOnFailure", value ? "true" : "false");
+    /// <summary>Batch mode: the route gets a <c>List&lt;IMessage&gt;</c> of up to <c>maxBatchMessages</c> messages, deleted once after the route.</summary>
+    public SqsBuilder Batching(bool value = true) => Set("batching", value ? "true" : "false");
+    /// <summary>Batch mode: largest number of messages in a batch (default 10).</summary>
+    public SqsBuilder MaxBatchMessages(int count) => Set("maxBatchMessages", count.ToString());
+    /// <summary>Batch mode: a batch is sent on once no message came for this many milliseconds (default 1000).</summary>
+    public SqsBuilder PollTimeoutMs(int ms) => Set("pollTimeoutMs", ms.ToString());
+    /// <summary>Batch mode: a batch is sent on once this many milliseconds have passed since its first message.</summary>
+    public SqsBuilder BatchingIntervalMs(int ms) => Set("batchingIntervalMs", ms.ToString());
     /// <summary>
     /// Sets <c>transacted</c> for a producer: <c>true</c> requires an enclosing <c>.Transacted()</c> block,
     /// <c>false</c> sends at once even inside one; left unset, the producer follows the block.
@@ -76,8 +84,6 @@ public sealed class SqsBuilder
     public SqsBuilder MessageGroupId(string value) => Set("messageGroupId", value);
     /// <summary>FIFO deduplication id (constant or <c>${...}</c> expression).</summary>
     public SqsBuilder MessageDeduplicationId(string value) => Set("messageDeduplicationId", value);
-    /// <summary>Send an <c>IEnumerable</c> body as one <c>SendMessageBatch</c>.</summary>
-    public SqsBuilder EnableBatch(bool value = true) => Set("enableBatch", value ? "true" : "false");
 
     /// <summary>Sets an arbitrary URI parameter not covered by a typed method.</summary>
     public SqsBuilder Param(string key, string value) => Set(key, value);

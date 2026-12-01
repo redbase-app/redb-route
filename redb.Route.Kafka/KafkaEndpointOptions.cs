@@ -1,5 +1,6 @@
 using redb.Route.Abstractions;
 using Confluent.Kafka;
+using redb.Route.Batching;
 using redb.Route.Core;
 
 namespace redb.Route.Kafka;
@@ -86,13 +87,45 @@ public sealed class KafkaEndpointOptions : EndpointOptions
         => name.Equals("enableAutoCommit", StringComparison.OrdinalIgnoreCase)
             ? "'enableAutoCommit' is replaced by 'ackMode': ackMode=manual (the default) commits after the route, as " +
               "enableAutoCommit=true did; ackMode=auto commits on receipt. enableAutoCommit=false never committed at all."
+            : name.Equals("keyFromHeader", StringComparison.OrdinalIgnoreCase)
+            ? "'keyFromHeader' is gone, as Apache Camel has no such option: the key option wins, else the CamelKafkaKey header is " +
+              "the key. To send without a key, remove that header (.RemoveHeader(KafkaHeaders.Key))."
+            : name.Equals("maxPollRecords", StringComparison.OrdinalIgnoreCase)
+            ? "'maxPollRecords' is replaced by 'maxBatchMessages', the batch size of every broker; batch mode is switched " +
+              "on by batching=true: write batching=true&maxBatchMessages=N."
             : null;
 
-    /// <summary>Max messages per batch (0 = single-message mode).</summary>
-    public int MaxPollRecords { get; set; }
+    /// <summary>
+    /// Batch mode (Apache Camel <c>batching</c>): the route gets one exchange whose body is a <c>List&lt;IMessage&gt;</c>
+    /// of up to <see cref="MaxBatchMessages"/> records, settled once after the route. No other option switches it on.
+    /// </summary>
+    public bool Batching { get; set; }
 
-    /// <summary>Poll timeout for batch collection in milliseconds.</summary>
+    /// <summary>Largest number of records in a batch (default 500, Camel's <c>maxPollRecords</c> default). Batch mode only.</summary>
+    public int? MaxBatchMessages { get; set; }
+
+    /// <summary>
+    /// How long one poll waits for a record, in milliseconds (default 1000). In batch mode the idle timeout, as in Camel:
+    /// a batch with records is sent on once no record came for this long, restarted by every record.
+    /// </summary>
     public int PollTimeoutMs { get; set; } = 1000;
+
+    /// <summary>
+    /// Batch mode only: a batch is sent on once this many milliseconds have passed since its first record, however
+    /// records keep coming (Apache Camel <c>batchingIntervalMs</c>). Unset: no such limit.
+    /// </summary>
+    public int? BatchingIntervalMs { get; set; }
+
+    /// <summary>The default of <see cref="MaxBatchMessages"/>.</summary>
+    internal const int DefaultMaxBatchMessages = 500;
+
+    /// <summary>The batch options of the endpoint, or <c>null</c> in single-record mode. Set by <see cref="ResolveBatch"/>.</summary>
+    internal BatchOptions? Batch { get; private set; }
+
+    /// <summary>Resolves the batch options; a batch option without batch mode, or a value out of range, fails here.</summary>
+    internal void ResolveBatch(string endpoint)
+        => Batch = BatchOptions.Resolve(endpoint, Batching, MaxBatchMessages, PollTimeoutMs, BatchingIntervalMs,
+            DefaultMaxBatchMessages);
 
     /// <summary>Stop batch processing on first error.</summary>
     public bool BreakOnFirstError { get; set; }
@@ -143,24 +176,33 @@ public sealed class KafkaEndpointOptions : EndpointOptions
     /// </summary>
     public bool? EnableIdempotence { get; set; }
 
-    /// <summary>Write delivery metadata to exchange headers after send.</summary>
+    /// <summary>
+    /// Producer: put the metadata of what was sent in the <see cref="KafkaHeaders.RecordMeta"/> header, a list with one
+    /// <see cref="KafkaRecordMetadata"/> per sent record (Apache Camel's <c>recordMetadata</c>, default <c>false</c> as there).
+    /// </summary>
     public bool RecordMetadata { get; set; }
 
-    /// <summary>Header name or expression to extract the partition key from.</summary>
-    public string? Key { get; set; }
-
     /// <summary>
-    /// Without a <see cref="Key"/>, a sent record takes the key of the record the route consumed
-    /// (<see cref="KafkaHeaders.Key"/>), as camel-kafka and Spring Kafka do: a route passing records on keeps their
-    /// partition and compaction. Default <c>true</c>; <c>false</c> sends them without a key.
+    /// Producer: the key of every sent record, a constant or a <c>${...}</c> expression (Apache Camel's <c>key</c>). It takes
+    /// precedence over the <see cref="KafkaHeaders.Key"/> header, as in Camel; unset, that header is the key.
     /// </summary>
-    public bool KeyFromHeader { get; set; } = true;
+    public string? Key { get; set; }
 
     /// <summary>The producer is made idempotent by the connector (<c>transacted=true</c> or <c>transactionalIdPrefix</c>).</summary>
     internal bool IsIdempotentProducer => Transacted == true || TransactionalIdPrefix is not null;
 
-    /// <summary>Explicit partition number to send to (bypasses partitioner).</summary>
+    /// <summary>
+    /// Consumer: reads this one partition (Assign) instead of joining the group's assignment. A producer refuses it: its
+    /// partition is <see cref="PartitionKey"/>.
+    /// </summary>
     public int? PartitionNumber { get; set; }
+
+    /// <summary>
+    /// Producer: the partition every record goes to (Apache Camel's <c>partitionKey</c>). It takes precedence over the
+    /// <see cref="KafkaHeaders.PartitionKey"/> header, as in Camel; unset, the header decides, and without either Kafka's
+    /// partitioner places the record by its key. The key is sent with the record in every case.
+    /// </summary>
+    public int? PartitionKey { get; set; }
 
     /// <summary>
     /// Whether the send joins the enclosing transaction block (<c>.Transacted()</c> /
@@ -209,6 +251,9 @@ public sealed class KafkaEndpointOptions : EndpointOptions
     {
         if (string.IsNullOrWhiteSpace(Brokers))
             throw new ArgumentException("The 'brokers' parameter is required for Kafka endpoints.", nameof(Brokers));
+
+        if (PartitionKey is < 0)
+            throw new ArgumentException($"Kafka partitionKey must be a partition number, 0 or more, not {PartitionKey}.", nameof(PartitionKey));
 
         if (AckMode == AckMode.Auto && BreakOnFirstError)
             throw new ArgumentException(
@@ -268,9 +313,6 @@ public sealed class KafkaEndpointOptions : EndpointOptions
             throw new ArgumentException(
                 "'topicIsPattern' cannot be combined with 'partitionNumber': a regex subscription " +
                 "goes through the consumer group, an explicit partition bypasses it.");
-
-        if (MaxPollRecords < 0)
-            throw new ArgumentOutOfRangeException(nameof(MaxPollRecords), MaxPollRecords, "MaxPollRecords cannot be negative.");
 
         if (PollTimeoutMs < 0)
             throw new ArgumentOutOfRangeException(nameof(PollTimeoutMs), PollTimeoutMs, "PollTimeoutMs cannot be negative.");

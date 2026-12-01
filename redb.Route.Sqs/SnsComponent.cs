@@ -170,7 +170,7 @@ public sealed class SnsEndpoint : EndpointBase<SnsEndpointOptions>, IDisposable
             catch (Exception ex) { Logger?.LogWarning(ex, "Error disposing SNS client"); }
             _client = null;
         }
-        Logger?.LogInformation("SNS endpoint stopped: {Uri}", Uri);
+        Logger?.LogInformation("SNS endpoint stopped: {Uri}", EndpointUri.ForLog(Uri.ToString(), Logger));
         await Task.CompletedTask.ConfigureAwait(false);
     }
 

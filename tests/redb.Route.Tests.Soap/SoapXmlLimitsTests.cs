@@ -99,7 +99,7 @@ public class SoapXmlLimitsTests
     public async Task An_encrypted_body_is_checked_again_after_decryption()
     {
         // The envelope is small and flat; the hostile structure is inside the ciphertext: one element with more attributes
-        // than the default limit. Not depth: the patched XML library (9.0.21 on net8/net9) refuses deep plaintext itself
+        // than the default limit. Not depth: the patched XML library refuses deep plaintext itself
         // during decryption, before our check would see it.
         using var rsa = RSA.Create(2048);
         using var ours = new CertificateRequest("CN=server", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)

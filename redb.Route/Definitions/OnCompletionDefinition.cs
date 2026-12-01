@@ -19,9 +19,12 @@ public enum CompletionMode
 /// <summary>
 /// Steps that run after the route has finished with an exchange (Camel <c>onCompletion</c>): audit,
 /// notifications, cleanup. They receive a <b>copy</b> of the exchange, run outside the route's
-/// transaction and error handlers, and never change the route's own result. By default they run
-/// asynchronously after the route returned to its consumer; <see cref="ModeBeforeConsumer"/> runs them
-/// before the consumer gets the reply (HTTP / SOAP, where the reply is the consumer's job).
+/// transaction and error handlers, and never change the route's own result. As in Camel, they run in the
+/// caller once the route has finished, and the caller waits for them; <see cref="ParallelProcessing"/> or
+/// <see cref="ExecutorService"/> runs them on a bounded pool of their own instead, and
+/// <see cref="ModeBeforeConsumer"/> runs them before the consumer gets the reply (HTTP / SOAP, where the reply
+/// is the consumer's job). A block after the consumer never gets the caller's cancellation: an aborted request
+/// does not cut it half way.
 /// <para>Declared on a route or on the <c>RouteBuilder</c> for every route it defines.</para>
 /// </summary>
 public sealed class OnCompletionDefinition : RouteDefinitionBase<OnCompletionDefinition>, IRouteScope
@@ -66,6 +69,30 @@ public sealed class OnCompletionDefinition : RouteDefinitionBase<OnCompletionDef
 
     /// <summary>Run synchronously before the consumer receives the reply.</summary>
     public OnCompletionDefinition ModeBeforeConsumer() { BeforeConsumer = true; return this; }
+
+    /// <summary>Whether the block runs on a pool of its own instead of in the caller (Camel <c>parallelProcessing</c>).</summary>
+    public bool IsParallelProcessing { get; private set; }
+
+    /// <summary>The thread pool profile the block's pool is built from; <c>null</c> for the default profile.</summary>
+    public string? ExecutorServiceName { get; private set; }
+
+    /// <summary>
+    /// Run the block on a pool of its own built from the context's default thread pool profile, so the caller does not
+    /// wait for it (Camel <c>parallelProcessing</c>). Without it the block runs in the caller once the route has finished.
+    /// </summary>
+    public OnCompletionDefinition ParallelProcessing() { IsParallelProcessing = true; return this; }
+
+    /// <summary>
+    /// Run the block on a pool of its own built from the named thread pool profile (Camel <c>executorService</c>, which
+    /// implies <c>parallelProcessing</c>). An unknown name fails when the route is built.
+    /// </summary>
+    public OnCompletionDefinition ExecutorService(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ExecutorServiceName = name;
+        IsParallelProcessing = true;
+        return this;
+    }
 
     /// <summary>Closes the scope and returns to the route it was declared on.</summary>
     public IRouteDefinition EndOnCompletion()

@@ -271,6 +271,23 @@ public class Exchange : IExchange
     }
 
     /// <inheritdoc />
+    public IExchange CorrelatedCopy() => Correlate((Exchange)Clone());
+
+    /// <inheritdoc />
+    public IExchange CorrelatedCopyLinked() => Correlate((Exchange)CloneLinked());
+
+    /// <summary>
+    /// Gives <paramref name="copy"/> an id of its own and points it back at this exchange, as Camel's
+    /// <c>createCorrelatedCopy</c> does: the correlation id is this exchange's id, the immediate parent's.
+    /// </summary>
+    private Exchange Correlate(Exchange copy)
+    {
+        copy.ExchangeId = Guid.NewGuid().ToString("N");
+        copy._properties[ExchangePropertyKeys.CorrelationId] = ExchangeId;
+        return copy;
+    }
+
+    /// <inheritdoc />
     public async ValueTask ReleaseScopes()
     {
         // In-progress guard, not a one-shot latch. This method is public API and downstream code

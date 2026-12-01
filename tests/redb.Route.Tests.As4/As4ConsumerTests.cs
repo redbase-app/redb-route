@@ -35,10 +35,11 @@ public class As4ConsumerTests
     {
         var calls = 0;
         var port = global::redb.Route.Tests.Shared.TestPorts.Next();
-        // The 4.7.x line has no background start retry: the route is started by hand once the port is free.
+        // No background retry: the route is started by hand once the port is free.
         var engine = new redb.Route.Configuration.RouteEngineOptions
         {
             ShutdownTimeout = TimeSpan.FromSeconds(2),
+            ConsumerStartRetry = new redb.Route.Configuration.ConsumerStartRetryOptions { Enabled = false },
         };
 
         var squatter = new System.Net.Sockets.TcpListener(IPAddress.Loopback, port);
@@ -220,6 +221,105 @@ public class As4ConsumerTests
     }
 
     [Fact]
+    public async Task Resend_WhileTheFirstCopyIsStillInTheRoute_IsRefusedAsBusy_AndDeliveredAfterTheFirstFails()
+    {
+        // The first copy fails after the resend arrived: a receipt for the resend would have told the sender the message
+        // arrived, and the release of the first claim would have lost it. Refused with 503 and no ebMS signal, the sender
+        // resends (Domibus does, at its P-Mode retry interval).
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        var deliveries = 0;
+        await using var stand = await Stand.StartAsync(async _ =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                entered.TrySetResult();
+                await release.Task;
+                throw new InvalidOperationException("the route is down");
+            }
+            Interlocked.Increment(ref deliveries);
+        });
+        var (message, _) = SecuredRawMessage();
+
+        var first = stand.PostRaw(message);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        using (var resend = await stand.PostBytes(message.ContentType, message.Body))
+        {
+            resend.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+            resend.Headers.RetryAfter!.Delta.Should().Be(TimeSpan.FromSeconds(1), "retryAfterSeconds, default 1");
+            (await resend.Content.ReadAsByteArrayAsync()).Should().BeEmpty("no ebMS signal: nothing was decided about the message");
+        }
+
+        release.SetResult();
+        (await first).ErrorCode.Should().Be("EBMS:0004");
+
+        (await stand.PostRaw(message)).Receipt.Should().BeTrue("the failed copy released its claim, so the resend is delivered");
+        deliveries.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Resend_WhileTheFirstCopyIsStillInTheRoute_GetsTheReceiptOfTheOriginal_OnceItIsConfirmed()
+    {
+        // AS4_CP_TA63 still holds for the resend that comes after the refusal: the very receipt of the original.
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deliveries = 0;
+        await using var stand = await Stand.StartAsync(async _ =>
+        {
+            Interlocked.Increment(ref deliveries);
+            entered.TrySetResult();
+            await release.Task;
+        });
+        var (message, _) = SecuredRawMessage();
+
+        var first = stand.PostBytes(message.ContentType, message.Body);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        using (var busy = await stand.PostBytes(message.ContentType, message.Body))
+            busy.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        release.SetResult();
+        using var original = await first;
+        using var later = await stand.PostBytes(message.ContentType, message.Body);
+
+        original.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await later.Content.ReadAsByteArrayAsync()).Should().Equal(await original.Content.ReadAsByteArrayAsync());
+        deliveries.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AClaimNeverConfirmed_OlderThanInFlightClaimTimeout_IsTakenOver_AndTheMessageDelivered()
+    {
+        // A node stopped between the claim and its confirmation: the claim stays, unconfirmed.
+        var duplicates = new InMemoryIdempotentRepository();
+        var (message, messageId) = SecuredRawMessage();
+        (await duplicates.Add(messageId)).Should().BeTrue();
+        var deliveries = 0;
+        await using var stand = await Stand.StartAsync(_ => { Interlocked.Increment(ref deliveries); return Task.CompletedTask; },
+            duplicates, inFlightClaimTimeout: 50);
+        await Task.Delay(200);
+
+        (await stand.PostRaw(message)).Receipt.Should().BeTrue();
+
+        deliveries.Should().Be(1);
+        (await duplicates.Claim(messageId, null)).Should().Be(IdempotentClaim.Confirmed);
+    }
+
+    [Fact]
+    public async Task AClaimNeverConfirmed_YoungerThanInFlightClaimTimeout_IsRefusedAsBusy()
+    {
+        var duplicates = new InMemoryIdempotentRepository();
+        var (message, messageId) = SecuredRawMessage();
+        (await duplicates.Add(messageId)).Should().BeTrue();
+        var deliveries = 0;
+        await using var stand = await Stand.StartAsync(_ => { Interlocked.Increment(ref deliveries); return Task.CompletedTask; }, duplicates);
+
+        using var response = await stand.PostBytes(message.ContentType, message.Body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        deliveries.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Receipts_GoToTheNodesReceiptStore()
     {
         var store = new InMemoryClaimCheckRepository();
@@ -290,14 +390,15 @@ public class As4ConsumerTests
     {
         // A claim cut by the sender's disconnect could be written and then reported as failed, leaving the id marked for
         // a message the route never saw — its resend would get a receipt. The claim is a short state write, taken
-        // uncancelled, as Confirm and Remove are.
+        // uncancelled, as Confirm and Release are.
         var duplicates = Substitute.For<IIdempotentRepository>();
-        duplicates.Add(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
+        duplicates.Lease(Arg.Any<string>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>()).Returns(new IdempotentLease(IdempotentClaim.Claimed, "c1"));
+        duplicates.Confirm(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         await using var stand = await Stand.StartAsync(_ => Task.CompletedTask, duplicates);
 
         (await stand.PostRaw(SecuredRawMessage().Message)).Receipt.Should().BeTrue();
 
-        await duplicates.Received(1).Add(Arg.Any<string>(), Arg.Is<CancellationToken>(t => !t.CanBeCanceled));
+        await duplicates.Received(1).Lease(Arg.Any<string>(), Arg.Any<TimeSpan?>(), Arg.Is<CancellationToken>(t => !t.CanBeCanceled));
     }
 
     [Fact]
@@ -305,8 +406,8 @@ public class As4ConsumerTests
     {
         var reached = false;
         var duplicates = Substitute.For<IIdempotentRepository>();
-        duplicates.Add(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<bool>(new InvalidOperationException(@"cannot reach C:\secret\dedup.db")));
+        duplicates.Lease(Arg.Any<string>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IdempotentLease>(new InvalidOperationException(@"cannot reach C:\secret\dedup.db")));
         await using var stand = await Stand.StartAsync(_ => { reached = true; return Task.CompletedTask; }, duplicates);
         var (message, _) = SecuredRawMessage();
 
@@ -929,6 +1030,30 @@ public class As4ConsumerTests
         reached.Should().BeFalse();
     }
 
+    [Theory]
+    // A base64 value whose last character has non-zero unused bits decodes to the right bytes on .NET 10, so the message
+    // would be accepted there and refused on .NET 11. XML Schema base64Binary forbids that spelling: refused on every
+    // runtime, with the code of any malformed value in that place (a malformed ds:SignatureValue is EBMS:0102, AS4_CP_TA66).
+    [InlineData("SignatureValue", "EBMS:0102")]
+    [InlineData("CipherValue", "EBMS:0102")]
+    public async Task ASecurityValueWithUnusedBitsSet_IsAnsweredWithAnError_OnEveryRuntime(string element, string expectedError)
+    {
+        var reached = false;
+        await using var stand = await Stand.StartAsync(_ => { reached = true; return Task.CompletedTask; });
+
+        var message = Conformance(As4TestMessages.Gzip(Encoding.UTF8.GetBytes(Payload)), afterSecuring: envelope =>
+        {
+            var ns = element == "CipherValue" ? WsSecurityNames.Xenc : WsSecurityNames.Ds;
+            var value = (XmlElement)envelope.GetElementsByTagName(element, ns)[0]!;
+            value.InnerText = As4TestMessages.WithUnusedBitsSet(value.InnerText);
+        });
+        var (_, errorCode, receipt) = await stand.PostRaw(message);
+
+        errorCode.Should().Be(expectedError);
+        receipt.Should().BeFalse();
+        reached.Should().BeFalse();
+    }
+
     [Fact]
     public async Task ASoap11Envelope_IsNotAnAs4Message_AndIsAnsweredWithASoapFault()
     {
@@ -1207,7 +1332,7 @@ public class As4ConsumerTests
         public static async Task<Stand> StartAsync(Func<IExchange, Task> route, IIdempotentRepository? duplicates = null,
             bool streamBody = false, redb.Route.Configuration.StreamCacheOptions? spool = null,
             redb.Route.Configuration.RouteEngineOptions? engine = null, bool payloadList = false,
-            Action<As4Partner>? agreement = null, Action<As4ConnectionFactory>? receiver = null, int? port = null)
+            Action<As4Partner>? agreement = null, Action<As4ConnectionFactory>? receiver = null, int? port = null, int? inFlightClaimTimeout = null)
         {
             var listenPort = port ?? global::redb.Route.Tests.Shared.TestPorts.Next();
             var context = new RouteContext(options: engine);
@@ -1228,6 +1353,7 @@ public class As4ConsumerTests
             var receive = As4Dsl.Receive("/as4/in").Host("127.0.0.1").Port(listenPort).ConnectionFactory("b").IdempotentRepository("dedup");
             if (streamBody) receive.StreamBody();
             if (payloadList) receive.PayloadList();
+            if (inFlightClaimTimeout is { } claimTimeout) receive.InFlightClaimTimeout(claimTimeout);
             context.AddRoutes(r => r.From(receive).RouteId(RouteId)
                 .Process((e, _) => route(e)));
             await context.Start();
@@ -1256,7 +1382,9 @@ public class As4ConsumerTests
 
         public async Task<HttpResponseMessage> PostBytes(string contentType, byte[] body)
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            // 60 s: the 4 MB baseline of HundredsOfReferences_AreRefusedBeforeAnyIsDigested took longer than 15 s on a loaded
+            // host. No test judges time by this timeout; the one that measures compares against its own baseline.
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
             var content = new ByteArrayContent(body);
             content.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
             return await http.PostAsync($"http://127.0.0.1:{_port}/as4/in", content);

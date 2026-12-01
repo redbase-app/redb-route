@@ -66,6 +66,50 @@ public sealed class SqsEndpointOptions : AwsEndpointOptions
     /// <summary>Comma-separated message-attribute names to request. Default <c>All</c>.</summary>
     public string MessageAttributeNames { get; set; } = "All";
 
+    // ── Batch mode ──
+
+    /// <summary>
+    /// Batch mode (Apache Camel <c>batching</c>): the route gets one InOnly exchange whose body is a
+    /// <c>List&lt;IMessage&gt;</c> of up to <see cref="MaxBatchMessages"/> messages, deleted once after the route.
+    /// Collection is ruled by the batch options: <see cref="MaxNumberOfMessages"/>, <see cref="WaitTimeSeconds"/> and
+    /// <see cref="Delay"/> are not used in batch mode. A batch's messages stay invisible while it is collected and
+    /// routed, so <see cref="VisibilityTimeout"/> (or the queue's own) must cover both.
+    /// </summary>
+    public bool Batching { get; set; }
+
+    /// <summary>Largest number of messages in a batch (default 10). Collected over several receives of up to 10.</summary>
+    public int? MaxBatchMessages { get; set; }
+
+    /// <summary>
+    /// Batch mode: a batch with messages is sent on once no message came for this many milliseconds, restarted by every
+    /// receive that brought one (default 1000). A receive waits at least a second (SQS long-poll is in seconds).
+    /// </summary>
+    public int PollTimeoutMs { get; set; } = 1000;
+
+    /// <summary>Batch mode: a batch is sent on once this many milliseconds have passed since its first message.</summary>
+    public int? BatchingIntervalMs { get; set; }
+
+    /// <summary>The default of <see cref="MaxBatchMessages"/>: one receive's worth.</summary>
+    internal const int DefaultMaxBatchMessages = 10;
+
+    /// <summary>The batch options, or <c>null</c> outside batch mode. Set by <see cref="ResolveBatch"/>.</summary>
+    internal redb.Route.Batching.BatchOptions? Batch { get; private set; }
+
+    /// <summary>
+    /// Resolves the batch options. Fails, naming the endpoint, for a batch option without <c>batching=true</c>, a value
+    /// out of range, and <c>extendMessageVisibility</c> (a batch is not kept invisible message by message: set a
+    /// <c>visibilityTimeout</c> longer than a batch's route).
+    /// </summary>
+    internal void ResolveBatch(string endpoint)
+    {
+        Batch = redb.Route.Batching.BatchOptions.Resolve(endpoint, Batching, MaxBatchMessages, PollTimeoutMs,
+            BatchingIntervalMs, DefaultMaxBatchMessages);
+        if (Batch is not null && ExtendMessageVisibility)
+            throw new InvalidOperationException(
+                $"Endpoint '{endpoint}': batching=true cannot be combined with extendMessageVisibility: give the queue a " +
+                "visibilityTimeout longer than a batch's route instead.");
+    }
+
     /// <summary>
     /// Producer: whether the send joins the enclosing <c>.Transacted()</c> block. Unset, it follows the block: deferred
     /// until the database commits inside one, sent at once outside. <c>true</c> requires a block and fails outside one;
@@ -90,12 +134,6 @@ public sealed class SqsEndpointOptions : AwsEndpointOptions
     /// <summary>FIFO deduplication id. Supports <c>${...}</c> expressions. Omit when the queue has content-based dedup.</summary>
     public DynamicValue<string>? MessageDeduplicationId { get; set; }
 
-    /// <summary>Send an <c>IEnumerable</c> body as a single <c>SendMessageBatch</c> call. Default false.</summary>
-    public bool EnableBatch { get; set; }
-
-    /// <summary>Maximum messages per batch (SQS hard limit 10). Default 10.</summary>
-    public int BatchMaxMessages { get; set; } = 10;
-
     /// <inheritdoc />
     public override void Validate()
     {
@@ -116,7 +154,5 @@ public sealed class SqsEndpointOptions : AwsEndpointOptions
                 "extendMessageVisibility and resetVisibilityOnFailure need ackMode=manual.");
         if (DelaySeconds is < 0 or > 900)
             throw new ArgumentException($"delaySeconds must be 0–900. Got: {DelaySeconds}");
-        if (BatchMaxMessages is < 1 or > 10)
-            throw new ArgumentException($"batchMaxMessages must be 1–10. Got: {BatchMaxMessages}");
     }
 }

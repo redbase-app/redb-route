@@ -357,7 +357,8 @@ writes the prefix, keys substituted, followed by the object name, so `moveFailed
 to `failed/csv/in/a.csv`. Renaming the object is not what these options do. `${file:name}` is the whole object name,
 as in S3's `doneFileName`; the path keys write nothing. An unknown key fails when the endpoint is created.
 
-Delete/move-after-read happens **only when the exchange succeeded** (no unhandled exception).
+Delete/move-after-read happens **only when the exchange succeeded** (no unhandled exception, not marked
+rollback-only by `.RollbackAll()`).
 A failed object stays in place and is retried on the next poll — or, with `MoveFailed` set,
 is moved to the quarantine prefix so the poll loop stops retrying it. With `Idempotent`
 enabled, only successfully processed objects are marked as seen.

@@ -1,6 +1,5 @@
 using redb.Route.Core;
 using redb.Route.Amqp;
-using AmqpDsl = redb.Route.Amqp.Amqp;
 
 namespace redb.Route.Tests.Amqp;
 

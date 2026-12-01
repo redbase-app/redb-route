@@ -252,8 +252,7 @@ All headers use the `redbEs.` prefix.
 ## Requirements
 
 - **Elasticsearch 8.x** (tested with 8.17.0)
-- .NET 8.0 / 9.0 / 10.0. 4.7 is the last release that targets .NET 8 and .NET 9 (Microsoft's support for both ends on
-  10 November 2026); from 4.8 the package targets .NET 10 and later.
+- .NET 10.0 / 11.0. The 4.7 line stays on .NET 8, 9 and 10 for applications that cannot move yet.
 - `Elastic.Clients.Elasticsearch` 8.19.18
 
 ## Named connection factory

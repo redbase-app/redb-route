@@ -1,5 +1,4 @@
 // The test emits its module with PersistedAssemblyBuilder, which .NET 9 introduced.
-#if NET9_0_OR_GREATER
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
@@ -126,4 +125,3 @@ public sealed class CollectibleContextCollection
 {
     public const string Name = "CollectibleContext";
 }
-#endif

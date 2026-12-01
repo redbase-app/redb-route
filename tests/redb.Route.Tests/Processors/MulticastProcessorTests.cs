@@ -180,4 +180,25 @@ public class MulticastProcessorTests
 
         count.Should().Be(2); // All non-failing targets executed
     }
+
+    /// <summary>Each branch carries its index, whether it is the last, and the parent's id, as Camel's multicast.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Process_PublishesMulticastIndexCompleteAndCorrelationId(bool parallel)
+    {
+        var seen = new System.Collections.Concurrent.ConcurrentBag<(int Index, bool Complete, string? CorrelationId)>();
+        void Capture(IExchange ex) => seen.Add((ex.GetProperty<int>(ExchangePropertyKeys.MulticastIndex),
+            ex.GetProperty<bool>(ExchangePropertyKeys.MulticastComplete), ex.GetProperty<string>(ExchangePropertyKeys.CorrelationId)));
+        var multicast = new MulticastProcessor(parallelProcessing: parallel)
+            .AddTarget(new DelegateProcessor(Capture))
+            .AddTarget(new DelegateProcessor(Capture))
+            .AddTarget(new DelegateProcessor(Capture));
+
+        var parent = new Exchange(new Message("data"));
+        await multicast.Process(parent);
+
+        seen.OrderBy(s => s.Index).Should().Equal(
+            (0, false, parent.ExchangeId), (1, false, parent.ExchangeId), (2, true, parent.ExchangeId));
+    }
 }

@@ -34,6 +34,7 @@ public sealed class IbmMqEndpoint : EndpointBase<IbmMqEndpointOptions>
         Destination = uri.Path;
         _headerFilter = new EndpointHeaderFilter(this, options.HeaderFilterStrategy);
         Connection = component.ResolveConnection(options);
+        XmsConnectionSource = Connection.CreateXmsConnection;
     }
 
     /// <summary>
@@ -41,6 +42,12 @@ public sealed class IbmMqEndpoint : EndpointBase<IbmMqEndpointOptions>
     /// registry, or the inline options when there is none.
     /// </summary>
     internal IbmMqConnectionFactory Connection { get; }
+
+    /// <summary>
+    /// Opens the XMS connection of the event-driven consumer: <see cref="IbmMqConnectionFactory.CreateXmsConnection"/> of
+    /// <see cref="Connection"/>. A test sets a fake here to drive a start that fails part-way without a broker.
+    /// </summary>
+    internal Func<IBM.XMS.IConnection> XmsConnectionSource { get; set; }
 
     private readonly EndpointHeaderFilter _headerFilter;
 
@@ -116,7 +123,7 @@ public sealed class IbmMqEndpoint : EndpointBase<IbmMqEndpointOptions>
         // The MQQueueManager is owned by IbmMqComponent and is NOT disconnected here \u2014 it
         // survives Stop/Start cycles and is released only on RouteContext.DisposeAsync
         // (which calls Component.DisposeAsync).
-        Logger?.LogInformation("IBM MQ endpoint stopped: {Uri}", Uri);
+        Logger?.LogInformation("IBM MQ endpoint stopped: {Uri}", EndpointUri.ForLog(Uri.ToString(), Logger));
 
         await base.Stop(ct).ConfigureAwait(false);
     }

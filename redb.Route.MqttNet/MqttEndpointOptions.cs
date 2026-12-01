@@ -47,6 +47,21 @@ public sealed class MqttEndpointOptions : EndpointOptions
     /// <summary>Clean session / clean start. Default true.</summary>
     public bool CleanSession { get; set; } = true;
 
+    /// <summary>
+    /// MQTT 5 Session Expiry Interval in seconds (Apache Camel paho-mqtt5 <c>sessionExpiryInterval</c>): how long the
+    /// broker keeps the session after the connection closes. Default 0: the session ends with the connection, even with
+    /// <see cref="CleanSession"/> false (MQTT 5, 3.1.2.11.2). A kept session needs <c>cleanSession=false</c> and a value
+    /// above 0; only then does the broker send an unacknowledged message again after a reconnect.
+    /// </summary>
+    public int SessionExpiryInterval { get; set; }
+
+    /// <summary>
+    /// The longest pause, in milliseconds, before the consumer connects again after a failed message on a kept session
+    /// (Apache Camel paho-mqtt5 <c>maxReconnectDelay</c>). The pause starts at 1 second and doubles with each failed
+    /// message in a row, up to this value; a success resets it. Default 128000.
+    /// </summary>
+    public int MaxReconnectDelay { get; set; } = 128_000;
+
     // ── Subscribe (consumer) ──────────────────────────────────────────
 
     /// <summary>Quality of Service level (0, 1, 2). Default 0.</summary>
@@ -99,5 +114,11 @@ public sealed class MqttEndpointOptions : EndpointOptions
             throw new ArgumentException($"QoS must be 0, 1, or 2. Got: {Qos}");
 
         _ = ConcurrencyOption.Resolve(ConcurrentConsumers, "concurrentConsumers"); // loud on garbage
+
+        if (SessionExpiryInterval < 0)
+            throw new ArgumentException($"MQTT sessionExpiryInterval must be >= 0 seconds. Got: {SessionExpiryInterval}");
+
+        if (MaxReconnectDelay < 0)
+            throw new ArgumentException($"MQTT maxReconnectDelay must be >= 0 milliseconds. Got: {MaxReconnectDelay}");
     }
 }

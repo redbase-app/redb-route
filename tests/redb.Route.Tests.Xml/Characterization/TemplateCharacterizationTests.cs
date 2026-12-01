@@ -205,7 +205,7 @@ public sealed class TemplateCharacterizationTests
 
     private static readonly Regex AssemblyVersions = new(@"Version=\d+(\.\d+){3}", RegexOptions.Compiled);
 
-    /// <summary>Ids and the runtime's assembly versions (net8, net9 and net10 differ) are not part of the behaviour.</summary>
+    /// <summary>Ids and the runtime's assembly versions (each target framework differs) are not part of the behaviour.</summary>
     private static string Stable(string text)
         => AssemblyVersions.Replace(Ids.Replace(text, "<id>"), "Version=*").ReplaceLineEndings("\n");
 

@@ -65,366 +65,233 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Pending changes live in `changelog/unreleased/` until the release; `pwsh scripts/changelog.ps1 -Preview` shows them.
 
-## [4.7.8] — 2026-11-30
-
-### Changed
-
-- **Route 4.7.8 is built on redb 4.7.8.** Route's own code is unchanged; the shared connector bundles are rebuilt at
-  4.7.8 and the VS Code extension stays 0.2.30. A database needs no conversion step.
-
-## [4.7.7] — 2026-11-28
-
-### Changed
-
-- **Route 4.7.7 is built on redb 4.7.7.** Route's own code is unchanged; the shared connector bundles are rebuilt at
-  4.7.7 and the VS Code extension stays 0.2.30. A database needs no conversion step.
-
-## [4.7.6] — 2026-11-27
-
-### Changed
-
-- **Route 4.7.6 runs on redb 4.7.6, which loads pages with less memory and plans more queries through the indexes.**
-  Route's own code is unchanged; the VS Code extension stays 0.2.30. A database needs no conversion step.
-
-## [4.7.5] — 2026-11-24
-
-### Changed
-
-- **A transacted IBM MQ consumer with a backout threshold (`backoutThreshold` or the queue's BOTHRESH) and neither a
-  backout queue nor a dead letter queue no longer starts**; before, such a poison message was redelivered without end.
-  A poison message now follows the provider's chain: `backoutQueue` or the queue's BOQNAME, else the queue manager's DEADQ. Packages: `redb.Route.IbmMq`. Upgrade: [UPGRADING.md](UPGRADING.md#an-ibm-mq-consumer-with-a-backout-threshold-needs-somewhere-to-put-a-poison-message).
-- **VS Code extension 0.2.30: completion and validation know the `as2` option `maxDecompressedSize`.** A route that
-  sets it is no longer marked as an error in the editor.
-
-### Fixed
-
-- **An endpoint's last error, warning and refusal text no longer carries credentials.** A connector exception that
-  quoted a URI with its password (`amqp://user:password@host`) or a secret option reached the `lastError` of
-  `RouteHealthCheck` and the endpoint statistics as it was; the text is now masked as endpoint URIs are. Packages: `redb.Route`.
-- **A double or a float that becomes a decimal is the number that was written.** An expression evaluated as a decimal, a
-  JSONPath number read as a decimal, a converted body or header, a sum or sort over numbers and a mock comparison used the
-  runtime's conversion, which cut 12345678901234.56 to 12345678901234.6; they now take the shortest text of the double,
-  through the new public `RouteDecimal` helper. Packages: `redb.Route`, `redb.Route.Core`, `redb.Route.Sql`, `redb.Route.Controllers`, `redb.Route.TestKit`.
-- **An endpoint's last error, warning and refusal text masks the secrets the endpoint holds wherever they appear.** A
-  Telegram bot token in the path of a request URL, or a key quoted by a driver, kept its value there. Now every
-  `[Sensitive]` option of the endpoint and every secret URI parameter is masked by value, plain or URL-escaped. Packages: `redb.Route`.
-- **Dynamic router, routing slip, scatter-gather, load balancer and dead-letter channel log endpoint URIs masked.** A
-  password in the user-info or a secret parameter of a URI these steps resolve per message or hold from configuration was
-  written to the log in clear; the same holds for the text of an invalid endpoint URI or a bad load-balancer weight. Packages: `redb.Route`.
-- **A producer no longer sends a body's type name.** A text producer sends bytes and a stream as their UTF-8 text (LLM,
-  SMTP and SOAP sent `System.Byte[]` or the stream's type name), any other body as its own text; a list or an object whose
-  text would only be its type name is refused, naming the endpoint. Convert or serialize such a body before the send. The
-  new public `BodyText` helper carries the rule. Packages: `redb.Route`, `redb.Route.MqttNet`, `redb.Route.Redis`, `redb.Route.Tcp`, `redb.Route.WebSocket`, `redb.Route.Telegram`, `redb.Route.GenericFile`, `redb.Route.Mail`, `redb.Route.Grpc`, `redb.Route.As2`, `redb.Route.As4`, `redb.Route.S3`, `redb.Route.Soap`, `redb.Route.Llm`, `redb.Route.Http`.
-- **A compressed AS2 message cannot inflate without bound.** The receiver stops decompressing past the new
-  `maxDecompressedSize` (by default the endpoint's `maxRequestBodySize`) and answers `decompression-failed`; a few
-  kilobytes on the wire could fill the spool and, without `streamBody`, the memory before. Packages: `redb.Route.As2`.
-- **AS2 identifiers that are not an atom are sent quoted.** An `As2From` or `As2To` with a space, `"` or `\` goes into
-  `AS2-From` and `AS2-To` as a quoted name (RFC 4130 §6.2), in messages and in MDNs.
-  Before, it was written bare, which is not a valid AS2-name. Packages: `redb.Route.As2`.
-- **An AS2 receiver accepts a message signed before it was compressed** (RFC 5402 §3.3), encrypted or not: the signature
-  is verified and the MIC is over the signed part, as OpenAS2 sends it with `compression_mode` compress-after-signing.
-  Before, only a message compressed and then signed was unwrapped: a message signed first was refused as unsigned
-  where signing is agreed. Packages: `redb.Route.As2`.
-- **A `redbQuery` condition that compares a field with another field filters** (`where="Price > Cost"`, either order).
-  It passed the route build and then failed in the storage's query parser with an unhelpful message. Packages: `redb.Route.Core`.
-- **The redb idempotent repository no longer fails with `NullReferenceException` when it reads a key another node is
-  deleting.** An idempotent consumer, an AS4, S3, file or mail receiver that checked a message id at the moment another
-  node released the same id could fail that message with the exception; the entry on its way out is now passed over. Packages: `redb.Route.Core`.
-- **Connection logs name what a connection factory set, not the endpoint's defaults.** With `connectionFactory=`, the
-  Elasticsearch, S3, SQS and SNS "client created" lines showed the endpoint's default nodes, region or service URL
-  (`http://localhost:9200`, `us-east-1`) instead of the factory's; they now show the target the client was built with and
-  the factory's name. The AMQP "session opened" and RabbitMQ "connection recovery" lines name the pooled connection
-  instead of the endpoint's host. Only the logs change; the connections always used the factory. Packages: `redb.Route.Elasticsearch`, `redb.Route.S3`, `redb.Route.Sqs`, `redb.Route.Amqp`, `redb.Route.RabbitMQ`.
-- **`backoutThreshold` now takes a poison message off its queue.** The IBM MQ consumer checked the backout count only after
-  a successful route, so a message that always failed was backed out forever. A transacted consumer now moves a message
-  backed out `backoutThreshold` times to `backoutQueue` before the route, in the unit of work of its read. Packages: `redb.Route.IbmMq`.
-- **A split part or a multicast branch no longer commits the consumed Kafka offsets in its own transaction.** The
-  transaction of the first part committed the offsets of the whole record or batch before the other parts ran, so a
-  later failure could not bring them back. The consumer now commits once, after the route; for exactly-once, put the
-  transaction around the split or multicast. Packages: `redb.Route.Kafka`.
-- **A list body no longer goes out as its type name at the Kafka, RabbitMQ, IBM MQ and AMQP producers.** A list (a list
-  of `IMessage` included) is refused at the send, naming that it has no wire form; serialize it or `Split` it first.
-  4.8.0 sends a list of `IMessage` element by element. Packages: `redb.Route.Kafka`, `redb.Route.RabbitMQ`, `redb.Route.IbmMq`, `redb.Route.Amqp`.
-- **The tool-call audit and the conversation's accumulated cost go to the redb instance the `llm:` endpoint names**
-  (`?redb=`), as transcripts and approvals did; they went to the default instance. New `AddRedbLlmStorage("name")`
-  makes a named instance the default of every store; additions only: `AgentRunContext.RedbName` and two
-  `IBudgetEnforcer` default members that take the exchange. Packages: `redb.Route.Llm`.
-- **A failed transactional RabbitMQ send reports its cause.** When a transacted block's publish or `tx.commit` failed,
-  the send threw `ObjectDisposedException` from the closed channel instead of the broker's error. Packages: `redb.Route.RabbitMQ`.
-- **An idempotent consumer on the SQL repository treats two copies of a message arriving at the same moment as a
-  duplicate.** The insert that lost the key threw a primary key violation (always possible on PostgreSQL, under load on
-  SQL Server), so that exchange failed and went to the route's error handling: redelivered, dead-lettered or reported to
-  the caller. It now answers that the key is held and the copy is skipped. Packages: `redb.Route.Sql`.
-- **Telegram log lines no longer carry the chat id.** The debug lines of sent, edited and deleted messages, the publish
-  failure line and the consumer's dropped-message line identified the chat, which is personal data; they keep the
-  message id and the operation. Packages: `redb.Route.Telegram`.
-- **VS Code extension: New Project installs the templates without the "::" deprecation notice.** The page pins the
-  template version as `package@version` on .NET SDK 9 and later, which SDK 10 asks for, and keeps `package::version`
-  on SDK 8, which does not accept `@`.
-- **VS Code extension: the New Project log shows each `dotnet` command the way a shell reads it back.** A folder
-  ending in a backslash or an argument with quotes is now quoted so the line can be copied into a terminal as it is.
-  The command itself always ran with the right arguments; only the log line was affected.
-- **VS Code extension: editing a value in the diagram properties panel no longer corrupts `&`, `<`, `>` or quotes.** The
-  panel showed `&amp;&amp;` as written and escaped it again on save; it now shows the value as the route reads it and
-  writes it back escaped once, keeping the attribute's quote style and CDATA text. A value saved earlier with doubled
-  entities (`&amp;amp;`) is fixed by hand in the text.
-
-## [4.7.2] — 2026-11-13
-
-### Changed
-
-- **Built on redb 4.7.2.** It fixes SQLite saving again after a rolled-back transaction: since 4.0.0 the second save could
-  silently overwrite another object. redb.Route itself has no change. Nothing to do on your side.
-
-## [4.7.1] — 2026-11-11
-
-### Security
-
-- **SignalR packages move to the patched ASP.NET Core releases.** The SignalR client, protocol and Redis backplane
-  dependencies are now 10.0.15 / 9.0.23 / 8.0.34 by target framework, which carry the fix for CVE-2026-114147
-  (denial of service). Update the package; a self-hosted app also needs the matching .NET runtime patch. Packages: `redb.Route.SignalR`, `redb.Route.SignalR.StackExchangeRedis`.
-
-### Fixed
-
-- **A consumer whose start failed leaves nothing behind.** An HTTP, SOAP, gRPC, AS2 or AS4 receiver whose port was taken
-  kept its registration, so a later start registered twice and a stop left the port open; the IBM MQ listener and Azure Service
-  Bus kept a half-open connection or an unstarted processor. A route whose policy refuses at context start no longer
-  keeps its consumer running while it is reported `Errored`. Packages: `redb.Route`, `redb.Route.Http`, `redb.Route.Http.Hosting`, `redb.Route.Soap`, `redb.Route.Grpc`, `redb.Route.As2`, `redb.Route.As4`, `redb.Route.IbmMq`, `redb.Route.AzureServiceBus`.
-- **`redb-route-xml check --bin` holds the `connectionFactory` of `ftp://` and `sftp://` against the factory type.** A
-  bean of a class that is not a remote-file connection factory is now an error at check time, as for the other connectors,
-  instead of a failure when the endpoint is created. Packages: `redb.Route.GenericFile`, `redb.Route.Xml`.
-- **VS Code extension: `connectionFactory` hints on `ftp://` and `sftp://` name the factory type.** The catalog of
-  extension 0.2.28 types the option as a remote-file connection factory, so the bean hint and the hover show the
-  expected type instead of a plain object.
-
-## [4.7.0] — 2026-11-06
+## [4.8.0] — 2026-12-01
 
 ### Breaking
 
-- **A mail whose exchange fails is left as it is.** `imap://` and `pop3://` apply `postProcess` only when the exchange
-  succeeds, as Apache Camel does; an unhandled failure or `.RollbackAll()` leaves the mail, and it is fetched again.
-  `peek` (default `true`) now works: `peek=false` marks each IMAP mail read at fetch, so a failed one is not fetched again. Upgrade: [UPGRADING.md](UPGRADING.md#a-mail-whose-exchange-fails-is-left-as-it-is).
-- **A mail option the other side reads is refused.** `smtp://` refuses the consumer options (`postProcess`, `folder`,
-  `delay`, ...) and `imap://` / `pop3://` the producer ones (`subject`, `to`, `from`, ...) when the endpoint is created,
-  naming them; they used to bind and do nothing. The editor schema offers each option only on its side. Upgrade: [UPGRADING.md](UPGRADING.md#a-mail-option-the-other-side-reads-is-refused).
+- **A consumer that failed to start with its context is started again.** A broker or server not up yet used to leave
+  the route `Errored` until a manual start; the context now retries in the background (2 s doubling to 1 min, no limit,
+  `RouteEngineOptions.ConsumerStartRetry`) and the route becomes `Started` once its consumer starts. The start-up log names the
+  `Errored` routes instead of reporting every endpoint operational. Packages: `redb.Route`. Upgrade: [UPGRADING.md](UPGRADING.md#a-consumer-that-failed-to-start-is-started-again).
+- **An `OnCompletion` block runs in the caller, which waits for it**, as in Apache Camel; `.ParallelProcessing()` or
+  `.ExecutorService("name")` runs it on a bounded pool of its own instead. Before, every block after the consumer started
+  as unbounded background work. Packages: `redb.Route`. Upgrade: [UPGRADING.md](UPGRADING.md#an-oncompletion-block-runs-in-the-caller-which-waits-for-it).
+- **A Wire Tap runs on a bounded pool** built from a thread pool profile, as in Apache Camel: 20 copies at a time and
+  1000 waiting by default, and the route's own thread runs a copy that finds both full. A slow tap target used to pile
+  up background work without limit. Profiles: `RouteEngineOptions.DefaultThreadPoolProfile`, named ones picked with
+  `.WireTap(uri, executorService: "name")`. Packages: `redb.Route`. Upgrade: [UPGRADING.md](UPGRADING.md#a-wire-tap-runs-on-a-bounded-pool).
+- **An idempotent claim carries an id, so a node whose claim was taken over no longer settles the new holder's claim.**
+  The SQL repository adds a `claim_id` column by itself. With `CreateTable = false`, add the column before starting
+  4.8.0 nodes; the ALTER statement for each database is in UPGRADING. Packages: `redb.Route`, `redb.Route.Core`, `redb.Route.Sql`, `redb.Route.As2`, `redb.Route.As4`. Upgrade: [UPGRADING.md](UPGRADING.md#the-sql-idempotent-table-has-a-claim_id-column).
+- **`InterceptSendToEndpoint` publishes the target in the exchange property `CamelToEndpoint`**, as in Apache Camel; the
+  headers `redb.toEndpoint` and `CamelToEndpoint` are gone. Read `${property.CamelToEndpoint}` instead. Packages: `redb.Route`. Upgrade: [UPGRADING.md](UPGRADING.md#the-intercepted-target-is-the-cameltoendpoint-property).
+- **`Split` metadata are exchange properties, and an `IMessage` part keeps its own headers**, as in Apache Camel.
+  `CamelSplitIndex`, `CamelSplitSize` and `CamelSplitComplete` move from headers to properties (`${property.CamelSplitIndex}`);
+  a part that is an `IMessage` becomes the part's message, a copy without the parent's headers.
+  A streaming split reads one part ahead, as Camel's does: a source that waits for its next element holds the current
+  part back until it arrives. Packages: `redb.Route`. Upgrade: [UPGRADING.md](UPGRADING.md#split-metadata-are-exchange-properties-and-a-message-part-keeps-its-own-headers).
+- **A copy that goes on as an exchange of its own has a new id, as in Apache Camel**: `seda:`, `vm:`, `Multicast`,
+  `RecipientList`, `ScatterGather`, `Enrich` and `OnCompletion` copies get a new `ExchangeId` and `CamelCorrelationId`
+  set to the original's id; `WireTap` and `PollEnrich` copies a new id without it. Each copy is its own in-flight entry,
+  in its own route; join hops on `CamelCorrelationId`, not `ExchangeId`. Packages: `redb.Route`. Upgrade: [UPGRADING.md](UPGRADING.md#a-copy-that-goes-on-as-an-exchange-of-its-own-has-a-new-id).
+- **A parallel `ScatterGather` or `RecipientList` inside a transaction runs each branch under a dependent clone of it**,
+  as a parallel `Split` and `Multicast` do, instead of on the route's transaction from several threads at once. A failed
+  branch now rolls the whole block back, best-effort mode included; before, the other branches committed and sent. Packages: `redb.Route`. Upgrade: [UPGRADING.md](UPGRADING.md#a-failed-branch-of-a-parallel-scattergather-or-recipientlist-rolls-the-transaction-back).
+- **The AMQP fluent entry point is `AmqpDsl`**, as `TimerDsl`, `GrpcDsl`, `TcpDsl` and `LdapDsl`. The class was named
+  `Amqp`, which the root namespace of AMQPNetLite shadows, so `Amqp.Address(...)` never compiled in a consumer's file;
+  code that wrote the full name `redb.Route.Amqp.Amqp.Address(...)` now writes `AmqpDsl.Address(...)`. Packages: `redb.Route.Amqp`. Upgrade: [UPGRADING.md](UPGRADING.md#the-amqp-fluent-entry-point-is-amqpdsl).
+- **An AS2 receiver is bounded by default: 32 requests at once and 32 waiting** (`maxConcurrentRequests=32`,
+  `requestQueueLimit=32`), where it admitted every request; a burst past that is refused and resent by the partner.
+  `maxConcurrentRequests=0` keeps unlimited admission. Packages: `redb.Route.As2`. Upgrade: [UPGRADING.md](UPGRADING.md#an-as2-receiver-refuses-with-503-and-retry-after-30-and-bounds-its-asynchronous-mdns).
+- **An AS2 receiver answers a refused request with 503 and `Retry-After: 30`** (was 429 and 1), and **bounds its
+  asynchronous MDNs**: a message asking for one when all `asyncMdnPoolSize` (20) slots are taken is refused before any
+  work, and a receipt the partner does not take is posted again up to `asyncMdnAttempts` (3) times instead of once. Packages: `redb.Route.As2`. Upgrade: [UPGRADING.md](UPGRADING.md#an-as2-receiver-refuses-with-503-and-retry-after-30-and-bounds-its-asynchronous-mdns).
+- **An encrypted unsigned AS2 message has its MIC over the decrypted part with its MIME headers** (RFC 4130 §7.3.1), on
+  send and on receive, as OpenAS2 computes it; such a message to a conforming partner was reported as a MIC mismatch. An
+  old and a new redb paired on such an agreement report `mismatch` until both are upgraded. Packages: `redb.Route.As2`. Upgrade: [UPGRADING.md](UPGRADING.md#an-encrypted-unsigned-as2-message-has-its-mic-over-the-part-with-its-headers).
+- **Service Bus `enableBatch` and `batchMaxMessages` are gone.** Any list body is sent as one Service Bus batch, one
+  message per element, as in Apache Camel: a list of `IMessage` with each element's own body and properties, any other
+  list with each value under the exchange's headers. A list used to be one message unless `enableBatch=true`. Packages: `redb.Route.AzureServiceBus`. Upgrade: [UPGRADING.md](UPGRADING.md#a-service-bus-list-body-goes-out-as-one-batch-enablebatch-is-gone).
+- **IBM MQ batch mode: `batching=true` reads a batch under syncpoint and commits it once**, a `List<IMessage>` per batch;
+  the option `batchSize`, which did nothing, is gone. A request in a batch goes to `backoutQueue` unless
+  `disableReplyTo=true`, which also stops a single consumer from replying. Packages: `redb.Route.IbmMq`. Upgrade: [UPGRADING.md](UPGRADING.md#ibm-mq-batchsize-is-gone-batch-mode-is-batchingtrue).
+- **Kafka batch mode is `batching=true`, sized by `maxBatchMessages`**, as every broker's batch: `maxPollRecords` is gone,
+  `pollTimeoutMs` is the idle timeout of a batch and `batchingIntervalMs` its hard limit, and the `redbKafka.BatchSize`
+  header is gone (the size is `body.Count`). Replace `maxPollRecords=N` with `batching=true&maxBatchMessages=N`. Packages: `redb.Route.Kafka`. Upgrade: [UPGRADING.md](UPGRADING.md#kafka-batch-mode-is-batchingtrue-with-maxbatchmessages).
+- **Kafka headers take Apache Camel's names and types** (`CamelKafkaTopic`, `CamelKafkaPartition`, `CamelKafkaOffset`,
+  `CamelKafkaTimestamp`, `CamelKafkaKey`, and `CamelKafkaRecordMeta` for the four `Sent.*` headers); the old names are not
+  read. A record's partition is `partitionKey`, else the new `CamelKafkaPartitionKey` header, else the key; the key is
+  kept with an explicit partition. `keyFromHeader` is gone, and a producer refuses `partitionNumber`. The producer reads
+  `CamelKafkaOverrideTopic` and `CamelKafkaOverrideTimestamp` per message, as Camel does, and removes them before the send. Packages: `redb.Route.Kafka`. Upgrade: [UPGRADING.md](UPGRADING.md#kafka-headers-take-apache-camels-names-and-a-records-partition-is-chosen-as-in-camel).
+- **An LLM store called without an exchange inside `ExecuteAtomicAsync` or `BeginTransaction` on the context's shared
+  `IRedbService` is no longer part of that transaction.** It commits on its own and stays when the transaction rolls
+  back. Pass the exchange, or use a `TransactionScope`, which the call still joins. Packages: `redb.Route.Llm`. Upgrade: [UPGRADING.md](UPGRADING.md#an-llm-store-called-without-an-exchange-opens-a-redb-scope-of-its-own).
+- **The reservation of a tool's idempotency key is kept next to the tool's output, in the agent's redb**: the `?redb=`
+  instance, else the `AddRedbLlmStorage("name")` one, else the context's default. `AddRedbLlmStorage()` alone is enough;
+  a host's `IIdempotentRepository` in DI is no longer used for it, and `RedbToolIdempotencyStore(context, name)` lost its
+  repository parameter. Let agent runs finish before the upgrade: a run in flight may run a tool once more. Packages: `redb.Route.Llm`. Upgrade: [UPGRADING.md](UPGRADING.md#the-tool-idempotency-reservation-of-an-agent-is-kept-in-the-agents-redb).
+- **The IMAP and POP3 consumers take Apache Camel's `searchTerm`**: `searchTerm.subject`, `.from`, `.to`, `.body`,
+  `.subjectOrBody`, `.unseen` and the sent and received date bounds (`now-24h` or `yyyy-MM-dd HH:mm:ss`), or
+  `searchTerm=#name` for a MailKit search query from the registry. `searchQuery`, which was never applied, is gone: a URI
+  that names it fails to start. Packages: `redb.Route.Mail`. Upgrade: [UPGRADING.md](UPGRADING.md#the-mail-consumer-selects-mails-by-camels-searchterm-searchquery-is-gone).
+- **An MQTT message the route fails on is settled by one rule in serial and concurrent mode**, Apache Camel's
+  paho-mqtt5 rule as corrected by CAMEL-25793 (not yet in a Camel release): on a session the broker keeps
+  (`cleanSession=false`, `sessionExpiryInterval` above 0) it stays unacknowledged and the consumer reconnects after a
+  backoff, so the broker sends it again; otherwise it is acknowledged and logged as an error. Serial mode used to
+  acknowledge a failure; concurrent mode left it unacknowledged until the consumer stalled. Packages: `redb.Route.MqttNet`. Upgrade: [UPGRADING.md](UPGRADING.md#an-mqtt-message-the-route-fails-on-is-settled-by-one-rule).
+- **A RabbitMQ send fails when the broker does not confirm it within `confirmTimeout`** (5000 ms by default, as in
+  Apache Camel) with `RabbitMQPublishTimeoutException`, a `TimeoutException`. A broker that blocks its publishers under a
+  memory or disk alarm used to hold every send, and its thread, for as long as the alarm lasted. Packages: `redb.Route.RabbitMQ`. Upgrade: [UPGRADING.md](UPGRADING.md#a-rabbitmq-send-fails-when-the-broker-does-not-confirm-it-in-5-seconds).
+- **An ordinary send no longer carries a sender's reply-to on**, as in Apache Camel's JMS: a message consumed with a
+  reply-to and forwarded to RabbitMQ, IBM MQ or AMQP goes out without it. Set `preserveMessageQos=true` on the endpoint to
+  keep it; the correlation id is carried as before. Packages: `redb.Route.RabbitMQ`, `redb.Route.IbmMq`, `redb.Route.Amqp`. Upgrade: [UPGRADING.md](UPGRADING.md#a-forwarded-reply-to-is-not-carried-on).
+- **A RabbitMQ delivery the route fails on is tried 5 times, 1 s apart, then rejected without requeue**, as in Apache
+  Camel (`maximumRetryAttempts`, `retryDelay`, `rejectAndDontRequeue`); it used to be requeued forever. Give the queue a
+  dead letter exchange, or the broker drops such a message. Packages: `redb.Route.RabbitMQ`. Upgrade: [UPGRADING.md](UPGRADING.md#a-failed-rabbitmq-message-is-tried-5-times-then-rejected-to-the-dead-letter-exchange).
+- **The S3 and Firebase Storage consumers keep an object whose exchange the route marked rollback-only**
+  (`.RollbackAll()`), as they keep one that failed: no delete, no move, offered again on the next poll; Firebase's
+  `moveFailed` takes it. It used to be deleted or moved as if it had succeeded. Packages: `redb.Route.S3`, `redb.Route.Firebase`. Upgrade: [UPGRADING.md](UPGRADING.md#an-s3-or-firebase-storage-object-is-kept-when-the-route-rolls-back).
+- **SQS `enableBatch` and `batchMaxMessages` are gone.** A list of `IMessage` goes out one SQS message per element by
+  `SendMessageBatch`, each with its own body and attributes; refused entries are counted in headers, not thrown. Any other
+  list is one message, its JSON. Packages: `redb.Route.Sqs`. Upgrade: [UPGRADING.md](UPGRADING.md#an-sqs-list-of-imessage-goes-out-by-sendmessagebatch-enablebatch-is-gone).
+- **The redb.Route packages target .NET 10 and .NET 11; .NET 8 and .NET 9 are no longer targets.** Both reached end of
+  support on 10 November 2026. An application on .NET 8 or 9 stays on 4.7.x or moves to .NET 10. The `redb-route-xml`
+  tool and the project `redb-route-xml new` creates now need .NET 10. Upgrade: [UPGRADING.md](UPGRADING.md#net-10-and-net-11-only).
 
 ### Added
 
-- **`bean:name.Method(args)` in the expression language.** A registry bean's method can be called in any condition,
-  value or template: `Filter("bean:loyalty.IsGold(header.customer)")`, `expr="${bean:pricing.Gross(header.qty, 2.5)}"`.
-  The call is synchronous, as in Apache Camel's Simple: a method returning a task is refused and is called as a step.
-  `check` / `pack` verify each call, and the new `EXPRESSIONS.md` guide describes the language.
-- **A bean call reads as a step.** `<bean ref="#pricing" method="Gross"/>` (or `beanType="Type, Assembly"`) calls
-  user code directly in a route or a scope, and `.Bean("#pricing", "Gross")` does the same in C#. Both are the
-  `bean:` endpoint the URI form uses; `<to uri="bean:..."/>`, `<to><bean path="..."/></to>` and `.Bean<T>(...)` work
-  as before.
-- **`=~` and `range` / `not range` compare as in Apache Camel's Simple.** `header.s =~ 'hello'` ignores case for two
-  strings; `header.n range '1..10'` tests a number within both ends, inclusive, with the literal checked at load.
-- **`check` and `pack` warn about text after a complete expression.** The engine ignores it, so `header.b == 3 garbage`
-  compares only `header.b == 3`; the warning names the token and its position. Component spellings such as
-  `${file:name}` and `${env:X}` in URI options are not warned.
-- **A literal `${` in a template is written `\${`.** It opens no placeholder and renders as `${`, so a template can
-  carry text such as a shell variable (`echo \${HOME}`) next to its own placeholders.
-- **`Method(reference, spec)`: a registry bean's method as an expression or a condition, Camel's `method()`.**
-  `.Filter(Method("#rules", "IsGold(${header.name})"))`, `When(...)`, `SetBody(...)` take it; in a condition a
-  method returning `Task<bool>` is awaited. `Validate(IExpression condition, ...)` is added beside
-  `Validate(IPredicate, ...)`, so `Validate(Method(...))` and `Validate(Expr("..."))` read a condition as `Filter` does.
-- **`{{key}}` reads the OS environment when the context has no `IConfiguration`.** A plain console host can write
-  `{{TELEGRAM_TOKEN}}` in a URI; with an `IConfiguration` the host's own sources decide, as before.
-- **`check` and `pack` warn about a bare `ref:name` in a text that also holds a `${...}`.** Such a text renders as a template, so
-  `ref:limit == ${header.x}` is text, not a comparison; the warning gives both correct spellings.
-- **`ref:name` reads a registry object in an expression,** as Apache Camel's `${ref:name}`: `${ref:chat.settings}` keeps the
-  object, `ref:limits.max > 10` compares it. `check` and `pack` warn about a name no `<bean>` declares.
-- **VS Code extension: bean names in expression bean calls.** After `${bean:` in a template and after a bare `bean:`
-  in an expression attribute (`expr="bean:orders.IsGold(body)"`), completion offers the declared beans.
-- **VS Code extension: the bean step.** `<bean ref="#svc" method="Handle"/>` and `<bean beanType="..."/>` in a route
-  or a scope get schema completion and validation, bean hints in `ref=`, and a user-code tile in the route graph.
-- **VS Code extension: data format hints.** `<marshal>`, `<unmarshal>` and `<dataFormat>` complete `format=` names,
-  `type=` type names, the options of the format `type=` names with their values and defaults, and the `target=` of
-  `<unmarshal>`; hovering an option shows its description.
-- **VS Code extension: path hints for data format schemas.** `schema=` offers the files of the module's `resources/`
-  folder, and `schemaRoot=` the folders under it relative to the schema's folder.
-- **VS Code extension: bean names in expression registry reads.** After `${ref:` in a template and after a bare `ref:`
-  in an expression attribute (`expr="ref:rates"`), completion offers the declared beans.
-- **VS Code extension: bean names in reference attributes before the `#`.** In an attribute that takes a registry
-  reference (`predicate=`, `repository=`, `processor=`, `onRedelivery=` and the others), completion now offers the
-  declared beans on an empty value and inserts them with the `#`.
-- **A component declares the only side it has.** `[EndpointRole(EndpointRole.Producer, Hint = "...")]` on a component
-  class is Apache Camel's `producerOnly` (`Consumer` is `consumerOnly`); bean, cache, embed, fcm, knowledge, log, mcp,
-  smtp, sns, stt, validator and xslt are producer-only, imap, pop3, timer, cron and qtimer consumer-only. A route that
-  uses one on its missing side is refused in one message: "smtp has no consumer side: a route cannot start from it".
-- **`format="csv"` and the other data format names work after `AddXxxDataFormat()`.** Each package registers its name
-  as Apache Camel names it (`csv`, `yaml`, `avro`, `protobuf`, `mimeMultipart`, `xmljson`); before, a name came only
-  from `<dataFormat name="...">`.
-- **`env:NAME` reads an environment variable in an expression,** as Apache Camel's `${env:NAME}`: `${env:BILLING_TOKEN}`
-  in a template, `env:REGION == 'eu'` in a condition. A variable that is not set is `null`; a template's sandbox refuses it.
-- **`FileLanguage`, `IFileFacts` and `GenericFileFacts`**: the table of file keys and the resolver that templates and the
-  file consumers share. `GenericFileConsumer` has `PostProcessAsync` and `OnProcessingFailedAsync` overloads taking the
-  `GenericFileInfo` and its work path; the path forms keep working for subclasses that override them.
-- **`${file:name}`, `${file:name.noext}`, `${file:size}` and the other keys of Apache Camel's file language** read the
-  `redbFile.*` headers a file consumer sets. Before, they rendered empty outside the file components' own options; an
-  unknown key is now an error when the route is built.
-- **`${jsonpath:$.order.id}` and `${xpath:/order/id}` read the body,** as in Apache Camel: they mean `jpath('...')` and
-  `xpath('...')`. Before, they rendered empty.
-- **The route decides what happens to each mail it consumed.** Set `redbMail.Delete` (`true` deletes, `false` marks
-  read on IMAP or keeps on POP3), `redbMail.MoveTo` or `redbMail.CopyTo` (IMAP folders) on the message, as Apache
-  Camel's `CamelMailDelete`, `CamelMailMoveTo` and `CamelMailCopyTo` do; they override `postProcess` for that mail.
-- **`delete` and `copyTo` on `imap://` and `pop3://`.** Apache Camel's names beside `postProcess`: `delete=true` deletes
-  a mail whose exchange succeeded (moved to `moveTo` first when set), `copyTo` copies it to an IMAP folder first. A
-  `delete` that contradicts an explicit `postProcess` stops the route at start, naming both.
-- **`idempotentRepository` on `imap://` and `pop3://`.** Apache Camel's option: a registered `IIdempotentRepository`
-  (a persistent one keeps the keys across restarts) skips the mails it holds; a failed exchange releases the key, a
-  committed one removes it or, with `idempotentRepositoryRemoveOnCommit=false`, confirms it.
-- **`mcp:` in a package's markup and in the catalog.** `McpComponent` gets a constructor without arguments that takes
-  the `IMcpRegistry` the context holds (from `ctx.AddService` in a module's `InitRoute`, or the host's
-  `AddRedbRouteMcp()`), so `<component type="…McpComponent"/>` and the editor's catalog know the scheme; `new
-  McpComponent(registry)` is unchanged. The option is `callTimeoutMs` (milliseconds), as the documentation now says.
-- **`IPackageCheck`**: a package of the route format can add its own checks to `redb-route-xml check` and `pack`. With
-  `--bin` the tool runs every public implementation in the build output's `redb.Route.*.dll` beside the gate's checks;
-  `RoutePackage.Check` and `Build` take them as `checks`.
-- **The component catalog marks options that name a registry object.** `connectionFactory`, `headerFilterStrategy`,
-  `idempotentRepository`, `dataSource` and the other such options carry `[RegistryReference(typeof(T))]`, and the
-  catalog writes the expected type as the option's `reference`. Connector authors mark their own options the same way.
-- **VS Code extension: bean hints for connector options that name a registry object.** `dataSource`,
-  `connectionFactory`, `headerFilterStrategy` and the other options the connector catalog marks offer the declared
-  beans before the `#` is typed, in a URI and in the structured form, with the expected type in the item and the
-  hover.
-- **New package `redb.Route.DataFormats.XmlJson`: XML to JSON and back without a class.** `MarshalXmlJson()` /
-  `<marshal format="xmljson"/>` writes XML as JSON (`@attribute`, `#text`), and a single element that may repeat stays an
-  array when an XSD (`schema=`) or an `arrays=` path says so; `UnmarshalXmlJson<string>()` writes JSON back as XML in the
-  schema's order and namespaces.
-- **`check` and `pack` verify an xmljson format's schema and arrays paths.** The schema must be a file of the package and
-  an `arrays=` path well formed; a format with neither is warned. With `--bin` the format compiles the schema with its own
-  reader, walks each `arrays=` path through the schema's structure, flags `xs:any` and mixed content, and with
-  `plural=true` names the pairs it reads as lists.
-- **`check` and `pack` compile the schemas of `<validateXsd file="…">`.** An import that is missing, outside
-  `schemaRoot` or on the network, or a schema that does not compile, is now an error at the gate instead of at the route
-  start; so is a `schemaRoot` that leads out of `resources/`.
+- **`Base64Text` reads base64 the same way on .NET 10 and .NET 11.** .NET 11 refuses a value whose last character has
+  non-zero unused bits, .NET 10 ignores them. `Decode` accepts such a value on both runtimes, `TryDecodeCanonical`
+  refuses it on both. The Base64 data format and the AS2 MIC comparison accept it, as before. Packages: `redb.Route`, `redb.Route.As2`.
+- **`IIdempotentRepository.Claim` tells a key in flight from a confirmed one and takes over an abandoned claim.** The redb,
+  SQL and in-memory repositories implement it from the state they keep; the in-memory one now keeps a confirmed flag.
+  A repository of your own keeps its behaviour (every held key is confirmed) until it overrides `Claim`; the AS2 receiver
+  uses it to answer a resend in flight with `503` instead of a duplicate MDN. The SQL repository ages a claim by the
+  database's clock; with the redb repository keep the timeout far above the clock skew between nodes. Packages: `redb.Route`, `redb.Route.Core`, `redb.Route.Sql`.
+- **One batch contract for broker consumers in `redb.Route.Batching`**: `BatchOptions` (`batching`, `maxBatchMessages`,
+  `pollTimeoutMs` as an idle timeout, `batchingIntervalMs` as a hard limit), `BatchCollector`, `BatchDispatcher` (body a
+  `List<IMessage>`, one route run, one settlement) and `IBatchSettlement` for a connector of your own. Packages: `redb.Route`.
+- **EIPs publish Apache Camel's exchange properties**, named in `ExchangePropertyKeys`: `CamelLoopIndex` and `CamelLoopSize`,
+  `CamelMulticastIndex` and `CamelMulticastComplete`, `CamelAggregatedSize`, `CamelAggregatedCompletedBy` and
+  `CamelAggregatedCorrelationKey`, `CamelRecipientListEndpoint`, and `CamelCorrelationId` on Split and Multicast copies,
+  which the route span now reads as its `redb.correlation.id` tag.
+  An aggregate's completion predicate is now evaluated on the arrival that reaches `completionSize` too. Packages: `redb.Route`.
+- **Option groups**: an endpoint option marked `[OptionGroup]` is written `group.member=value` on the URI and as
+  attributes of the same names in route XML, as Camel's prefixed options; an unknown member fails at start naming the
+  group's members, and `[Sensitive]` members are masked. `EndpointOptions.BindableOptions` lists the options as the URI
+  writes them. Packages: `redb.Route`.
+- **The nested-lambda `Choice` branch, `OnWhen` and `RetryWhile` take an `IPredicate`.** `.Choice(c => c.When(Header("type").isEqualTo("order"), r => r.To(...)))` now compiles, as the one-argument `.When(IPredicate)` already did; an exception handler's `OnWhen(...)` and `RetryWhile(...)` take the same predicate form next to the lambda and the string. Packages: `redb.Route`.
+- **`ConsumerStartRetry.UnhealthyOnRestarting` and `UnhealthyOnExhausted`**, Apache Camel's switches of the same names
+  with Camel's defaults (`true`): an `Errored` route waiting for a start retry, or one no retry waits for any more, is
+  Unhealthy; `false` reports that phase Degraded, so a broker that is down does not take the node out of readiness.
+  `RouteContext.IsErroredRouteUnhealthy` tells a health check of its own the same. Packages: `redb.Route`.
+- **AMQP 1.0 batch mode**: `batching=true` with `maxBatchMessages` (at most `credit`), `pollTimeoutMs` and
+  `batchingIntervalMs` hands the route a `List<IMessage>`, accepted after the route and released on failure. A delivery
+  with a reply-to is rejected from a batch; `disableReplyTo=true` (Apache Camel's name, single mode too) takes it
+  without a reply. Packages: `redb.Route.Amqp`.
+- **Service Bus batch mode**: `batching=true` with `maxBatchMessages`, `pollTimeoutMs` and `batchingIntervalMs` hands the
+  route a `List<IMessage>` received with `ReceiveMessagesAsync`, completed after the route, abandoned (or dead-lettered with
+  `autoDeadLetter`) on failure, its locks renewed while the route runs. Not with `enableSessions`. Packages: `redb.Route.AzureServiceBus`.
+- **IBM MQ `temporaryModel`** names the model queue of the dynamic reply queue of request-reply (IBM MQ's `TEMPMODEL`),
+  on `IbmMqConnectionFactory` and inline on the endpoint; the default stays `SYSTEM.DEFAULT.MODEL.QUEUE`. The IBM MQ
+  developer image grants its `app` user `DEV.APP.MODEL.QUEUE`. Packages: `redb.Route.IbmMq`.
+- **An agent run inside a transaction warns when it uses the in-memory conversation or tool idempotency store.** These
+  stores do not roll back with the route, so a redelivered message may not call the tool again; the warning, logged
+  once per route and connection factory, names both fixes: `AddRedbLlmStorage()`, or `llm:` outside `.Transacted()`. Packages: `redb.Route.Llm`.
+- **MQTT `sessionExpiryInterval` and `maxReconnectDelay`**, as in Apache Camel's paho-mqtt5: how long the broker keeps the
+  session after a disconnect (seconds, default 0: it ends with the connection, MQTT 5), and the longest pause before the
+  consumer reconnects after a failed message (milliseconds, default 128000). Packages: `redb.Route.MqttNet`.
+- **RabbitMQ batch consumer**: `batching=true` with `maxBatchMessages`, `pollTimeoutMs` and `batchingIntervalMs` hands the
+  route a `List<IMessage>` per batch, settled once after the route, on `concurrentConsumers` workers. A delivery with a
+  reply-to is rejected from a batch unless `disableReplyTo=true`, which also stops a single consumer from replying. Packages: `redb.Route.RabbitMQ`.
+- **Redis stream batch mode**: `batching=true` on an `XREAD` or `XGROUP` consumer with `maxBatchMessages` (default
+  `streamReadCount`), `pollTimeoutMs` and `batchingIntervalMs` hands the route a `List<IMessage>`; with a group it is
+  acknowledged in one `XACK` after the route and stays pending on failure, for `streamClaimMinIdleMs` to claim again. Packages: `redb.Route.Redis`.
+- **SQS batch consumer**: `batching=true` with `maxBatchMessages`, `pollTimeoutMs` and `batchingIntervalMs` hands the
+  route a `List<IMessage>` per batch, collected over receives of up to 10 and deleted once after the route; a failed
+  batch comes back by the visibility timeout and reaches the dead letter queue through the redrive policy. Packages: `redb.Route.Sqs`.
 
 ### Changed
 
-- **`AND` and `OR` short-circuit.** The right side runs only when the left side does not decide the result, so a side
-  effect or an error on a right side that does not matter no longer happens; the results are unchanged. Upgrade: [UPGRADING.md](UPGRADING.md#and-and-or-short-circuit).
-- **`AstNode.Evaluate` runs the compiled expression.** A tree parsed by hand and evaluated directly gives what the
-  engine gives for the same text, increments included; there is one evaluator instead of two. Upgrade: [UPGRADING.md](UPGRADING.md#astnodeevaluate-runs-the-compiled-expression).
-- **A payload template's `expr(...)` evaluates its text as a `${...}` hole does.** Text without a spaced operator used
-  to pass through unevaluated (`expr('1>0')` gave `1>0`, a `bean:` call came back as text); now every `expr(...)` is
-  read by the same engine, and a constant belongs in the template text. Upgrade: [UPGRADING.md](UPGRADING.md#a-payload-templates-expr-evaluates-its-text).
-- **`++` / `--` on a value that is not a number is an error.** It used to read the value as 0 and overwrite it; it now
-  fails naming the value. A missing value still starts at 0. Upgrade: [UPGRADING.md](UPGRADING.md#incrementing-a-value-that-is-not-a-number-is-an-error).
-- **`??` evaluates its right side only when the left side is `null`.** In a compiled expression the right side used to
-  run always; a side effect or an error there now happens only when its value is used. The result is unchanged. Upgrade: [UPGRADING.md](UPGRADING.md#and-and-or-short-circuit).
-- **An unclosed `${` is an error.** A template whose `${` has no closing `}` used to render as text or as an empty
-  value; it now fails with `unclosed '${' at position n of "...": the placeholder has no closing '}'.`, at load for a
-  route file and in `check` / `pack`. A placeholder may now hold another one and a quoted `}`:
-  `${header.a == '}'}` compares instead of being cut at the first `}`. Upgrade: [UPGRADING.md](UPGRADING.md#an-unclosed--is-an-error).
-- **An unended string literal is an error.** A quoted literal without its closing quote (`header.kind == 'order`) used
-  to be read one character short; it now fails with `unterminated string literal starting at position n within the
-  expression "..."`, at load for a route file. Upgrade: [UPGRADING.md](UPGRADING.md#an-unended-string-literal-is-an-error).
-- **Bare text that breaks off as arithmetic is an error.** `1 +` used to give `1`, `header.a+b` gave `2b`, and
-  `application/json` in an expression gave `null`; now each fails where the route is built, naming the place. Quote such
-  text (`'application/json'`); text without `+ - * /` is unchanged. Upgrade: [UPGRADING.md](UPGRADING.md#bare-text-that-breaks-off-as-arithmetic-is-an-error).
-- **The editor schema offers a scheme only on the side it has.** The Route-XML catalog writes `"role": "producer"` or
-  `"consumer"` on a component with one side (no `role` means both), and the generated schema no longer has
-  `<from><smtp/></from>`, `<from><log/></from>` or `<to><imap/></to>`: the 16 types of missing sides are gone, the
-  other type names are unchanged.
-- **`redb-route-xml catalog` names every component it leaves out.** A component without a constructor callable without
-  arguments, or whose constructor throws, gets one warning line on stderr ("... its scheme is not in the catalog.")
-  instead of being skipped in silence.
-- **File keys in consumer options resolve or fail.** `moveTo`, `preMove`, `moveFailed`, `doneFileName` and
-  `idempotentKey`, and S3's `doneFileName`, now take every key of the file language (`${file:ext}`, `${file:parent}`,
-  `${file:size}`); a key other than `name` and `name.noext` used to stay in the path as written. An unknown key fails
-  when the endpoint is created. Upgrade: [UPGRADING.md](UPGRADING.md#file-keys-in-consumer-options-resolve-or-fail).
-- **Firebase Storage move prefixes take file keys.** `moveAfterRead` and `moveFailed` resolve `${file:ext}` and the other
-  file keys from the object (`failed/${file:ext}/` moves `in/a.csv` to `failed/csv/in/a.csv`); the object keeps its name.
-  A prefix without keys works as before, an unknown key fails when the endpoint is created. Upgrade: [UPGRADING.md](UPGRADING.md#file-keys-in-consumer-options-resolve-or-fail).
-- **A format suffix in a placeholder formats.** `${header.amount:F2}` used to drop the suffix and write `2.5`; it now
-  writes `2.50`, as `format(value, 'F2')` with the invariant culture. Upgrade: [UPGRADING.md](UPGRADING.md#a-format-suffix-in-a-placeholder-formats).
-- **A missing `moveTo` or `copyTo` folder is created.** `imap://` creates the folder (with the folders above it) the
-  first time a mail is moved or copied there, from the options or the `redbMail.MoveTo` / `redbMail.CopyTo` headers,
-  as Apache Camel does; before, the commit failed and the poll stopped.
-- **A method call on a value fails loudly.** `${header.o.Check()}` that throws, or a method the value does not have, used
-  to read as `null`; it is now an error naming the call and its position. Method calls in comparisons
-  (`header.s.length() > 10`) now compile. Upgrade: [UPGRADING.md](UPGRADING.md#a-method-call-on-a-value-fails-loudly).
-- **A step on the side its component lacks fails when the route is built.** A static target on a receive-only
-  component (timer, imap, ...) fails the route build in C#, and the XML loader and `check` refuse either mistake at its
-  position; before, the step failed on the first exchange that reached it. Dynamic targets fail on the exchange as before. Upgrade: [UPGRADING.md](UPGRADING.md#a-step-on-the-side-its-component-lacks-fails-when-the-route-is-built).
-- **Every expression runs on one engine.** A bare `Expr("header.o.Check()")` that throws is an error naming the call,
-  as in templates and conditions, and a bare `exception.Message` reads the exception's message. Text that is not an
-  expression (`hello`, `key=value`) is still the text itself. Upgrade: [UPGRADING.md](UPGRADING.md#a-method-call-on-a-value-fails-loudly).
-- **`check` reads a bare name in an option that names a registry object.** `connectionFactory=main` and
-  `headerFilterStrategy=filter` count as references like `#main` did, in the URI and the structured form, so a name no
-  `<bean>` of the package declares gets the usual warning; module code that registers it at startup is still fine.
-- **`check --bin` holds every typed registry-reference option against its type.** A `connectionFactory`,
-  `idempotentRepository`, `dataSource` or other marked option naming a `<bean>` of the package whose type does not fit
-  is now a gate error, as `headerFilterStrategy` already was; the check is per connector and reads bare names too. API
-  note: `RoutePackage.Check` and `Build` type connector options only when the catalog is passed with the type resolver,
-  as the `redb-route-xml` tool always does with `--bin`.
-- **A `ref:name` or `env:NAME` refused in a template's sandbox says so.** The message used to call it a method
-  (`Method 'ref:rules' on Rules cannot be called here`); it now names the spelling (`'ref:rules' cannot be read here`).
-  `ExpressionSandboxViolationException` has a constructor taking the spelling and a `Written` property; `TargetType` is
-  `null` for such a read.
-- **`tempFileName` of the file producers reads file keys.** File, FTP and SFTP resolve `${file:name}.part` and the other
-  file keys from the file being written, ignoring case as the consumer options do; before, the keys stayed in the temp
-  name as written. A value without keys is unchanged, an unknown key fails when the endpoint is created. Upgrade: [UPGRADING.md](UPGRADING.md#file-keys-in-consumer-options-resolve-or-fail).
-- **Text after a complete expression is an error.** `header.b == 3 garbage` and `${exception.type|message}` used to drop
-  the rest silently; they now fail when the route is built, naming the text and its position, and `check` / `pack`
-  report the same as an error instead of a warning. Upgrade: [UPGRADING.md](UPGRADING.md#text-after-a-complete-expression-is-an-error).
-- **`ValidateXsd` / `<validateXsd>` accept a schema that starts with its own DOCTYPE,** such as W3C's xmldsig schema: the
-  DOCTYPE is skipped and nothing in it is expanded. A message with a DTD is still refused.
-- **`validateXsd` reads multi-file schemas.** `<validateXsd file="…" schemaRoot="…">`, `validator:schema.xsd?schemaRoot=…`
-  and the new `ValidateXsdFile(path, targetNamespace, schemaRoot)` resolve `xs:import` and `xs:include` relative to the
-  file, so UBL and ebMS3 validate. An import that is not found, lies outside `schemaRoot` or points to the network now
-  fails the route start. Upgrade: [UPGRADING.md](UPGRADING.md#an-xsd-file-reads-its-imports).
-
-### Deprecated
-
-- **.NET 8 and .NET 9 targets end with 4.7.** Microsoft's support for both ends on 10 November 2026, so 4.7.0 is the
-  last release whose packages target them; from 4.8.0 the packages target .NET 10 and later. Fixes on the 4.7.x line
-  are still built for .NET 8, 9 and 10 while those lines can be built without known vulnerabilities. Move your projects
-  to .NET 10 before taking 4.8.
+- **`RouteHealthCheck` also reports the endpoints the routes send to.** One that knows it cannot send (a RabbitMQ
+  endpoint whose broker blocks it under a memory or disk alarm, any endpoint at a high error rate) makes the result
+  Degraded, never Unhealthy, and is listed under `endpoints` with its masked URI and reason. A readiness probe that
+  fails on Degraded takes the node out of readiness while it lasts. Packages: `redb.Route`, `redb.Route.RabbitMQ`.
+- **The "Compiled route" and "Endpoint started" log lines show a long endpoint URI in a short form.** A URI longer than
+  120 characters (a SQL statement, a long query string) is cut at a parameter boundary, never inside a masked secret,
+  and ends with `... [+N chars #hash]`, a hash of the whole masked URI that tells endpoints apart. With Debug on, the same
+  lines carry the whole masked URI. `EndpointUri.ForLog` gives the same form for your own logs. Packages: `redb.Route`.
+- **`AddComponents` registers a component whose constructor has only optional parameters** (such as `HttpComponent`),
+  as the XML catalog already lists it: one rule for both. A scanned component it cannot create, for want of such a
+  constructor or because the constructor throws, is now named in a warning instead of left out in silence. Packages: `redb.Route`.
+- **Connector start and stop lines use the short URI form too**, as the "Compiled route" and "Endpoint started" lines
+  already do: a URI longer than 120 characters is cut with `... [+N chars #hash]`, and the whole masked URI is on the
+  same line when Debug is on. `EndpointUri.ForLog(uri, logger)` gives that choice to custom components. Packages: `redb.Route`, `redb.Route.Amqp`, `redb.Route.Elasticsearch`, `redb.Route.GenericFile`, `redb.Route.IbmMq`, `redb.Route.Ldap`, `redb.Route.RabbitMQ`, `redb.Route.Redis`, `redb.Route.S3`, `redb.Route.Sqs`.
+- **`log:` `level=` takes Apache Camel's names and refuses any other.** `INFO`, `WARN` and `OFF` now mean Information,
+  Warning and None, so `level=WARN` logs at Warning and `level=OFF` logs nothing (both logged at Information before);
+  the .NET names work as before, in any case. An unknown name used to log at Information without a word; now it stops
+  the route at start with a message listing the accepted names. Packages: `redb.Route`. Upgrade: [UPGRADING.md](UPGRADING.md#log-level-takes-the-camel-names-and-refuses-any-other).
+- **An AS2 endpoint refuses to start with an `As2From` or `As2To` that is not an AS2 identifier.** Each must be 1 to 128
+  printable ASCII characters (RFC 4130 §6.2); a non-ASCII or longer identifier is now a configuration error naming the
+  setting, instead of reaching the partner as a header it cannot accept. Packages: `redb.Route.As2`.
+- **An AS2 receiver answers a `required` receipt option it cannot honour with a failed MDN and does not process the
+  message.** A `signed-receipt-protocol` other than `pkcs7-signature`, or `signed-receipt-micalg` with no algorithm
+  usable here, marked `required`, now gets `failed/Failure: unsupported format` or `unsupported MIC-algorithms`
+  (RFC 4130 §7.5.3). It used to be processed with the agreement's algorithm; `optional` still is. Packages: `redb.Route.As2`.
+- **An AS2 receiver without a certificate of its own answers a `required` signed receipt with a failed MDN.** It used to
+  process the message and send an unsigned receipt; it now answers `failed/Failure: unsupported format` and does not
+  process it (RFC 4130 §7.5.3). An `optional` signed receipt is still processed with an unsigned MDN. Packages: `redb.Route.As2`.
+- **The AS4 receiver refuses a security value in non-canonical base64 on every runtime.** A DigestValue, SignatureValue,
+  CipherValue, BinarySecurityToken or KeyIdentifier whose last character has non-zero unused bits (`YR==` instead of
+  `YQ==`) was accepted on .NET 10 and is refused on .NET 11; it is now refused on both, as XML Schema `base64Binary`
+  requires, with the error code of any other malformed value there. Senders such as Domibus never write that form. Packages: `redb.Route.As4`.
+- **An AS4 resend that arrives while the first copy is still in the route is answered 503, not with a receipt.** A
+  receipt then would tell the sender the message arrived although the first copy could still fail. The sender gets the
+  `rejectStatusCode` with `Retry-After` and no ebMS signal and resends on its retry schedule (Domibus does); a resend
+  after the first copy succeeded still gets its very receipt. A claim never confirmed is taken over after the new
+  `inFlightClaimTimeout` (10 minutes). Packages: `redb.Route.As4`.
+- **Base64 credentials and WS-Security values must be canonical on every runtime.** A value whose last character has
+  non-zero unused bits now gets 401 as an inbound HTTP Basic credential. In a SOAP signature it sets
+  `redbSoap.signatureValid` to false. In an encrypted SOAP request it gets the `Security check failed` fault. .NET 10
+  used to accept such a value; .NET 11 refuses it. Packages: `redb.Route.Http`, `redb.Route.Soap`.
+- **IBM MQ consumer pauses after a backout**: in poll and batch modes the consumer waits `backoutDelay` milliseconds
+  (default 1000) before it reads again, so a failed message no longer comes straight back; `backoutDelay=0` keeps the
+  old behaviour. This option is redb's addition, not part of Apache Camel; listener mode is not affected. Packages: `redb.Route.IbmMq`.
+- **`AddRedbRouteLlm()` registers an in-memory tool idempotency store.** Without `AddRedbLlmStorage()` a repeated tool
+  call with the same key (conversation and tool-use id) now returns the stored output instead of running the tool
+  again, within the process and for 24 hours after the first call completed; `AddRedbLlmStorage()` or a store of
+  your own (`InMemoryToolIdempotencyStore` takes a ttl) still replaces it, in either call order. Packages: `redb.Route.Llm`. Upgrade: [UPGRADING.md](UPGRADING.md#an-agent-without-addredbllmstorage-deduplicates-tool-calls-in-the-process).
+- **Telegram spans no longer carry the chat id.** The consumer span dropped `messaging.telegram.chat.id`; the send span
+  dropped it and `messaging.destination.name`, which held the same value. A route that needs the chat id in its traces
+  adds it with `.SpanTag("messaging.telegram.chat.id", Header(TelegramHeaders.ChatId), SpanTarget.Inbound)`. Packages: `redb.Route.Telegram`.
+- **The `redb-route*` templates create a net10.0 project and no longer take `--framework`.** A module runs in the Tsak
+  worker, which targets .NET 10, and a module built for a newer framework does not load there. Drop `--framework` from
+  scripts that create these templates. Packages: `redb.Templates`. Upgrade: [UPGRADING.md](UPGRADING.md#net-10-and-net-11-only).
+- **Microsoft dependencies move to the 10.0.15 servicing line.** Microsoft.Extensions.*, Microsoft.Data.Sqlite, System.Security.Cryptography.Xml / Pkcs and the ASP.NET Core packages are referenced at 10.0.15 (was 10.0.13). On .NET 11 System.Security.Cryptography.Xml / Pkcs are taken from the 11.0 line. An
+  application that pins one of them lower raises its pin.
+- **VS Code extension 0.2.31: completion and validation follow the 4.8.0 endpoint options.** The editor offers the
+  new options (batch mode, reply-to, mail `searchTerm`, the AS2, AS4, RabbitMQ and MQTT additions) and marks the
+  removed ones (`enableBatch`, `maxPollRecords`, `searchQuery` and the others in UPGRADING.md) as errors.
+- **Route 4.8.0 is built on redb 4.8.0.** A route context that keeps state in redb (idempotent repository, aggregation,
+  LLM storage) takes the redb 4.8.0 database upgrade at its first start; every node of one database moves to 4.8.0
+  together, as the redb 4.8.0 upgrade notes describe.
 
 ### Fixed
 
-- **A dot inside a method argument no longer splits the path.** `${header.list.contains(5.0)}` and
-  `${header.names.contains('a.b')}` used to give `null`; they now call the method with the whole argument.
-- **`<to><bean path/></to>` and `<to><log/></to>` load without a catalog schema.** The schema a route file is
-  checked against at load read an endpoint child named like a step or like the `<bean>` declaration (`bean`, `log`,
-  `xslt`) as that element and refused it. Such a child is now an endpoint child, and its options are checked where
-  the endpoint is created, as for every other scheme.
-- **A condition comparing numbers of different types, or a number with a numeric string, could be true when the left
-  side was smaller.** `header.qty == 5.0` with `qty` = 3 was true; such pairs are now equal only when their values are.
-  Check filters and `when` branches that compare an `int` header with a decimal or quoted literal. Upgrade: [UPGRADING.md](UPGRADING.md#comparing-numbers-of-different-types).
-- **VS Code extension: hints in a tag whose attribute value holds `>`.** After an attribute such as
-  `expr="header.amount>1000"`, the `#` bean hints and the skeleton completion now read the tag correctly, and the
-  Routes view keeps a route's id and endpoint after a `description` holding `>`; before, the `>` in the value was
-  taken for the end of the tag.
-- **A constant cache key with a dash or a slash (`Cache("orders-all")`, `<cache key="reports/daily"/>`) is the key as
-  written.** A key without `${...}` that starts with no root of the message is a constant; one that starts with a root
-  (`header.customerId`) is still evaluated.
-- **`check` no longer passes a resource that `pack` does not ship.** A `file=` or `schema=` naming a file beside the
-  project (outside `resources/`) passed the check and failed on the worker; it is now an error that says to move it under
-  `resources/`.
-- **An HTTP `AuthToken` of `${env:BILLING_TOKEN}` sent an empty bearer token.** The expression language rendered
-  `${env:...}` empty; it now reads the variable on every request, as the documentation said.
-- **IBM MQ `connectionFactory` connects through the registered factory.** `wmq:` endpoints with `connectionFactory=name`
-  now take the host, channel, queue manager and credentials from the registered `IbmMqConnectionFactory`, over the inline
-  options; before, the inline options or their defaults were used. An unregistered name now fails the route start. Upgrade: [UPGRADING.md](UPGRADING.md#ibm-mq-connectionfactory-connects-through-the-registered-factory).
-- **A mail whose route throws no longer stops the mails after it.** `imap://` (polling and `idle`) and `pop3://` leave
-  that one message as it is and go on with the next; a POP3 poll now ends with QUIT, so the messages it deleted before
-  the failure stay deleted instead of coming back and being routed again.
-- **`idempotent=true` on mail skips only what was routed successfully.** A mail whose exchange failed is routed again,
-  a mail that `minAge` or a filter held back is routed once it passes, and a POP3 mail without a Message-ID is told
-  apart by its UIDL instead of its position, which named a different mail in the next session.
-- **`searchQuery` on `imap://` says that it is not applied.** The option was documented as an IMAP SEARCH string that
-  overrides `fetchFilter`, but the consumer never read it; the mails are selected by `fetchFilter` and the client-side
-  filters. A URI that sets it still binds.
-- **VS Code extension: the graph palette offers only connectors that can send.** The **Send to** list no longer offers
-  `<to>` for a connector that only receives (`imap`, `pop3`, `timer`, `cron`, `qtimer`).
-- **`validateXsd` takes the schema's own target namespace.** Without `targetNamespace` (`ValidateXsd(xsd)`,
-  `<validateXsd file=...>`, `validator:`), a schema with a `targetNamespace` failed to load with "The targetNamespace
-  parameter '' should be the same value as ..."; it now loads, as documented. An explicit namespace works as before.
+- **A list body no longer goes out as its type name.** Kafka, RabbitMQ and IBM MQ producers send a list of `IMessage`
+  element by element, each with its own body and headers (IBM MQ in one unit of work); Kafka also a plain list, as
+  camel-kafka. RabbitMQ, IBM MQ and AMQP refuse a plain list, a request-reply producer refuses a list, and AMQP asks to `Split`. Packages: `redb.Route`, `redb.Route.Kafka`, `redb.Route.RabbitMQ`, `redb.Route.IbmMq`, `redb.Route.Amqp`.
+- **An AS2 resend that arrives while the first copy is still in the route is no longer answered as a duplicate.** With
+  an `idempotentRepository`, the partner now receives `503` with `Retry-After` and no MDN for such a copy, and resends it;
+  the `processed/warning: duplicate-document` MDN goes only to a copy of a message whose processing was confirmed. Before,
+  the copy got that MDN, and when the first copy then failed the document was lost. A claim left unconfirmed by a stopped
+  node for longer than the new `inFlightClaimTimeout` (10 minutes) is taken over, so the resend is processed. Packages: `redb.Route.As2`.
+- **Every redb store of `AddRedbLlmStorage()` called without an exchange opens a redb scope of its own per call**: the
+  tool idempotency, eval run, approval, batch, conversation, knowledge, prompt template and tool result cache stores, as
+  the cost budget store and the audit observer already did. They used the context's single `IRedbService`, so concurrent
+  calls without an exchange (the eval runner saves without one; a host calling a store directly) shared one connection
+  and the second was refused as concurrent use. Packages: `redb.Route.Llm`.
 
 ## Earlier versions
 
-Earlier releases are archived by line in [changelog/](changelog/): [4.6.x](changelog/CHANGELOG-4.6.x.md), [4.5.x](changelog/CHANGELOG-4.5.x.md), [4.4.x](changelog/CHANGELOG-4.4.x.md), [4.3.x](changelog/CHANGELOG-4.3.x.md), [4.2.x](changelog/CHANGELOG-4.2.x.md), [4.1.x](changelog/CHANGELOG-4.1.x.md), [4.0.x](changelog/CHANGELOG-4.0.x.md), [3.x](changelog/CHANGELOG-3.x.md), [2.x](changelog/CHANGELOG-2.x.md), [1.x](changelog/CHANGELOG-1.x.md).
+Earlier releases are archived by line in [changelog/](changelog/): [4.7.x](changelog/CHANGELOG-4.7.x.md), [4.6.x](changelog/CHANGELOG-4.6.x.md), [4.5.x](changelog/CHANGELOG-4.5.x.md), [4.4.x](changelog/CHANGELOG-4.4.x.md), [4.3.x](changelog/CHANGELOG-4.3.x.md), [4.2.x](changelog/CHANGELOG-4.2.x.md), [4.1.x](changelog/CHANGELOG-4.1.x.md), [4.0.x](changelog/CHANGELOG-4.0.x.md), [3.x](changelog/CHANGELOG-3.x.md), [2.x](changelog/CHANGELOG-2.x.md), [1.x](changelog/CHANGELOG-1.x.md).

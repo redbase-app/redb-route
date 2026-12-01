@@ -38,6 +38,10 @@ internal sealed class DefaultMqttClientFactory : IMqttClientFactory
             .WithKeepAlivePeriod(TimeSpan.FromSeconds(options.KeepAlive))
             .WithCleanSession(options.CleanSession);
 
+        // MQTT 5 (MQTTnet's default protocol): without the interval the session ends with the connection.
+        if (options.SessionExpiryInterval > 0)
+            builder.WithSessionExpiryInterval((uint)options.SessionExpiryInterval);
+
         if (options.Username != null)
             builder.WithCredentials(options.Username, options.Password);
 

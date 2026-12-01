@@ -44,14 +44,25 @@ public sealed class RedbToolResultCache : IToolCacheStore
         _defaultRedbName = defaultRedbName;
     }
 
-    private IRedbService Resolve(IExchange? exchange)
+    /// <summary>
+    /// The service a call works on: the exchange's with one; without one a scope of its own, handed back in
+    /// <paramref name="owned"/> for the caller to dispose, so concurrent calls do not share the context's single
+    /// instance and its one connection.
+    /// </summary>
+    private IRedbService Resolve(IExchange? exchange, out RedbScope? owned)
     {
         var name = _defaultRedbName;
         if (exchange is not null
             && exchange.Properties.TryGetValue(LlmKeys.RedbName, out var raw)
             && raw is string s && s.Length > 0)
             name = s;
-        return _context.GetRedbService(name ?? string.Empty, exchange);
+        if (exchange is not null)
+        {
+            owned = null;
+            return _context.GetRedbService(name ?? string.Empty, exchange);
+        }
+        owned = _context.CreateRedbScope(name);
+        return owned.Service;
     }
 
     /// <inheritdoc />
@@ -59,7 +70,9 @@ public sealed class RedbToolResultCache : IToolCacheStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheKey);
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         var row = await redb.Query<ToolCacheProps>()
             .WhereRedb(o => o.ValueUnique == RedbUniqueKey.Normalize(cacheKey))
@@ -86,7 +99,9 @@ public sealed class RedbToolResultCache : IToolCacheStore
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheKey);
         ArgumentNullException.ThrowIfNull(outputJson);
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         var existing = await redb.Query<ToolCacheProps>()
             .WhereRedb(o => o.ValueUnique == RedbUniqueKey.Normalize(cacheKey))
@@ -151,7 +166,9 @@ public sealed class RedbToolResultCache : IToolCacheStore
     /// <inheritdoc />
     public async ValueTask ClearAsync(IExchange? exchange = null, CancellationToken ct = default)
     {
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         // Project only ids — avoids materialising props blobs server-side just
         // to feed them into the bulk SoftDeleteAsync(IEnumerable<long>) overload.

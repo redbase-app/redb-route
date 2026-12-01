@@ -38,22 +38,63 @@ public sealed class As2EndpointOptions : EndpointOptions
 
     // ── Admission limit (HTTP_CONCURRENCY_LIMITS_PLAN) ──
 
+    /// <summary>Default of <see cref="MaxConcurrentRequests"/>.</summary>
+    public const int DefaultMaxConcurrentRequests = 32;
+
+    /// <summary>Default of <see cref="RequestQueueLimit"/> while <see cref="MaxConcurrentRequests"/> limits.</summary>
+    public const int DefaultRequestQueueLimit = 32;
+
+    private int? _requestQueueLimit;
+
     /// <summary>
-    /// Maximum concurrent executions of this receiver's pipeline. 0 (default) = unlimited.
+    /// Maximum concurrent executions of this receiver's pipeline. Default 32; 0 = unlimited.
     /// Overflow beyond the limit and <see cref="RequestQueueLimit"/> is shed with
     /// <see cref="RejectStatusCode"/> before any MIME/crypto work; AS2 partners retry on their
     /// own MDN timeouts, which makes early shedding cheaper than a saturated receiver.
     /// </summary>
-    public int MaxConcurrentRequests { get; set; }
+    public int MaxConcurrentRequests { get; set; } = DefaultMaxConcurrentRequests;
 
-    /// <summary>Requests over the limit that WAIT for a permit (FIFO). 0 (default) = reject immediately.</summary>
-    public int RequestQueueLimit { get; set; }
+    /// <summary>
+    /// Requests over the limit that WAIT for a permit (FIFO); 0 = reject immediately. When not set: 32 while
+    /// <see cref="MaxConcurrentRequests"/> limits, 0 when it is 0 (unlimited, nothing to wait for).
+    /// </summary>
+    public int RequestQueueLimit
+    {
+        get => _requestQueueLimit ?? (MaxConcurrentRequests > 0 ? DefaultRequestQueueLimit : 0);
+        set => _requestQueueLimit = value;
+    }
 
-    /// <summary>Status code for a shed request. Default 429 Too Many Requests.</summary>
-    public int RejectStatusCode { get; set; } = 429;
+    /// <summary>
+    /// Status code of a refused request: shed by the admission limit, or finding every asynchronous MDN slot taken
+    /// (<see cref="AsyncMdnPoolSize"/>). Default 503 Service Unavailable: the receiver is busy, the partner resends.
+    /// </summary>
+    public int RejectStatusCode { get; set; } = 503;
 
-    /// <summary>Value of the <c>Retry-After</c> header on a shed request; 0 = do not send it. Default 1.</summary>
-    public int RetryAfterSeconds { get; set; } = 1;
+    /// <summary>
+    /// Value of the <c>Retry-After</c> header on a refused request; 0 = do not send it. Default 30: an AS2 resend
+    /// carries the whole message again, so the partner is told to wait long enough for the load to pass.
+    /// </summary>
+    public int RetryAfterSeconds { get; set; } = 30;
+
+    /// <summary>
+    /// Receive side: how many asynchronous MDNs the receiver handles at once. A message that asks for one takes a slot
+    /// when it is admitted, before any work, and keeps it until its receipt is posted (retries included); with every
+    /// slot taken it is refused with <see cref="RejectStatusCode"/> and <see cref="RetryAfterSeconds"/>. Default 20.
+    /// </summary>
+    public int AsyncMdnPoolSize { get; set; } = 20;
+
+    /// <summary>
+    /// Receive side: how many times an asynchronous MDN is posted before the receiver gives up on it (1 = no retry).
+    /// A post is tried again after a connection failure, a timeout, 408, 429 or a 5xx answer, not after another 4xx.
+    /// Default 3.
+    /// </summary>
+    public int AsyncMdnAttempts { get; set; } = 3;
+
+    /// <summary>
+    /// Receive side: milliseconds before the first retry of an asynchronous MDN, doubled for each one after it.
+    /// Default 5000.
+    /// </summary>
+    public int AsyncMdnRetryDelay { get; set; } = 5000;
 
     /// <summary>
     /// PFX certificate the receive server presents to the trading partner. This is the TLS server
@@ -122,6 +163,15 @@ public sealed class As2EndpointOptions : EndpointOptions
     public string? IdempotentRepository { get; set; }
 
     /// <summary>
+    /// Receive side, with <see cref="IdempotentRepository"/>: milliseconds after which a claim of a <c>Message-ID</c> that
+    /// was never confirmed is taken to be left by a stopped node and taken over, so its message is processed. A younger
+    /// one means the message is still in a route: a copy that arrives meanwhile is refused with
+    /// <see cref="RejectStatusCode"/> and <see cref="RetryAfterSeconds"/>, not answered as a duplicate. Takes effect with a
+    /// repository that keeps the confirmed state (the redb, SQL and in-memory ones do). Default 600000 (10 minutes).
+    /// </summary>
+    public int InFlightClaimTimeout { get; set; } = 600_000;
+
+    /// <summary>
     /// Receive side: if true, the exchange body is a <c>Stream</c> (the spooled payload) instead of a byte array, as
     /// <c>streamBody</c> does for the AS4, File, SFTP and S3 consumers; <c>Exchange.DisposeAsync()</c> closes it. Either way
     /// the connector spools the request and each decrypted and decompressed stage to a temporary file past the core
@@ -186,6 +236,14 @@ public sealed class As2EndpointOptions : EndpointOptions
             throw new ArgumentOutOfRangeException(nameof(Timeout), Timeout, "AS2 timeout must be non-negative.");
         if (MaxRequestBodySize <= 0)
             throw new ArgumentOutOfRangeException(nameof(MaxRequestBodySize), MaxRequestBodySize, "AS2 maxRequestBodySize must be positive.");
+        if (InFlightClaimTimeout < 1)
+            throw new ArgumentOutOfRangeException(nameof(InFlightClaimTimeout), InFlightClaimTimeout, "AS2 inFlightClaimTimeout must be positive.");
+        if (AsyncMdnPoolSize < 1)
+            throw new ArgumentOutOfRangeException(nameof(AsyncMdnPoolSize), AsyncMdnPoolSize, "AS2 asyncMdnPoolSize must be at least 1.");
+        if (AsyncMdnAttempts < 1)
+            throw new ArgumentOutOfRangeException(nameof(AsyncMdnAttempts), AsyncMdnAttempts, "AS2 asyncMdnAttempts must be at least 1.");
+        if (AsyncMdnRetryDelay < 0)
+            throw new ArgumentOutOfRangeException(nameof(AsyncMdnRetryDelay), AsyncMdnRetryDelay, "AS2 asyncMdnRetryDelay must be non-negative.");
         if (MaxDecompressedSize is <= 0)
             throw new ArgumentOutOfRangeException(nameof(MaxDecompressedSize), MaxDecompressedSize, "AS2 maxDecompressedSize must be positive.");
         if (MaxResponseBodySize <= 0)

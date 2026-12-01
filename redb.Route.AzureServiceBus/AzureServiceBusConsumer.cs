@@ -207,7 +207,21 @@ internal sealed class AzureServiceBusConsumer : IConsumer
 
     internal Exchange CreateExchange(ServiceBusReceivedMessage msg)
     {
-        var message = new Message(msg.Body.ToArray());
+        var message = new Message();
+        var exchange = Exchange.Create(message, _endpoint.ScopeFactory);
+        FillMessage(msg, message, exchange, _options, _headerFilter);
+        return exchange;
+    }
+
+    /// <summary>
+    /// The body and headers of a received message: the Service Bus properties as <c>redbAsb.*</c> headers, the
+    /// application properties as the strategy lets them in against <paramref name="exchange"/>. One mapping for a single
+    /// message and for an element of a batch.
+    /// </summary>
+    internal static void FillMessage(ServiceBusReceivedMessage msg, Message message, IExchange exchange,
+        AzureServiceBusEndpointOptions options, IHeaderFilterStrategy headerFilter)
+    {
+        message.Body = msg.Body.ToArray();
 
         // Identity
         SetIfNotEmpty(message, AzureServiceBusHeaders.MessageId, msg.MessageId);
@@ -236,7 +250,7 @@ internal sealed class AzureServiceBusConsumer : IConsumer
         message.Headers[AzureServiceBusHeaders.EnqueuedTime] = msg.EnqueuedTime;
         message.Headers[AzureServiceBusHeaders.ExpiresAt] = msg.ExpiresAt;
 
-        if (_options.ParsedReceiveMode == ServiceBusReceiveMode.PeekLock)
+        if (options.ParsedReceiveMode == ServiceBusReceiveMode.PeekLock)
             message.Headers[AzureServiceBusHeaders.LockedUntil] = msg.LockedUntil;
 
         // Dead-letter metadata
@@ -245,15 +259,12 @@ internal sealed class AzureServiceBusConsumer : IConsumer
         SetIfNotEmpty(message, AzureServiceBusHeaders.DeadLetterErrorDescription, msg.DeadLetterErrorDescription);
 
         // Application properties → exchange headers, as the endpoint's strategy lets them in
-        var exchange = Exchange.Create(message, _endpoint.ScopeFactory);
         foreach (var kv in msg.ApplicationProperties)
         {
             if (kv.Value is null) continue;
-            if (_headerFilter.FilterIncoming(kv.Key, kv.Value, exchange)) continue;
+            if (headerFilter.FilterIncoming(kv.Key, kv.Value, exchange)) continue;
             message.Headers[kv.Key] = kv.Value;
         }
-
-        return exchange;
     }
 
     private static void SetIfNotEmpty(IMessage message, string key, string? value)

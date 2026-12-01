@@ -17,6 +17,17 @@
         ]
       },
       {
+        "name": "Batching",
+        "type": "bool",
+        "default": "false",
+        "sensitive": false
+      },
+      {
+        "name": "BatchingIntervalMs",
+        "type": "int",
+        "sensitive": false
+      },
+      {
         "name": "Capabilities",
         "type": "string",
         "sensitive": false
@@ -51,6 +62,12 @@
       },
       {
         "name": "Declare",
+        "type": "bool",
+        "default": "false",
+        "sensitive": false
+      },
+      {
+        "name": "DisableReplyTo",
         "type": "bool",
         "default": "false",
         "sensitive": false
@@ -107,6 +124,11 @@
         "sensitive": false
       },
       {
+        "name": "MaxBatchMessages",
+        "type": "int",
+        "sensitive": false
+      },
+      {
         "name": "MessageDurable",
         "type": "bool",
         "default": "true",
@@ -140,9 +162,21 @@
         "sensitive": true
       },
       {
+        "name": "PollTimeoutMs",
+        "type": "int",
+        "default": "1000",
+        "sensitive": false
+      },
+      {
         "name": "Port",
         "type": "int",
         "default": "5672",
+        "sensitive": false
+      },
+      {
+        "name": "PreserveMessageQos",
+        "type": "bool",
+        "default": "false",
         "sensitive": false
       },
       {
@@ -253,6 +287,24 @@
         "sensitive": false
       },
       {
+        "name": "AsyncMdnAttempts",
+        "type": "int",
+        "default": "3",
+        "sensitive": false
+      },
+      {
+        "name": "AsyncMdnPoolSize",
+        "type": "int",
+        "default": "20",
+        "sensitive": false
+      },
+      {
+        "name": "AsyncMdnRetryDelay",
+        "type": "int",
+        "default": "5000",
+        "sensitive": false
+      },
+      {
         "name": "AsyncMdnUrl",
         "type": "string",
         "sensitive": false
@@ -300,9 +352,15 @@
         "reference": "redb.Route.Abstractions.IIdempotentRepository, redb.Route"
       },
       {
+        "name": "InFlightClaimTimeout",
+        "type": "int",
+        "default": "600000",
+        "sensitive": false
+      },
+      {
         "name": "MaxConcurrentRequests",
         "type": "int",
-        "default": "0",
+        "default": "32",
         "sensitive": false
       },
       {
@@ -357,13 +415,13 @@
       {
         "name": "RejectStatusCode",
         "type": "int",
-        "default": "429",
+        "default": "503",
         "sensitive": false
       },
       {
         "name": "RequestQueueLimit",
         "type": "int",
-        "default": "0",
+        "default": "32",
         "sensitive": false
       },
       {
@@ -375,7 +433,7 @@
       {
         "name": "RetryAfterSeconds",
         "type": "int",
-        "default": "1",
+        "default": "30",
         "sensitive": false
       },
       {
@@ -491,6 +549,13 @@
         "sensitive": false,
         "role": "consumer",
         "reference": "redb.Route.Abstractions.IIdempotentRepository, redb.Route"
+      },
+      {
+        "name": "InFlightClaimTimeout",
+        "type": "int",
+        "default": "600000",
+        "sensitive": false,
+        "role": "consumer"
       },
       {
         "name": "MaxConcurrentRequests",
@@ -643,15 +708,20 @@
         "sensitive": false
       },
       {
-        "name": "BatchMaxMessages",
-        "type": "int",
-        "default": "100",
-        "sensitive": false
-      },
-      {
         "name": "BatchMaxSizeBytes",
         "type": "long",
         "default": "262144",
+        "sensitive": false
+      },
+      {
+        "name": "Batching",
+        "type": "bool",
+        "default": "false",
+        "sensitive": false
+      },
+      {
+        "name": "BatchingIntervalMs",
+        "type": "int",
         "sensitive": false
       },
       {
@@ -669,12 +739,6 @@
       {
         "name": "DeadLetterReason",
         "type": "string",
-        "sensitive": false
-      },
-      {
-        "name": "EnableBatch",
-        "type": "bool",
-        "default": "false",
         "sensitive": false
       },
       {
@@ -696,6 +760,11 @@
         "sensitive": false
       },
       {
+        "name": "MaxBatchMessages",
+        "type": "int",
+        "sensitive": false
+      },
+      {
         "name": "MaxConcurrentCalls",
         "type": "string",
         "sensitive": false
@@ -714,6 +783,12 @@
       {
         "name": "PartitionKey",
         "type": "string",
+        "sensitive": false
+      },
+      {
+        "name": "PollTimeoutMs",
+        "type": "int",
+        "default": "1000",
         "sensitive": false
       },
       {
@@ -3584,9 +3659,70 @@
         "role": "producer"
       },
       {
-        "name": "SearchQuery",
+        "name": "SearchTerm",
         "type": "string",
-        "default": "",
+        "sensitive": false,
+        "role": "consumer",
+        "reference": "MailKit.Search.SearchQuery, MailKit"
+      },
+      {
+        "name": "SearchTerm.Body",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.From",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.FromReceivedDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.FromSentDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.Subject",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.SubjectOrBody",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.To",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.ToReceivedDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.ToSentDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.Unseen",
+        "type": "bool",
+        "default": "true",
         "sensitive": false,
         "role": "consumer"
       },
@@ -3702,6 +3838,17 @@
         "sensitive": false
       },
       {
+        "name": "Batching",
+        "type": "bool",
+        "default": "false",
+        "sensitive": false
+      },
+      {
+        "name": "BatchingIntervalMs",
+        "type": "int",
+        "sensitive": false
+      },
+      {
         "name": "BreakOnFirstError",
         "type": "bool",
         "default": "false",
@@ -3761,25 +3908,18 @@
         "sensitive": false
       },
       {
-        "name": "KeyFromHeader",
-        "type": "bool",
-        "default": "true",
+        "name": "LingerMs",
+        "type": "int",
         "sensitive": false
       },
       {
-        "name": "LingerMs",
+        "name": "MaxBatchMessages",
         "type": "int",
         "sensitive": false
       },
       {
         "name": "MaxPollIntervalMs",
         "type": "int",
-        "sensitive": false
-      },
-      {
-        "name": "MaxPollRecords",
-        "type": "int",
-        "default": "0",
         "sensitive": false
       },
       {
@@ -3790,6 +3930,11 @@
       {
         "name": "PartitionAssignmentStrategy",
         "type": "string",
+        "sensitive": false
+      },
+      {
+        "name": "PartitionKey",
+        "type": "int",
         "sensitive": false
       },
       {
@@ -4334,6 +4479,12 @@
         "sensitive": false
       },
       {
+        "name": "MaxReconnectDelay",
+        "type": "int",
+        "default": "128000",
+        "sensitive": false
+      },
+      {
         "name": "MessageExpiryInterval",
         "type": "int",
         "default": "0",
@@ -4390,6 +4541,12 @@
       {
         "name": "Server",
         "type": "string",
+        "sensitive": false
+      },
+      {
+        "name": "SessionExpiryInterval",
+        "type": "int",
+        "default": "0",
         "sensitive": false
       },
       {
@@ -4721,9 +4878,70 @@
         "role": "producer"
       },
       {
-        "name": "SearchQuery",
+        "name": "SearchTerm",
         "type": "string",
-        "default": "",
+        "sensitive": false,
+        "role": "consumer",
+        "reference": "MailKit.Search.SearchQuery, MailKit"
+      },
+      {
+        "name": "SearchTerm.Body",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.From",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.FromReceivedDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.FromSentDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.Subject",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.SubjectOrBody",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.To",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.ToReceivedDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.ToSentDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.Unseen",
+        "type": "bool",
+        "default": "true",
         "sensitive": false,
         "role": "consumer"
       },
@@ -4962,6 +5180,17 @@
         "connectionParameter": true
       },
       {
+        "name": "Batching",
+        "type": "bool",
+        "default": "false",
+        "sensitive": false
+      },
+      {
+        "name": "BatchingIntervalMs",
+        "type": "int",
+        "sensitive": false
+      },
+      {
         "name": "ClientName",
         "type": "string",
         "default": "redb.Route",
@@ -4971,6 +5200,12 @@
       {
         "name": "ConcurrentConsumers",
         "type": "string",
+        "sensitive": false
+      },
+      {
+        "name": "ConfirmTimeout",
+        "type": "int",
+        "default": "5000",
         "sensitive": false
       },
       {
@@ -5019,6 +5254,12 @@
       },
       {
         "name": "Declare",
+        "type": "bool",
+        "default": "false",
+        "sensitive": false
+      },
+      {
+        "name": "DisableReplyTo",
         "type": "bool",
         "default": "false",
         "sensitive": false
@@ -5091,6 +5332,11 @@
         "sensitive": false
       },
       {
+        "name": "MaxBatchMessages",
+        "type": "int",
+        "sensitive": false
+      },
+      {
         "name": "MaxLength",
         "type": "int",
         "default": "0",
@@ -5115,6 +5361,12 @@
         "sensitive": false
       },
       {
+        "name": "MaximumRetryAttempts",
+        "type": "int",
+        "default": "5",
+        "sensitive": false
+      },
+      {
         "name": "MessageTtl",
         "type": "int",
         "default": "0",
@@ -5133,6 +5385,12 @@
         "connectionParameter": true
       },
       {
+        "name": "PollTimeoutMs",
+        "type": "int",
+        "default": "1000",
+        "sensitive": false
+      },
+      {
         "name": "Port",
         "type": "int",
         "default": "5672",
@@ -5143,6 +5401,12 @@
         "name": "PrefetchCount",
         "type": "string",
         "default": "10",
+        "sensitive": false
+      },
+      {
+        "name": "PreserveMessageQos",
+        "type": "bool",
+        "default": "false",
         "sensitive": false
       },
       {
@@ -5170,9 +5434,21 @@
         "connectionParameter": true
       },
       {
+        "name": "RejectAndDontRequeue",
+        "type": "bool",
+        "default": "true",
+        "sensitive": false
+      },
+      {
         "name": "ReplyTo",
         "type": "bool",
         "default": "false",
+        "sensitive": false
+      },
+      {
+        "name": "RetryDelay",
+        "type": "int",
+        "default": "1000",
         "sensitive": false
       },
       {
@@ -5315,6 +5591,17 @@
         ]
       },
       {
+        "name": "Batching",
+        "type": "bool",
+        "default": "false",
+        "sensitive": false
+      },
+      {
+        "name": "BatchingIntervalMs",
+        "type": "int",
+        "sensitive": false
+      },
+      {
         "name": "Bit",
         "type": "bool",
         "sensitive": false
@@ -5384,6 +5671,11 @@
         "sensitive": false
       },
       {
+        "name": "MaxBatchMessages",
+        "type": "int",
+        "sensitive": false
+      },
+      {
         "name": "MaxScore",
         "type": "double",
         "sensitive": false
@@ -5415,6 +5707,12 @@
       },
       {
         "name": "PollDelayMs",
+        "type": "int",
+        "default": "1000",
+        "sensitive": false
+      },
+      {
+        "name": "PollTimeoutMs",
         "type": "int",
         "default": "1000",
         "sensitive": false
@@ -6879,9 +7177,70 @@
         "role": "producer"
       },
       {
-        "name": "SearchQuery",
+        "name": "SearchTerm",
         "type": "string",
-        "default": "",
+        "sensitive": false,
+        "role": "consumer",
+        "reference": "MailKit.Search.SearchQuery, MailKit"
+      },
+      {
+        "name": "SearchTerm.Body",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.From",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.FromReceivedDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.FromSentDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.Subject",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.SubjectOrBody",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.To",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.ToReceivedDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.ToSentDate",
+        "type": "string",
+        "sensitive": false,
+        "role": "consumer"
+      },
+      {
+        "name": "SearchTerm.Unseen",
+        "type": "bool",
+        "default": "true",
         "sensitive": false,
         "role": "consumer"
       },
@@ -7481,9 +7840,14 @@
         "sensitive": false
       },
       {
-        "name": "BatchMaxMessages",
+        "name": "Batching",
+        "type": "bool",
+        "default": "false",
+        "sensitive": false
+      },
+      {
+        "name": "BatchingIntervalMs",
         "type": "int",
-        "default": "10",
         "sensitive": false
       },
       {
@@ -7517,12 +7881,6 @@
         "sensitive": false
       },
       {
-        "name": "EnableBatch",
-        "type": "bool",
-        "default": "false",
-        "sensitive": false
-      },
-      {
         "name": "ExtendMessageVisibility",
         "type": "bool",
         "default": "false",
@@ -7538,6 +7896,11 @@
         "name": "InitialDelay",
         "type": "int",
         "default": "0",
+        "sensitive": false
+      },
+      {
+        "name": "MaxBatchMessages",
+        "type": "int",
         "sensitive": false
       },
       {
@@ -7560,6 +7923,12 @@
       {
         "name": "MessageGroupId",
         "type": "string",
+        "sensitive": false
+      },
+      {
+        "name": "PollTimeoutMs",
+        "type": "int",
+        "default": "1000",
         "sensitive": false
       },
       {
@@ -8036,6 +8405,12 @@
     "pathIsText": false,
     "options": [
       {
+        "name": "BackoutDelay",
+        "type": "int",
+        "default": "1000",
+        "sensitive": false
+      },
+      {
         "name": "BackoutQueue",
         "type": "string",
         "sensitive": false
@@ -8047,9 +8422,14 @@
         "sensitive": false
       },
       {
-        "name": "BatchSize",
+        "name": "Batching",
+        "type": "bool",
+        "default": "false",
+        "sensitive": false
+      },
+      {
+        "name": "BatchingIntervalMs",
         "type": "int",
-        "default": "0",
         "sensitive": false
       },
       {
@@ -8107,6 +8487,12 @@
         ]
       },
       {
+        "name": "DisableReplyTo",
+        "type": "bool",
+        "default": "false",
+        "sensitive": false
+      },
+      {
         "name": "Expiry",
         "type": "int",
         "default": "-1",
@@ -8127,6 +8513,11 @@
         "name": "Host",
         "type": "string",
         "default": "localhost",
+        "sensitive": false
+      },
+      {
+        "name": "MaxBatchMessages",
+        "type": "int",
         "sensitive": false
       },
       {
@@ -8180,9 +8571,21 @@
         "sensitive": false
       },
       {
+        "name": "PollTimeoutMs",
+        "type": "int",
+        "default": "1000",
+        "sensitive": false
+      },
+      {
         "name": "Port",
         "type": "int",
         "default": "1414",
+        "sensitive": false
+      },
+      {
+        "name": "PreserveMessageQos",
+        "type": "bool",
+        "default": "false",
         "sensitive": false
       },
       {
@@ -8268,6 +8671,12 @@
           "Jms",
           "Mq"
         ]
+      },
+      {
+        "name": "TemporaryModel",
+        "type": "string",
+        "default": "SYSTEM.DEFAULT.MODEL.QUEUE",
+        "sensitive": false
       },
       {
         "name": "Timeout",

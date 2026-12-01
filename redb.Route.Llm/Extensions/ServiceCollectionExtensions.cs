@@ -12,6 +12,7 @@ using redb.Route.Llm.Engine.Storage;
 using redb.Route.Llm.Expressions;
 using redb.Route.Llm.Storage.Redb;
 using redb.Route.Llm.Tools;
+using redb.Route.Processors;
 
 namespace redb.Route.Llm.Extensions;
 
@@ -21,6 +22,13 @@ namespace redb.Route.Llm.Extensions;
 /// </summary>
 public static class LlmServiceCollectionExtensions
 {
+    /// <summary>
+    /// How long the in-memory tool idempotency store <see cref="AddRedbRouteLlm"/> registers remembers a completed
+    /// call: 24 hours. A host that wants another value registers the store itself,
+    /// <c>new InMemoryToolIdempotencyStore(new InMemoryIdempotentRepository(), ttl)</c>, before or after the call.
+    /// </summary>
+    public static readonly TimeSpan DefaultToolIdempotencyTtl = TimeSpan.FromHours(24);
+
     /// <summary>
     /// Registers the LLM component, agent engine, tool registry and no-op
     /// defaults for every governance dependency. Call <see cref="AddRedbLlmStorage(IServiceCollection)"/>
@@ -88,9 +96,9 @@ public static class LlmServiceCollectionExtensions
         services.TryAddSingleton<IToolClaimsSource, ExchangePrincipalClaimsSource>();
 
         // Storage InMemory fallbacks — TryAdd so AddRedbLlmStorage() (or any
-        // custom registration) overrides cleanly. IToolIdempotencyStore is
-        // deliberately omitted: its InMemory variant requires IIdempotentRepository
-        // which the host must supply explicitly.
+        // custom registration) overrides cleanly, in either call order. The tool
+        // idempotency default keeps its keys and outputs in this process only, and
+        // forgets a completed call 24 hours after it completed.
         services.TryAddSingleton<IConversationStore, InMemoryConversationStore>();
         services.TryAddSingleton<IApprovalStore, InMemoryApprovalStore>();
         services.TryAddSingleton<ICostBudgetStore, InMemoryCostBudgetStore>();
@@ -99,6 +107,8 @@ public static class LlmServiceCollectionExtensions
         services.TryAddSingleton<IEvalRunStore, InMemoryEvalRunStore>();
         services.TryAddSingleton<IKnowledgeStore, InMemoryKnowledgeStore>();
         services.TryAddSingleton<IBatchStore, InMemoryBatchStore>();
+        services.TryAddSingleton<IToolIdempotencyStore>(_ =>
+            new InMemoryToolIdempotencyStore(new InMemoryIdempotentRepository(), DefaultToolIdempotencyTtl));
 
         // IRouteContextConfigurator is applied by RouteHostedService at startup --
         // the correct registration hook (a lazy marker singleton never fires).
@@ -222,10 +232,9 @@ public static class LlmServiceCollectionExtensions
     /// <see cref="RedbAuditObserver"/>. Replaces the default
     /// <see cref="IAgentObserver"/> with the audit observer.
     /// <para>
-    /// The redb-backed idempotency store wraps the
-    /// <see cref="IIdempotentRepository"/> service already registered (for example a
-    /// <c>RedbIdempotentRepository</c>); if no repository is registered
-    /// the call will throw at first use.
+    /// The redb-backed idempotency store keeps the reservation of a tool's idempotency key in the same redb as the
+    /// tool's stored output: the instance an endpoint's <c>?redb=</c> names, else the default name given here, else
+    /// the context's default redb. Nothing else needs registering.
     /// </para>
     /// </summary>
     public static IServiceCollection AddRedbLlmStorage(this IServiceCollection services)
@@ -235,8 +244,8 @@ public static class LlmServiceCollectionExtensions
     /// <see cref="AddRedbLlmStorage(IServiceCollection)"/> with the agent's memory in the named redb instance
     /// <paramref name="redbName"/> (a Tsak context's named <c>Redb</c> instance, or one registered with
     /// <c>RegisterRedbService</c>): every store, the tool-call audit and the conversation's accumulated cost go there.
-    /// An endpoint's <c>?redb=</c> still decides for what that endpoint writes. The reservation of tool idempotency
-    /// keys stays in the registered <see cref="IIdempotentRepository"/>'s database.
+    /// An endpoint's <c>?redb=</c> still decides for what that endpoint writes, the reservation of tool idempotency
+    /// keys included: it is kept in that instance, next to the tool's stored output.
     /// </summary>
     public static IServiceCollection AddRedbLlmStorage(this IServiceCollection services, string redbName)
     {
@@ -256,9 +265,7 @@ public static class LlmServiceCollectionExtensions
             new RedbConversationStore(sp.GetRequiredService<IRouteContext>(), redbName));
 
         services.AddSingleton<IToolIdempotencyStore>(sp =>
-            new RedbToolIdempotencyStore(
-                sp.GetRequiredService<IIdempotentRepository>(),
-                sp.GetRequiredService<IRouteContext>(), redbName));
+            new RedbToolIdempotencyStore(sp.GetRequiredService<IRouteContext>(), redbName));
 
         services.AddSingleton<IApprovalStore>(sp =>
             new RedbApprovalStore(sp.GetRequiredService<IRouteContext>(), redbName));

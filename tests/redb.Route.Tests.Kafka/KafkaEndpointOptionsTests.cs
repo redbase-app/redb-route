@@ -12,7 +12,9 @@ public sealed class KafkaEndpointOptionsTests
         opts.Brokers.Should().BeEmpty();
         opts.SecurityProtocol.Should().Be("Plaintext");
         opts.AutoOffsetReset.Should().Be("Latest");
-        opts.MaxPollRecords.Should().Be(0);
+        opts.Batching.Should().BeFalse();
+        opts.MaxBatchMessages.Should().BeNull();
+        opts.BatchingIntervalMs.Should().BeNull();
         opts.PollTimeoutMs.Should().Be(1000);
         opts.BreakOnFirstError.Should().BeFalse();
         opts.TopicIsPattern.Should().BeFalse();
@@ -33,11 +35,29 @@ public sealed class KafkaEndpointOptionsTests
     }
 
     [Fact]
-    public void Validate_NegativeMaxPollRecords_Throws()
+    public void ResolveBatch_ZeroMaxBatchMessages_Throws()
     {
-        var opts = new KafkaEndpointOptions { Brokers = "localhost:9092", MaxPollRecords = -1 };
-        var act = () => opts.Validate();
-        act.Should().Throw<ArgumentOutOfRangeException>();
+        var opts = new KafkaEndpointOptions { Brokers = "localhost:9092", Batching = true, MaxBatchMessages = 0 };
+        var act = () => opts.ResolveBatch("kafka://t");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*kafka://t*maxBatchMessages*");
+    }
+
+    [Fact]
+    public void ResolveBatch_DefaultsTo500_IdleTimeoutFromPollTimeoutMs()
+    {
+        var opts = new KafkaEndpointOptions { Brokers = "localhost:9092", Batching = true, PollTimeoutMs = 300 };
+        opts.ResolveBatch("kafka://t");
+        opts.Batch!.MaxMessages.Should().Be(500);
+        opts.Batch.PollTimeout.Should().Be(TimeSpan.FromMilliseconds(300));
+        opts.Batch.Interval.Should().BeNull();
+    }
+
+    [Fact]
+    public void ResolveBatch_SingleRecordMode_IsNull()
+    {
+        var opts = new KafkaEndpointOptions { Brokers = "localhost:9092" };
+        opts.ResolveBatch("kafka://t");
+        opts.Batch.Should().BeNull();
     }
 
     [Fact]
@@ -63,7 +83,8 @@ public sealed class KafkaEndpointOptionsTests
         {
             Brokers = "localhost:9092",
             GroupId = "test-group",
-            MaxPollRecords = 100,
+            Batching = true,
+            MaxBatchMessages = 100,
             PollTimeoutMs = 500,
             Retries = 5
         };

@@ -37,7 +37,7 @@ public sealed class InstrumentedProcessor : IProcessor
             activity.SetTag("redb.route.id", exchange.RouteId);
             activity.SetTag("redb.exchange.pattern", exchange.Pattern.ToString());
 
-            if (exchange.In.Headers.TryGetValue("CamelCorrelationId", out var correlationId))
+            if (exchange.Properties.TryGetValue(ExchangePropertyKeys.CorrelationId, out var correlationId))
                 activity.SetTag("redb.correlation.id", correlationId?.ToString());
         }
 
@@ -78,23 +78,11 @@ internal static class ActivityExtensions
 {
     /// <summary>
     /// Records an exception event on the activity. Uses the framework-built-in
-    /// <c>Activity.AddException</c> when available (.NET 9+ / OTel semconv 1.6+),
-    /// falling back to a manual <c>exception</c> event with OTel standard tags
-    /// otherwise. Either way the resulting span event is interoperable with
+    /// <c>Activity.AddException</c> (OTel semconv 1.6+). The resulting span event is interoperable with
     /// Jaeger / Tempo / OTLP collectors.
     /// </summary>
     internal static void RecordException(this Activity activity, Exception ex)
     {
-#if NET9_0_OR_GREATER
         activity.AddException(ex);
-#else
-        var tags = new ActivityTagsCollection
-        {
-            { "exception.type", ex.GetType().FullName },
-            { "exception.message", ex.Message },
-            { "exception.stacktrace", ex.ToString() }
-        };
-        activity.AddEvent(new ActivityEvent("exception", tags: tags));
-#endif
     }
 }

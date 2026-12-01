@@ -674,6 +674,8 @@
       <xs:attribute name="onCompleteOnly" type="xs:boolean" />
       <xs:attribute name="onFailureOnly" type="xs:boolean" />
       <xs:attribute name="modeBeforeConsumer" type="xs:boolean" />
+      <xs:attribute name="parallelProcessing" type="xs:boolean" />
+      <xs:attribute name="executorService" type="xs:string" />
       <xs:attribute name="id" type="xs:string" />
       <xs:attribute name="description" type="xs:string" />
       <xs:anyAttribute namespace="##other" processContents="lax" />
@@ -1952,6 +1954,7 @@
         <xs:element name="xslt" type="r:xsltProducer" />
       </xs:choice>
       <xs:attribute name="uri" type="xs:string" />
+      <xs:attribute name="executorService" type="xs:string" />
       <xs:attribute name="id" type="xs:string" />
       <xs:attribute name="description" type="xs:string" />
       <xs:anyAttribute namespace="##other" processContents="lax" />
@@ -2063,6 +2066,8 @@
         </xs:union>
       </xs:simpleType>
     </xs:attribute>
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="capabilities" type="xs:string" />
     <xs:attribute name="concurrentConsumers" type="xs:string" />
     <xs:attribute name="connectionFactory" type="xs:string" />
@@ -2070,6 +2075,7 @@
     <xs:attribute name="contentType" type="xs:string" />
     <xs:attribute name="credit" type="xs:int" />
     <xs:attribute name="declare" type="xs:boolean" />
+    <xs:attribute name="disableReplyTo" type="xs:boolean" />
     <xs:attribute name="distributionMode" type="xs:string" />
     <xs:attribute name="durable" type="xs:string" />
     <xs:attribute name="dynamic" type="xs:boolean" />
@@ -2079,13 +2085,16 @@
     <xs:attribute name="headerFilterStrategy" type="xs:string" />
     <xs:attribute name="host" type="xs:string" />
     <xs:attribute name="localTransactions" type="xs:boolean" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="messageDurable" type="xs:boolean" />
     <xs:attribute name="messagePriority" type="xs:string" />
     <xs:attribute name="messagePriorityExpression" type="xs:string" />
     <xs:attribute name="messageTtl" type="xs:string" />
     <xs:attribute name="messageTtlExpression" type="xs:string" />
     <xs:attribute name="password" type="xs:string" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="port" type="xs:int" />
+    <xs:attribute name="preserveMessageQos" type="xs:boolean" />
     <xs:attribute name="receiveTimeout" type="xs:int" />
     <xs:attribute name="receiverSettleMode" type="xs:int" />
     <xs:attribute name="replyTimeout" type="xs:int" />
@@ -2123,6 +2132,8 @@
         </xs:union>
       </xs:simpleType>
     </xs:attribute>
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="capabilities" type="xs:string" />
     <xs:attribute name="concurrentConsumers" type="xs:string" />
     <xs:attribute name="connectionFactory" type="xs:string" />
@@ -2130,6 +2141,7 @@
     <xs:attribute name="contentType" type="xs:string" />
     <xs:attribute name="credit" type="xs:int" />
     <xs:attribute name="declare" type="xs:boolean" />
+    <xs:attribute name="disableReplyTo" type="xs:boolean" />
     <xs:attribute name="distributionMode" type="xs:string" />
     <xs:attribute name="durable" type="xs:string" />
     <xs:attribute name="dynamic" type="xs:boolean" />
@@ -2139,13 +2151,16 @@
     <xs:attribute name="headerFilterStrategy" type="xs:string" />
     <xs:attribute name="host" type="xs:string" />
     <xs:attribute name="localTransactions" type="xs:boolean" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="messageDurable" type="xs:boolean" />
     <xs:attribute name="messagePriority" type="xs:string" />
     <xs:attribute name="messagePriorityExpression" type="xs:string" />
     <xs:attribute name="messageTtl" type="xs:string" />
     <xs:attribute name="messageTtlExpression" type="xs:string" />
     <xs:attribute name="password" type="xs:string" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="port" type="xs:int" />
+    <xs:attribute name="preserveMessageQos" type="xs:boolean" />
     <xs:attribute name="receiveTimeout" type="xs:int" />
     <xs:attribute name="receiverSettleMode" type="xs:int" />
     <xs:attribute name="replyTimeout" type="xs:int" />
@@ -2170,6 +2185,9 @@
     <xs:attribute name="as2From" type="xs:string" />
     <xs:attribute name="as2To" type="xs:string" />
     <xs:attribute name="asyncMdnAllowedHosts" type="xs:string" />
+    <xs:attribute name="asyncMdnAttempts" type="xs:int" />
+    <xs:attribute name="asyncMdnPoolSize" type="xs:int" />
+    <xs:attribute name="asyncMdnRetryDelay" type="xs:int" />
     <xs:attribute name="asyncMdnUrl" type="xs:string" />
     <xs:attribute name="compress" type="xs:boolean" />
     <xs:attribute name="connectionFactory" type="xs:string" />
@@ -2178,6 +2196,7 @@
     <xs:attribute name="headerFilterStrategy" type="xs:string" />
     <xs:attribute name="host" type="xs:string" />
     <xs:attribute name="idempotentRepository" type="xs:string" />
+    <xs:attribute name="inFlightClaimTimeout" type="xs:int" />
     <xs:attribute name="maxConcurrentRequests" type="xs:int" />
     <xs:attribute name="maxDecompressedSize" type="xs:long" />
     <xs:attribute name="maxRequestBodySize" type="xs:long" />
@@ -2242,6 +2261,9 @@
     <xs:attribute name="as2From" type="xs:string" />
     <xs:attribute name="as2To" type="xs:string" />
     <xs:attribute name="asyncMdnAllowedHosts" type="xs:string" />
+    <xs:attribute name="asyncMdnAttempts" type="xs:int" />
+    <xs:attribute name="asyncMdnPoolSize" type="xs:int" />
+    <xs:attribute name="asyncMdnRetryDelay" type="xs:int" />
     <xs:attribute name="asyncMdnUrl" type="xs:string" />
     <xs:attribute name="compress" type="xs:boolean" />
     <xs:attribute name="connectionFactory" type="xs:string" />
@@ -2250,6 +2272,7 @@
     <xs:attribute name="headerFilterStrategy" type="xs:string" />
     <xs:attribute name="host" type="xs:string" />
     <xs:attribute name="idempotentRepository" type="xs:string" />
+    <xs:attribute name="inFlightClaimTimeout" type="xs:int" />
     <xs:attribute name="maxConcurrentRequests" type="xs:int" />
     <xs:attribute name="maxDecompressedSize" type="xs:long" />
     <xs:attribute name="maxRequestBodySize" type="xs:long" />
@@ -2351,6 +2374,7 @@
     <xs:attribute name="connectionFactory" type="xs:string" />
     <xs:attribute name="host" type="xs:string" />
     <xs:attribute name="idempotentRepository" type="xs:string" />
+    <xs:attribute name="inFlightClaimTimeout" type="xs:int" />
     <xs:attribute name="maxConcurrentRequests" type="xs:int" />
     <xs:attribute name="maxEnvelopeCharacters" type="xs:long" />
     <xs:attribute name="maxRequestBodySize" type="xs:long" />
@@ -2389,19 +2413,21 @@
     </xs:attribute>
     <xs:attribute name="autoDeadLetter" type="xs:boolean" />
     <xs:attribute name="batchCommit" type="xs:boolean" />
-    <xs:attribute name="batchMaxMessages" type="xs:int" />
     <xs:attribute name="batchMaxSizeBytes" type="xs:long" />
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="connectionFactory" type="xs:string" />
     <xs:attribute name="connectionString" type="xs:string" />
     <xs:attribute name="deadLetterReason" type="xs:string" />
-    <xs:attribute name="enableBatch" type="xs:boolean" />
     <xs:attribute name="enableSessions" type="xs:boolean" />
     <xs:attribute name="headerFilterStrategy" type="xs:string" />
     <xs:attribute name="maxAutoLockRenewalDuration" type="xs:int" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="maxConcurrentCalls" type="xs:string" />
     <xs:attribute name="maxConcurrentSessions" type="xs:int" />
     <xs:attribute name="messageId" type="xs:string" />
     <xs:attribute name="partitionKey" type="xs:string" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="prefetchCount" type="xs:int" />
     <xs:attribute name="producerSessionId" type="xs:string" />
     <xs:attribute name="queueName" type="xs:string" />
@@ -2443,19 +2469,21 @@
     </xs:attribute>
     <xs:attribute name="autoDeadLetter" type="xs:boolean" />
     <xs:attribute name="batchCommit" type="xs:boolean" />
-    <xs:attribute name="batchMaxMessages" type="xs:int" />
     <xs:attribute name="batchMaxSizeBytes" type="xs:long" />
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="connectionFactory" type="xs:string" />
     <xs:attribute name="connectionString" type="xs:string" />
     <xs:attribute name="deadLetterReason" type="xs:string" />
-    <xs:attribute name="enableBatch" type="xs:boolean" />
     <xs:attribute name="enableSessions" type="xs:boolean" />
     <xs:attribute name="headerFilterStrategy" type="xs:string" />
     <xs:attribute name="maxAutoLockRenewalDuration" type="xs:int" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="maxConcurrentCalls" type="xs:string" />
     <xs:attribute name="maxConcurrentSessions" type="xs:int" />
     <xs:attribute name="messageId" type="xs:string" />
     <xs:attribute name="partitionKey" type="xs:string" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="prefetchCount" type="xs:int" />
     <xs:attribute name="producerSessionId" type="xs:string" />
     <xs:attribute name="queueName" type="xs:string" />
@@ -4082,7 +4110,17 @@
         </xs:restriction>
       </xs:simpleType>
     </xs:attribute>
-    <xs:attribute name="searchQuery" type="xs:string" />
+    <xs:attribute name="searchTerm" type="xs:string" />
+    <xs:attribute name="searchTerm.body" type="xs:string" />
+    <xs:attribute name="searchTerm.from" type="xs:string" />
+    <xs:attribute name="searchTerm.fromReceivedDate" type="xs:string" />
+    <xs:attribute name="searchTerm.fromSentDate" type="xs:string" />
+    <xs:attribute name="searchTerm.subject" type="xs:string" />
+    <xs:attribute name="searchTerm.subjectOrBody" type="xs:string" />
+    <xs:attribute name="searchTerm.to" type="xs:string" />
+    <xs:attribute name="searchTerm.toReceivedDate" type="xs:string" />
+    <xs:attribute name="searchTerm.toSentDate" type="xs:string" />
+    <xs:attribute name="searchTerm.unseen" type="xs:boolean" />
     <xs:attribute name="security">
       <xs:simpleType>
         <xs:restriction base="xs:string">
@@ -4139,6 +4177,8 @@
     <xs:attribute name="additionalProperties" type="xs:string" />
     <xs:attribute name="autoOffsetReset" type="xs:string" />
     <xs:attribute name="batchSize" type="xs:int" />
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="breakOnFirstError" type="xs:boolean" />
     <xs:attribute name="brokers" type="xs:string" />
     <xs:attribute name="compressionType" type="xs:string" />
@@ -4150,12 +4190,12 @@
     <xs:attribute name="heartbeatIntervalMs" type="xs:int" />
     <xs:attribute name="isolationLevel" type="xs:string" />
     <xs:attribute name="key" type="xs:string" />
-    <xs:attribute name="keyFromHeader" type="xs:boolean" />
     <xs:attribute name="lingerMs" type="xs:int" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="maxPollIntervalMs" type="xs:int" />
-    <xs:attribute name="maxPollRecords" type="xs:int" />
     <xs:attribute name="messageTimeoutMs" type="xs:int" />
     <xs:attribute name="partitionAssignmentStrategy" type="xs:string" />
+    <xs:attribute name="partitionKey" type="xs:int" />
     <xs:attribute name="partitionNumber" type="xs:int" />
     <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="recordMetadata" type="xs:boolean" />
@@ -4203,6 +4243,8 @@
     <xs:attribute name="additionalProperties" type="xs:string" />
     <xs:attribute name="autoOffsetReset" type="xs:string" />
     <xs:attribute name="batchSize" type="xs:int" />
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="breakOnFirstError" type="xs:boolean" />
     <xs:attribute name="brokers" type="xs:string" />
     <xs:attribute name="compressionType" type="xs:string" />
@@ -4214,12 +4256,12 @@
     <xs:attribute name="heartbeatIntervalMs" type="xs:int" />
     <xs:attribute name="isolationLevel" type="xs:string" />
     <xs:attribute name="key" type="xs:string" />
-    <xs:attribute name="keyFromHeader" type="xs:boolean" />
     <xs:attribute name="lingerMs" type="xs:int" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="maxPollIntervalMs" type="xs:int" />
-    <xs:attribute name="maxPollRecords" type="xs:int" />
     <xs:attribute name="messageTimeoutMs" type="xs:int" />
     <xs:attribute name="partitionAssignmentStrategy" type="xs:string" />
+    <xs:attribute name="partitionKey" type="xs:int" />
     <xs:attribute name="partitionNumber" type="xs:int" />
     <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="recordMetadata" type="xs:boolean" />
@@ -4456,6 +4498,7 @@
     <xs:attribute name="connectionFactory" type="xs:string" />
     <xs:attribute name="contentType" type="xs:string" />
     <xs:attribute name="keepAlive" type="xs:int" />
+    <xs:attribute name="maxReconnectDelay" type="xs:int" />
     <xs:attribute name="messageExpiryInterval" type="xs:int" />
     <xs:attribute name="messageExpiryIntervalExpression" type="xs:string" />
     <xs:attribute name="mode">
@@ -4482,6 +4525,7 @@
     <xs:attribute name="responseTopic" type="xs:string" />
     <xs:attribute name="retain" type="xs:boolean" />
     <xs:attribute name="server" type="xs:string" />
+    <xs:attribute name="sessionExpiryInterval" type="xs:int" />
     <xs:attribute name="sharedSubscription" type="xs:string" />
     <xs:attribute name="useTls" type="xs:boolean" />
     <xs:attribute name="username" type="xs:string" />
@@ -4499,6 +4543,7 @@
     <xs:attribute name="connectionFactory" type="xs:string" />
     <xs:attribute name="contentType" type="xs:string" />
     <xs:attribute name="keepAlive" type="xs:int" />
+    <xs:attribute name="maxReconnectDelay" type="xs:int" />
     <xs:attribute name="messageExpiryInterval" type="xs:int" />
     <xs:attribute name="messageExpiryIntervalExpression" type="xs:string" />
     <xs:attribute name="mode">
@@ -4525,6 +4570,7 @@
     <xs:attribute name="responseTopic" type="xs:string" />
     <xs:attribute name="retain" type="xs:boolean" />
     <xs:attribute name="server" type="xs:string" />
+    <xs:attribute name="sessionExpiryInterval" type="xs:int" />
     <xs:attribute name="sharedSubscription" type="xs:string" />
     <xs:attribute name="useTls" type="xs:boolean" />
     <xs:attribute name="username" type="xs:string" />
@@ -4603,7 +4649,17 @@
         </xs:restriction>
       </xs:simpleType>
     </xs:attribute>
-    <xs:attribute name="searchQuery" type="xs:string" />
+    <xs:attribute name="searchTerm" type="xs:string" />
+    <xs:attribute name="searchTerm.body" type="xs:string" />
+    <xs:attribute name="searchTerm.from" type="xs:string" />
+    <xs:attribute name="searchTerm.fromReceivedDate" type="xs:string" />
+    <xs:attribute name="searchTerm.fromSentDate" type="xs:string" />
+    <xs:attribute name="searchTerm.subject" type="xs:string" />
+    <xs:attribute name="searchTerm.subjectOrBody" type="xs:string" />
+    <xs:attribute name="searchTerm.to" type="xs:string" />
+    <xs:attribute name="searchTerm.toReceivedDate" type="xs:string" />
+    <xs:attribute name="searchTerm.toSentDate" type="xs:string" />
+    <xs:attribute name="searchTerm.unseen" type="xs:boolean" />
     <xs:attribute name="security">
       <xs:simpleType>
         <xs:restriction base="xs:string">
@@ -4711,8 +4767,11 @@
     </xs:attribute>
     <xs:attribute name="autoDelete" type="xs:boolean" />
     <xs:attribute name="automaticRecovery" type="xs:boolean" />
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="clientName" type="xs:string" />
     <xs:attribute name="concurrentConsumers" type="xs:string" />
+    <xs:attribute name="confirmTimeout" type="xs:int" />
     <xs:attribute name="connectionFactory" type="xs:string" />
     <xs:attribute name="connectionTimeout" type="xs:int" />
     <xs:attribute name="consumerDispatchConcurrency" type="xs:string" />
@@ -4721,6 +4780,7 @@
     <xs:attribute name="deadLetterExchange" type="xs:string" />
     <xs:attribute name="deadLetterRoutingKey" type="xs:string" />
     <xs:attribute name="declare" type="xs:boolean" />
+    <xs:attribute name="disableReplyTo" type="xs:boolean" />
     <xs:attribute name="durable" type="xs:boolean" />
     <xs:attribute name="exchange" type="xs:string" />
     <xs:attribute name="exchangeAutoDelete" type="xs:boolean" />
@@ -4732,20 +4792,26 @@
     <xs:attribute name="heartbeat" type="xs:int" />
     <xs:attribute name="host" type="xs:string" />
     <xs:attribute name="mandatory" type="xs:boolean" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="maxLength" type="xs:int" />
     <xs:attribute name="maxLengthBytes" type="xs:int" />
     <xs:attribute name="maxOutstandingConfirms" type="xs:int" />
     <xs:attribute name="maxPriority" type="xs:int" />
+    <xs:attribute name="maximumRetryAttempts" type="xs:int" />
     <xs:attribute name="messageTtl" type="xs:int" />
     <xs:attribute name="overflow" type="xs:string" />
     <xs:attribute name="password" type="xs:string" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="port" type="xs:int" />
     <xs:attribute name="prefetchCount" type="xs:string" />
+    <xs:attribute name="preserveMessageQos" type="xs:boolean" />
     <xs:attribute name="publisherConnection" type="xs:boolean" />
     <xs:attribute name="queue" type="xs:string" />
     <xs:attribute name="queueType" type="xs:string" />
     <xs:attribute name="recoveryInterval" type="xs:int" />
+    <xs:attribute name="rejectAndDontRequeue" type="xs:boolean" />
     <xs:attribute name="replyTo" type="xs:boolean" />
+    <xs:attribute name="retryDelay" type="xs:int" />
     <xs:attribute name="revocationMode">
       <xs:simpleType>
         <xs:union>
@@ -4844,8 +4910,11 @@
     </xs:attribute>
     <xs:attribute name="autoDelete" type="xs:boolean" />
     <xs:attribute name="automaticRecovery" type="xs:boolean" />
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="clientName" type="xs:string" />
     <xs:attribute name="concurrentConsumers" type="xs:string" />
+    <xs:attribute name="confirmTimeout" type="xs:int" />
     <xs:attribute name="connectionFactory" type="xs:string" />
     <xs:attribute name="connectionTimeout" type="xs:int" />
     <xs:attribute name="consumerDispatchConcurrency" type="xs:string" />
@@ -4854,6 +4923,7 @@
     <xs:attribute name="deadLetterExchange" type="xs:string" />
     <xs:attribute name="deadLetterRoutingKey" type="xs:string" />
     <xs:attribute name="declare" type="xs:boolean" />
+    <xs:attribute name="disableReplyTo" type="xs:boolean" />
     <xs:attribute name="durable" type="xs:boolean" />
     <xs:attribute name="exchange" type="xs:string" />
     <xs:attribute name="exchangeAutoDelete" type="xs:boolean" />
@@ -4865,20 +4935,26 @@
     <xs:attribute name="heartbeat" type="xs:int" />
     <xs:attribute name="host" type="xs:string" />
     <xs:attribute name="mandatory" type="xs:boolean" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="maxLength" type="xs:int" />
     <xs:attribute name="maxLengthBytes" type="xs:int" />
     <xs:attribute name="maxOutstandingConfirms" type="xs:int" />
     <xs:attribute name="maxPriority" type="xs:int" />
+    <xs:attribute name="maximumRetryAttempts" type="xs:int" />
     <xs:attribute name="messageTtl" type="xs:int" />
     <xs:attribute name="overflow" type="xs:string" />
     <xs:attribute name="password" type="xs:string" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="port" type="xs:int" />
     <xs:attribute name="prefetchCount" type="xs:string" />
+    <xs:attribute name="preserveMessageQos" type="xs:boolean" />
     <xs:attribute name="publisherConnection" type="xs:boolean" />
     <xs:attribute name="queue" type="xs:string" />
     <xs:attribute name="queueType" type="xs:string" />
     <xs:attribute name="recoveryInterval" type="xs:int" />
+    <xs:attribute name="rejectAndDontRequeue" type="xs:boolean" />
     <xs:attribute name="replyTo" type="xs:boolean" />
+    <xs:attribute name="retryDelay" type="xs:int" />
     <xs:attribute name="revocationMode">
       <xs:simpleType>
         <xs:union>
@@ -4958,6 +5034,8 @@
         </xs:union>
       </xs:simpleType>
     </xs:attribute>
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="bit" type="xs:boolean" />
     <xs:attribute name="channel" type="xs:string" />
     <xs:attribute name="command" type="xs:string" />
@@ -4971,6 +5049,7 @@
     <xs:attribute name="key" type="xs:string" />
     <xs:attribute name="latitude" type="xs:double" />
     <xs:attribute name="longitude" type="xs:double" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="maxScore" type="xs:double" />
     <xs:attribute name="member1" type="xs:string" />
     <xs:attribute name="member2" type="xs:string" />
@@ -4978,6 +5057,7 @@
     <xs:attribute name="offset" type="xs:long" />
     <xs:attribute name="password" type="xs:string" />
     <xs:attribute name="pollDelayMs" type="xs:int" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="processingList" type="xs:string" />
     <xs:attribute name="score" type="xs:double" />
     <xs:attribute name="start" type="xs:long" />
@@ -5016,6 +5096,8 @@
         </xs:union>
       </xs:simpleType>
     </xs:attribute>
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="bit" type="xs:boolean" />
     <xs:attribute name="channel" type="xs:string" />
     <xs:attribute name="command" type="xs:string" />
@@ -5029,6 +5111,7 @@
     <xs:attribute name="key" type="xs:string" />
     <xs:attribute name="latitude" type="xs:double" />
     <xs:attribute name="longitude" type="xs:double" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="maxScore" type="xs:double" />
     <xs:attribute name="member1" type="xs:string" />
     <xs:attribute name="member2" type="xs:string" />
@@ -5036,6 +5119,7 @@
     <xs:attribute name="offset" type="xs:long" />
     <xs:attribute name="password" type="xs:string" />
     <xs:attribute name="pollDelayMs" type="xs:int" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="processingList" type="xs:string" />
     <xs:attribute name="score" type="xs:double" />
     <xs:attribute name="start" type="xs:long" />
@@ -6122,20 +6206,22 @@
     </xs:attribute>
     <xs:attribute name="attributeNames" type="xs:string" />
     <xs:attribute name="autoCreateQueue" type="xs:boolean" />
-    <xs:attribute name="batchMaxMessages" type="xs:int" />
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="concurrentConsumers" type="xs:string" />
     <xs:attribute name="connectionFactory" type="xs:string" />
     <xs:attribute name="connectionTimeout" type="xs:int" />
     <xs:attribute name="delay" type="xs:int" />
     <xs:attribute name="delaySeconds" type="xs:int" />
-    <xs:attribute name="enableBatch" type="xs:boolean" />
     <xs:attribute name="extendMessageVisibility" type="xs:boolean" />
     <xs:attribute name="headerFilterStrategy" type="xs:string" />
     <xs:attribute name="initialDelay" type="xs:int" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="maxNumberOfMessages" type="xs:int" />
     <xs:attribute name="messageAttributeNames" type="xs:string" />
     <xs:attribute name="messageDeduplicationId" type="xs:string" />
     <xs:attribute name="messageGroupId" type="xs:string" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="profileName" type="xs:string" />
     <xs:attribute name="proxyHost" type="xs:string" />
     <xs:attribute name="proxyPort" type="xs:int" />
@@ -6177,20 +6263,22 @@
     </xs:attribute>
     <xs:attribute name="attributeNames" type="xs:string" />
     <xs:attribute name="autoCreateQueue" type="xs:boolean" />
-    <xs:attribute name="batchMaxMessages" type="xs:int" />
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="concurrentConsumers" type="xs:string" />
     <xs:attribute name="connectionFactory" type="xs:string" />
     <xs:attribute name="connectionTimeout" type="xs:int" />
     <xs:attribute name="delay" type="xs:int" />
     <xs:attribute name="delaySeconds" type="xs:int" />
-    <xs:attribute name="enableBatch" type="xs:boolean" />
     <xs:attribute name="extendMessageVisibility" type="xs:boolean" />
     <xs:attribute name="headerFilterStrategy" type="xs:string" />
     <xs:attribute name="initialDelay" type="xs:int" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="maxNumberOfMessages" type="xs:int" />
     <xs:attribute name="messageAttributeNames" type="xs:string" />
     <xs:attribute name="messageDeduplicationId" type="xs:string" />
     <xs:attribute name="messageGroupId" type="xs:string" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="profileName" type="xs:string" />
     <xs:attribute name="proxyHost" type="xs:string" />
     <xs:attribute name="proxyPort" type="xs:int" />
@@ -6406,9 +6494,11 @@
       <xs:any namespace="##targetNamespace" processContents="lax" />
     </xs:choice>
     <xs:attribute name="path" type="xs:string" />
+    <xs:attribute name="backoutDelay" type="xs:int" />
     <xs:attribute name="backoutQueue" type="xs:string" />
     <xs:attribute name="backoutThreshold" type="xs:int" />
-    <xs:attribute name="batchSize" type="xs:int" />
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="cCSID" type="xs:int" />
     <xs:attribute name="channel" type="xs:string" />
     <xs:attribute name="clientId" type="xs:string" />
@@ -6449,10 +6539,12 @@
         </xs:union>
       </xs:simpleType>
     </xs:attribute>
+    <xs:attribute name="disableReplyTo" type="xs:boolean" />
     <xs:attribute name="expiry" type="xs:int" />
     <xs:attribute name="expiryExpression" type="xs:string" />
     <xs:attribute name="headerFilterStrategy" type="xs:string" />
     <xs:attribute name="host" type="xs:string" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="messageType">
       <xs:simpleType>
         <xs:restriction base="xs:string">
@@ -6486,7 +6578,9 @@
       </xs:simpleType>
     </xs:attribute>
     <xs:attribute name="persistenceExpression" type="xs:string" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="port" type="xs:int" />
+    <xs:attribute name="preserveMessageQos" type="xs:boolean" />
     <xs:attribute name="priority" type="xs:int" />
     <xs:attribute name="priorityExpression" type="xs:string" />
     <xs:attribute name="queueManager" type="xs:string" />
@@ -6533,6 +6627,7 @@
         </xs:union>
       </xs:simpleType>
     </xs:attribute>
+    <xs:attribute name="temporaryModel" type="xs:string" />
     <xs:attribute name="timeout" type="xs:int" />
     <xs:attribute name="transacted" type="xs:boolean" />
     <xs:attribute name="user" type="xs:string" />
@@ -6544,9 +6639,11 @@
       <xs:any namespace="##targetNamespace" processContents="lax" />
     </xs:choice>
     <xs:attribute name="path" type="xs:string" />
+    <xs:attribute name="backoutDelay" type="xs:int" />
     <xs:attribute name="backoutQueue" type="xs:string" />
     <xs:attribute name="backoutThreshold" type="xs:int" />
-    <xs:attribute name="batchSize" type="xs:int" />
+    <xs:attribute name="batching" type="xs:boolean" />
+    <xs:attribute name="batchingIntervalMs" type="xs:int" />
     <xs:attribute name="cCSID" type="xs:int" />
     <xs:attribute name="channel" type="xs:string" />
     <xs:attribute name="clientId" type="xs:string" />
@@ -6587,10 +6684,12 @@
         </xs:union>
       </xs:simpleType>
     </xs:attribute>
+    <xs:attribute name="disableReplyTo" type="xs:boolean" />
     <xs:attribute name="expiry" type="xs:int" />
     <xs:attribute name="expiryExpression" type="xs:string" />
     <xs:attribute name="headerFilterStrategy" type="xs:string" />
     <xs:attribute name="host" type="xs:string" />
+    <xs:attribute name="maxBatchMessages" type="xs:int" />
     <xs:attribute name="messageType">
       <xs:simpleType>
         <xs:restriction base="xs:string">
@@ -6624,7 +6723,9 @@
       </xs:simpleType>
     </xs:attribute>
     <xs:attribute name="persistenceExpression" type="xs:string" />
+    <xs:attribute name="pollTimeoutMs" type="xs:int" />
     <xs:attribute name="port" type="xs:int" />
+    <xs:attribute name="preserveMessageQos" type="xs:boolean" />
     <xs:attribute name="priority" type="xs:int" />
     <xs:attribute name="priorityExpression" type="xs:string" />
     <xs:attribute name="queueManager" type="xs:string" />
@@ -6671,6 +6772,7 @@
         </xs:union>
       </xs:simpleType>
     </xs:attribute>
+    <xs:attribute name="temporaryModel" type="xs:string" />
     <xs:attribute name="timeout" type="xs:int" />
     <xs:attribute name="transacted" type="xs:boolean" />
     <xs:attribute name="user" type="xs:string" />

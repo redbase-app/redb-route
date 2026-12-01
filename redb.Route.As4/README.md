@@ -93,16 +93,10 @@ Certificate lists hold more than one entry while a key rotates. In Route-XML the
 `Partners` property is a `<list>` of nested `<bean>` or `<ref bean="…"/>` partners. A certificate is a nested bean too:
 
 ```xml
-<!-- .NET 9 and later -->
 <bean type="System.Security.Cryptography.X509Certificates.X509CertificateLoader, System.Security.Cryptography"
       factoryMethod="LoadPkcs12FromFile">
   <constructorArg value="{{as4.certificates}}/node.pfx"/>
   <constructorArg value="{{as4.password}}"/>
-</bean>
-<!-- .NET 8: the constructor, its overload named by type= -->
-<bean type="System.Security.Cryptography.X509Certificates.X509Certificate2, System.Security.Cryptography">
-  <constructorArg type="System.String" value="{{as4.certificates}}/node.pfx"/>
-  <constructorArg type="System.String" value="{{as4.password}}"/>
 </bean>
 ```
 
@@ -365,6 +359,7 @@ route only after its GCM tag and the signature are verified; a spool that fails 
 |---|---|---|---|
 | `connectionFactory` | `.ConnectionFactory(name)` | — (required) | Registry name of the node. |
 | `idempotentRepository` | `.IdempotentRepository(name)` | — (required) | Name of an `IIdempotentRepository` registered with `context.AddIdempotentRepository`. See [Duplicate detection](#duplicate-detection). |
+| `inFlightClaimTimeout` | `.InFlightClaimTimeout(ms)` | 600000 ms | Age past which an unconfirmed claim of a message id is taken over; a resend under a younger claim is answered `rejectStatusCode`. See [Duplicate detection](#duplicate-detection). |
 | `streamBody` | `.StreamBody()` | false | Hand a single payload to the route as a `Stream` instead of `byte[]`. |
 | `payloadList` | `.PayloadList()` | false | Always hand the payloads as a list of `As4Payload` (one entry for a single payload, none for a message without), with Content-IDs and part properties. Takes precedence over `streamBody`. |
 | `host` | `.Host(host)` | `0.0.0.0` | Bind address. |
@@ -375,7 +370,7 @@ route only after its GCM tag and the signature are verified; a spool that fails 
 | `maxRequestBodySize` | `.MaxRequestBodySize(bytes)` | 100 MB | Upper bound on a request body. |
 | `maxEnvelopeCharacters` | `.MaxEnvelopeCharacters(n)` | 1 M | Upper bound on the SOAP envelope; payloads are attachments and not counted. |
 | `maxConcurrentRequests` / `requestQueueLimit` | `.MaxConcurrentRequests(max, queue)` | 0 (unlimited) / 0 | Admission limit per endpoint; overflow is shed before any MIME or crypto work. |
-| `rejectStatusCode` / `retryAfterSeconds` | — | `503` / `1` | Answer to a shed request; an AS4 sender retries on 503. |
+| `rejectStatusCode` / `retryAfterSeconds` | — | `503` / `1` | Answer to a shed request and to a resend while the first copy is in the route; an AS4 sender retries on 503. |
 
 A receive endpoint takes no `partner`: it accepts every partner of its node.
 
@@ -394,8 +389,25 @@ answered with `EBMS:0004` and the route is not run.
   the id is globally unique by the ebMS contract. A repository shared with another route's business keys, or a
   partner reusing another partner's id, makes a new message look like a duplicate: it gets a receipt and is not
   delivered.
-- **A resend that arrives while the first copy is still in the route also gets a receipt**, as in Holodeck
-  B2B: `IIdempotentRepository` does not tell a claimed id from a confirmed one.
+- **A resend that arrives while the first copy is still in the route is not a duplicate yet.** The first copy may
+  still fail and release its claim, and a receipt would have told the sender the message arrived. The resend is
+  answered `rejectStatusCode` (503) with `Retry-After` and no ebMS signal, and the sender resends it; by then the
+  first copy is confirmed (the resend gets its receipt) or released (the resend is delivered). A claim never confirmed
+  and older than `inFlightClaimTimeout` (10 minutes) was left by a stopped node: it is taken over and the message
+  processed. Telling the two apart needs a repository that keeps the confirmed state and overrides
+  `IIdempotentRepository.Lease`: the redb, SQL and in-memory ones do; with any other every held id is a duplicate
+  and gets a receipt.
+- **Keep `inFlightClaimTimeout` far above the longest processing time.** A node that is still processing when its
+  claim is taken over has the message delivered a second time by the new holder. When it finishes it confirms or
+  releases only its own claim, by the claim id `IIdempotentRepository.Lease` handed it, and logs a warning; the new
+  holder's claim stays. On the redb repository the timeout must also stay above the clock skew between nodes. The
+  default of 10 minutes does both for a route that answers within the sender's HTTP timeout.
+- **What a sender does with the 503**, measured against Harmony 2.6.2 (Domibus 5.1) with the P-Mode reception
+  awareness `retry="2;1;CONSTANT"` and real user messages: a 503 is retried at the P-Mode interval (two minutes there)
+  and the retry delivered; `Retry-After` is ignored; an ebMS error of severity Failure (`EBMS:0004`) is retried the same
+  way; messages of Domibus' own test service are never retried. The default `retryAfterSeconds` of 1 suits such a
+  sender; for a partner whose gateway honours `Retry-After`, give a larger value (30 to 60 seconds), or a resend
+  arriving every second keeps meeting the first copy in the route.
 - **A duplicate gets the very receipt of the original** (same receipt id, time and signature), as Domibus answers
   and as conformance test AS4_CP_TA63 checks. The node keeps the receipts it sends in `ReceiptStore` of the
   connection factory, any `IClaimCheckRepository` (SQL, Redis, file), for `ReceiptRetention` (default one day).
@@ -480,7 +492,7 @@ outside the profile hits; the answer is the one it gets.
 | What | Accepted | Anything else |
 |---|---|---|
 | Signing token | pinned agreement: any reference form; agreement with `PartnerTrustAnchors`: an `X509PKIPathv1` token whose path leads to an anchor | `EBMS:0101`; `EBMS:0004` when the certificate is one the node trusts for another party (another agreement's, or issued by a trust anchor of one of its agreements): an impersonation, as the conformance test driver expects |
-| Signature | RSA-SHA256 | the partner's configuration is refused at start; a received message: `EBMS:0101`; a `ds:SignatureValue` that is not base64: `EBMS:0102`, as the conformance test driver expects |
+| Signature | RSA-SHA256 | the partner's configuration is refused at start; a received message: `EBMS:0101`; a `ds:SignatureValue` that is not base64 (non-canonical base64 included): `EBMS:0102`, as the conformance test driver expects |
 | Digest | SHA-256 | as above |
 | Payload encryption | AES-128-GCM | refused at start; a received message: `EBMS:0102` (AES-256-GCM, AES-128-CBC) |
 | Key transport | RSA-OAEP with MGF1-SHA256 and SHA-256 | refused at start; a received message: `EBMS:0102` (`rsa-oaep-mgf1p` of XML Encryption 1.0) |

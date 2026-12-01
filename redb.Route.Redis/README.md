@@ -66,7 +66,7 @@ From("direct://enqueue")
 | **Connection** | `.Connection()`, `.Database()`, `.Password()`, `.ConnectionFactory()` |
 | **Key-Value** | `Redis.Set()`, `Redis.Get()`, `Redis.Del()`, `Redis.Exists()`, `Redis.Expire()`, `Redis.Incr()`, `Redis.Decr()`, `Redis.SetNx()` |
 | **Pub/Sub** | `Redis.Publish()`, `Redis.Subscribe()`, `Redis.PSubscribe()` |
-| **Streams** | `Redis.XAdd()`, `Redis.XRead()`, `Redis.XGroup()`, `.ConsumerGroup()`, `.ConsumerName()`, `.StreamMaxLength()`, `.StreamReadCount()`, `.StreamBlockTime()`, `.StreamStartPosition()`, `.AckMode()`, `.StreamClaimMinIdle()` |
+| **Streams** | `Redis.XAdd()`, `Redis.XRead()`, `Redis.XGroup()`, `.ConsumerGroup()`, `.ConsumerName()`, `.StreamMaxLength()`, `.StreamReadCount()`, `.StreamBlockTime()`, `.StreamStartPosition()`, `.AckMode()`, `.StreamClaimMinIdle()`, `.Batching()`, `.MaxBatchMessages()`, `.PollTimeoutMs()`, `.BatchingIntervalMs()` |
 | **Lists** | `Redis.LPush()`, `Redis.RPush()`, `Redis.LPop()`, `Redis.RPop()`, `Redis.LLen()`, `Redis.LRange()`, `.ProcessingList()` |
 | **Any operation** | `Redis.Command(operation, key)` — the factories above cover keys, Pub/Sub, streams and lists; every other operation (`HSET`, `ZADD`, `GEOADD`, `BLPOP`, …) is built with it |
 | **Options** | `.Ttl()`, `.Transacted()`, `.PollDelay()`, `.UsePattern()`, `.CustomCommand()` |
@@ -95,6 +95,25 @@ A consumer is ready when its route has started: the subscription, the consumer g
 before `Start()` returns, so a message published right after the start is received. A Redis that does not answer at
 start fails the route start with an error naming the consumer (`redis:SUBSCRIBE:orders cannot start ...`); an outage
 after the start is ridden out by the client, which reconnects and subscribes again.
+
+### Stream batch mode
+
+`batching=true` on an `XREAD` or `XGROUP` consumer hands the route one exchange per batch of entries, by the batch
+contract every broker of redb.Route follows. Apache Camel's Redis component has no batch consumer; the contract is
+redb.Route's own, the same as for Kafka, RabbitMQ, IBM MQ, SQS, AMQP 1.0 and Service Bus.
+
+- `maxBatchMessages` caps the batch (default `streamReadCount`); `pollTimeoutMs` (default 1000) sends a batch on once no
+  entry came for that long, restarted by every entry; `batchingIntervalMs` sends it on once that long has passed since
+  its first entry. Each read asks for at most `streamReadCount` entries. A batch option without `batching=true`, a value
+  out of range, and `batching=true` on Pub/Sub or a list consumer (nothing there acknowledges a batch) fail the start.
+- The body is a `List<IMessage>`, one message per entry with the same body (its fields) and headers a single entry gets,
+  even for a batch of one; `redbRedis.Stream` is set on the batch message. The exchange is InOnly.
+- With a group, every entry is acknowledged in one `XACK` after the route. A failed batch follows the rule of a failed
+  entry for every entry in it: it stays pending, and `streamClaimMinIdleMs` claims it again; the claimed entries are
+  taken into a batch before new ones. `streamClaimMinIdleMs` must exceed the time a batch takes from its first entry to
+  the end of its route. With `ackMode=auto` the entries are read with `NOACK`.
+- Without a group the consumer's position moves past every entry it reads, a failed batch included, as in single mode.
+- A batch half collected when the consumer stops is not run; with a group its entries stay pending.
 
 ## Transactions
 

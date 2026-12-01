@@ -22,9 +22,7 @@ public class As2AgreementTests
     private static readonly X509Certificate2 NotYetValid = MakeCert("as2-future",
         DateTimeOffset.UtcNow.AddDays(1), DateTimeOffset.UtcNow.AddYears(2));
 
-#pragma warning disable SYSLIB0057
-    private static readonly X509Certificate2 PublicOnly = new(Cert.Export(X509ContentType.Cert));
-#pragma warning restore SYSLIB0057
+    private static readonly X509Certificate2 PublicOnly = X509CertificateLoader.LoadCertificate(Cert.Export(X509ContentType.Cert));
 
     // ── R6: As2ConnectionFactory.Validate ────────────────────────────────────
 

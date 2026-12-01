@@ -4,7 +4,7 @@
 for building message-routing pipelines (`.From(...)...Process(...)...To(...)`) on top of a
 pluggable component model. Each **connector** is a NuGet package that registers one or
 more URI schemes (`kafka:`, `http:`, `sftp:`, …) and exposes a typed options model, a
-Producer, a Consumer, and integration tests across `net8.0` / `net9.0` / `net10.0`.
+Producer, a Consumer, and integration tests across `net10.0` / `net11.0`.
 
 This document is the single source of truth for **which connectors exist, what they do,
 and what is on the wishlist.** Updated whenever a connector ships or a new one is planned.
@@ -374,5 +374,5 @@ mostly mechanical:
 - **Error handling:** `DefaultErrorHandler` / `DeadLetterChannel` / per-route `OnException()` clauses
 - **Idempotency:** any consumer can plug in an `IIdempotentRepository` (in-memory, SQL, redb)
 - **Headers ↔ protocol metadata:** consistent two-way mapping in every connector
-- **Testing:** unit tests + Testcontainers-based integration tests per TFM (`net8.0` / `net9.0` / `net10.0`)
+- **Testing:** unit tests + Testcontainers-based integration tests per TFM (`net10.0` / `net11.0`)
 - **NuGet:** every connector ships as an independent package; you pull only what you need

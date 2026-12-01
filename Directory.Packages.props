@@ -20,26 +20,21 @@
 
   <!-- Microsoft.Extensions.* and Microsoft.AspNetCore.* (the .NET 10 servicing line shared by all modules). -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.13" />
-    <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.15" />
   </ItemGroup>
 
-  <!-- .NET runtime packages referenced directly. -->
-  <ItemGroup>
-    <PackageVersion Include="System.IO.Pipelines" Version="10.0.13" />
-    <PackageVersion Include="System.Text.Encoding.CodePages" Version="10.0.13" />
-  </ItemGroup>
 
   <!--
     Database drivers: the versions of the redb core packages (root Directory.Packages.props). The native SQLite
@@ -49,7 +44,7 @@
   <ItemGroup>
     <PackageVersion Include="FirebirdSql.Data.FirebirdClient" Version="10.3.4" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="7.1.1" />
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <PackageVersion Include="MySqlConnector" Version="2.6.2" />
     <PackageVersion Include="Npgsql" Version="10.0.3" />
     <PackageVersion Include="Oracle.ManagedDataAccess.Core" Version="23.26.301" />
@@ -63,9 +58,9 @@
     <PackageVersion Include="AWSSDK.SimpleNotificationService" Version="4.0.100.19" />
     <PackageVersion Include="AWSSDK.SQS" Version="4.0.100.18" />
     <PackageVersion Include="Azure.Messaging.ServiceBus" Version="7.21.0" />
-    <!-- One copy in the Tsak shared layer: Azure.Messaging.ServiceBus brings 10.0.10, Firebase 10.0.12 and the core's HealthChecks 10.0.13; the AzureServiceBus
+    <!-- One copy in the Tsak shared layer: Azure.Messaging.ServiceBus brings 10.0.10, Firebase 10.0.12 and the core's HealthChecks 10.0.15; the AzureServiceBus
          project references this version directly, so build-shared finds one assembly version. -->
-    <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="10.0.15" />
     <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageVersion Include="Chr.Avro" Version="10.13.1" />
     <PackageVersion Include="Chr.Avro.Binary" Version="10.13.1" />
@@ -152,11 +147,11 @@
 
   <!-- redb packages: the monorepo ProjectReferences, rewritten for the public repository. -->
   <ItemGroup>
-    <PackageVersion Include="redb.Core.Pro" Version="4.7.8" />
-    <PackageVersion Include="redb.MSSql" Version="4.7.8" />
-    <PackageVersion Include="redb.MSSql.Pro" Version="4.7.8" />
-    <PackageVersion Include="redb.Postgres" Version="4.7.8" />
-    <PackageVersion Include="redb.Postgres.Pro" Version="4.7.8" />
+    <PackageVersion Include="redb.Core.Pro" Version="4.8.0" />
+    <PackageVersion Include="redb.MSSql" Version="4.8.0" />
+    <PackageVersion Include="redb.MSSql.Pro" Version="4.8.0" />
+    <PackageVersion Include="redb.Postgres" Version="4.8.0" />
+    <PackageVersion Include="redb.Postgres.Pro" Version="4.8.0" />
   </ItemGroup>
 </Project>
 

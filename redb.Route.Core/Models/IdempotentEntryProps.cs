@@ -21,4 +21,10 @@ public class IdempotentEntryProps
 
     /// <summary>Whether processing has been confirmed (two-phase commit).</summary>
     public bool Confirmed { get; set; }
+
+    /// <summary>
+    /// The id of the claim that holds the key, handed out by <c>Lease</c> and checked by the token <c>Confirm</c> and
+    /// <c>Release</c>. Null for a key taken by <c>Add</c> and for entries written before 4.8.0.
+    /// </summary>
+    public string? ClaimId { get; set; }
 }

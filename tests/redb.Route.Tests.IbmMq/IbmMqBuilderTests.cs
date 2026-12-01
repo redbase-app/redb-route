@@ -119,10 +119,11 @@ public sealed class IbmMqBuilderTests
     }
 
     [Fact]
-    public void BatchSize_SetsParam()
+    public void Batching_SetsTheBatchOptions()
     {
-        var uri = IbmMqDsl.Queue("Q").BatchSize(50).Build();
-        uri.Should().Contain("batchSize=50");
+        var uri = IbmMqDsl.Queue("Q").Batching().MaxBatchMessages(50).PollTimeoutMs(300).BatchingIntervalMs(2000).DisableReplyTo().Build();
+        uri.Should().Contain("batching=true").And.Contain("maxBatchMessages=50").And.Contain("pollTimeoutMs=300")
+            .And.Contain("batchingIntervalMs=2000").And.Contain("disableReplyTo=true");
     }
 
     [Fact]
@@ -291,6 +292,13 @@ public sealed class IbmMqBuilderTests
     {
         var uri = IbmMqDsl.Queue("Q").SslKeyRepository("/opt/keys/key").Build();
         uri.Should().Contain("sslKeyRepository=");
+    }
+
+    [Fact]
+    public void TemporaryModel_SetsParam()
+    {
+        var uri = IbmMqDsl.Queue("Q").TemporaryModel("DEV.APP.MODEL.QUEUE").Build();
+        uri.Should().Contain("temporaryModel=DEV.APP.MODEL.QUEUE");
     }
 
     [Fact]

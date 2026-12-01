@@ -217,8 +217,22 @@ public abstract class EndpointBase<TOptions> : IEndpoint, IEndpointStatistics wh
     /// <inheritdoc />
     public string HealthReason => GetHealthStatus().Reason;
 
+    /// <summary>
+    /// A state the endpoint knows from its transport and the counters cannot show, such as a broker that blocks the
+    /// connection the endpoint sends over. While it is not <c>null</c> it is the endpoint's health status and reason;
+    /// when it returns to <c>null</c> the status is computed from the counters again.
+    /// <para>
+    /// Health checks read it on every probe: an override returns a state the endpoint already holds, and never opens a
+    /// connection, takes a lock a send holds or does I/O.
+    /// </para>
+    /// </summary>
+    protected virtual (EndpointHealthStatus Status, string Reason)? TransportCondition => null;
+
     private (EndpointHealthStatus Status, string Reason) GetHealthStatus()
     {
+        if (TransportCondition is { } condition)
+            return condition;
+
         var lastErr = LastErrorTime;
         var msgs = MessagesIn;
         var errs = Errors;

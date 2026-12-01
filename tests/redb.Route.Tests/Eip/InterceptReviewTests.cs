@@ -22,9 +22,10 @@ public class InterceptReviewTests
 
         await ctx.SendBody("direct://secret", "x");
 
-        var headers = ctx.Mock("mock://tap").ReceivedExchanges[0].In.Headers;
-        headers["redb.toEndpoint"].Should().Be(EndpointUri.Sanitize("amqp://user:s3cret@broker/orders"));
-        headers["CamelToEndpoint"]!.ToString().Should().NotContain("s3cret", "a message header travels through replies, logs and the dashboard");
+        var properties = ctx.Mock("mock://tap").ReceivedExchanges[0].Properties;
+        properties[ExchangePropertyKeys.ToEndpoint].Should().Be(EndpointUri.Sanitize("amqp://user:s3cret@broker/orders"));
+        properties[ExchangePropertyKeys.ToEndpoint]!.ToString().Should().NotContain("s3cret", "exchange properties reach logs, traces and the dashboard");
+        ctx.Mock("mock://tap").ReceivedExchanges[0].In.Headers.Should().NotContainKey("CamelToEndpoint").And.NotContainKey("redb.toEndpoint");
     }
 
     [Fact]
@@ -79,7 +80,7 @@ public class InterceptReviewTests
 
         await ctx.SendBody("direct://cfg", "m");   // unmatched, the real kafka send would fail: no such component here
 
-        await ctx.Mock("mock://cfg-tap").ExpectMessageCount(1).ExpectHeader("redb.toEndpoint", "kafka://audit").AssertIsSatisfiedAsync(TimeSpan.FromSeconds(2));
+        await ctx.Mock("mock://cfg-tap").ExpectMessageCount(1).ExpectProperty(ExchangePropertyKeys.ToEndpoint, "kafka://audit").AssertIsSatisfiedAsync(TimeSpan.FromSeconds(2));
     }
 
     [Fact]

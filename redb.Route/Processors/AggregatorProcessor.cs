@@ -28,6 +28,32 @@ public class AggregatorProcessor : IProcessor, IAsyncDisposable, IStopAwareProce
     /// </summary>
     internal IProcessor? DetachedTarget { get; init; }
 
+    /// <summary>
+    /// Apache Camel <c>completionSize</c>: a group completes once it has combined this many exchanges. Checked after
+    /// the completion predicate, as Camel checks them. <c>null</c>: no size criterion.
+    /// </summary>
+    public int? CompletionSize
+    {
+        get => _completionSize;
+        init
+        {
+            if (value is < 1)
+                throw new ArgumentOutOfRangeException(nameof(CompletionSize), "completionSize must be at least 1.");
+            _completionSize = value;
+        }
+    }
+
+    private readonly int? _completionSize;
+
+    /// <summary>Values of <see cref="ExchangePropertyKeys.AggregatedCompletedBy"/>, Camel's names.</summary>
+    internal static class CompletedBy
+    {
+        public const string Size = "size";
+        public const string Predicate = "predicate";
+        public const string Timeout = "timeout";
+        public const string Force = "force";
+    }
+
     private readonly Func<IExchange, string> _correlationKey;
     private readonly Func<IExchange, IExchange, IExchange> _aggregationStrategy;
     private readonly Func<IExchange, bool> _completionPredicate;
@@ -36,10 +62,14 @@ public class AggregatorProcessor : IProcessor, IAsyncDisposable, IStopAwareProce
     // A group outlives the calls that fed it, so it holds exchanges of its own (Camel copies an exchange into its
     // aggregation repository): every arrival is taken over - its bodies and a way to a DI scope - and all of them are
     // released once the group has gone on down the route, or has been dropped.
-    private sealed class Group(IExchange aggregate)
+    private sealed class Group(string key, IExchange aggregate)
     {
+        public string Key { get; } = key;
         public IExchange Aggregate { get; set; } = aggregate;
         public List<IExchange> Members { get; } = [aggregate];
+
+        /// <summary>Number of exchanges combined so far (Camel's <c>CamelAggregatedSize</c>).</summary>
+        public int Size { get; set; } = 1;
     }
 
     private readonly Dictionary<string, Group> _aggregated = new(StringComparer.Ordinal);
@@ -103,6 +133,7 @@ public class AggregatorProcessor : IProcessor, IAsyncDisposable, IStopAwareProce
         // The caller disposes its exchange as soon as this returns; the group keeps a copy that owns the bodies.
         var held = exchange is Core.Exchange own ? own.TakeOver() : exchange.Clone();
         Group? completed = null;
+        string? completedBy = null;
         var groupCreated = false;
 
         lock (_lock)
@@ -114,33 +145,28 @@ public class AggregatorProcessor : IProcessor, IAsyncDisposable, IStopAwareProce
                 if (!group.Members.Contains(merged))
                     group.Members.Add(merged);
                 group.Aggregate = merged;
-
-                if (_completionPredicate(merged))
-                {
-                    completed = group;
-                    RemoveGroup(key);
-                }
-                else
-                {
-                    TouchGroup(key);
-                }
+                group.Size++;
             }
             else
             {
-                group = new Group(held);
+                group = new Group(key, held);
                 _aggregated[key] = group;
                 groupCreated = true;
+            }
 
-                if (_completionPredicate(held))
-                {
-                    completed = group;
-                    RemoveGroup(key);
-                    groupCreated = false;
-                }
-                else
-                {
-                    TouchGroup(key);
-                }
+            // As Camel's: the aggregate carries its size and key while it collects, so the completion predicate can
+            // read them.
+            MarkAggregate(group);
+            completedBy = CompletionOf(group);
+            if (completedBy is not null)
+            {
+                completed = group;
+                RemoveGroup(key);
+                groupCreated = false;
+            }
+            else
+            {
+                TouchGroup(key);
             }
         }
 
@@ -150,11 +176,11 @@ public class AggregatorProcessor : IProcessor, IAsyncDisposable, IStopAwareProce
         if (completed != null)
         {
             ProcessorMetrics.AggregatorCompleted.Add(1);
-            if (!groupCreated)
+            if (completed.Size > 1)
                 ProcessorMetrics.AggregatorInflightGroups.Add(-1);
             // Completed by this arrival: a failure of the completed group is this call's failure too, as it was when
             // the group went on with the caller's own exchange.
-            var aggregate = await CompleteAsync(completed, _target, ct).ConfigureAwait(false);
+            var aggregate = await CompleteAsync(completed, completedBy!, _target, ct).ConfigureAwait(false);
             if (aggregate.Exception is { } failure && !aggregate.ExceptionHandled)
                 exchange.Exception ??= failure;
         }
@@ -169,13 +195,31 @@ public class AggregatorProcessor : IProcessor, IAsyncDisposable, IStopAwareProce
         get { lock (_lock) return _aggregated.Count; }
     }
 
+    private static void MarkAggregate(Group group)
+    {
+        group.Aggregate.Properties[ExchangePropertyKeys.AggregatedSize] = group.Size;
+        group.Aggregate.Properties[ExchangePropertyKeys.AggregatedCorrelationKey] = group.Key;
+    }
+
+    /// <summary>What completes the group after this arrival, in Camel's order: the predicate, then the size.</summary>
+    private string? CompletionOf(Group group)
+    {
+        if (_completionPredicate(group.Aggregate))
+            return CompletedBy.Predicate;
+        if (_completionSize is { } size && group.Size >= size)
+            return CompletedBy.Size;
+        return null;
+    }
+
     /// <summary>
     /// Sends a completed group on down the route in a DI scope of its own, then releases every exchange it held.
     /// Returns the aggregate, released; its outcome stays readable.
     /// </summary>
-    private async Task<IExchange> CompleteAsync(Group group, IProcessor target, CancellationToken ct)
+    private async Task<IExchange> CompleteAsync(Group group, string completedBy, IProcessor target, CancellationToken ct)
     {
         var aggregate = group.Aggregate;
+        MarkAggregate(group);
+        aggregate.Properties[ExchangePropertyKeys.AggregatedCompletedBy] = completedBy;
         (aggregate as Core.Exchange)?.EnsureOwnScope();
         try
         {
@@ -265,7 +309,7 @@ public class AggregatorProcessor : IProcessor, IAsyncDisposable, IStopAwareProce
             ProcessorMetrics.AggregatorInflightGroups.Add(-1);
             try
             {
-                await CompleteAsync(group, DetachedTarget ?? _target, ct).ConfigureAwait(false);
+                await CompleteAsync(group, CompletedBy.Timeout, DetachedTarget ?? _target, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -296,7 +340,7 @@ public class AggregatorProcessor : IProcessor, IAsyncDisposable, IStopAwareProce
             ProcessorMetrics.AggregatorCompleted.Add(1);
             try
             {
-                await CompleteAsync(group, DetachedTarget ?? _target, ct).ConfigureAwait(false);
+                await CompleteAsync(group, CompletedBy.Force, DetachedTarget ?? _target, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {

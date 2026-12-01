@@ -66,9 +66,6 @@ All of it — for **one line** of DI registration.
 services.AddRedbRoute(route =>
 {
     route.Services.AddRedbRouteLlm();              // engine + in-memory defaults
-    // required by the idempotency store: the redb store wraps the IIdempotentRepository service
-    route.Services.AddSingleton<IIdempotentRepository>(sp => new RedbIdempotentRepository(
-        sp.GetRequiredService<IServiceScopeFactory>(), new RedbIdempotentOptions { ProcessorName = "llm-tools" }));
     route.Services.AddRedbLlmStorage();            // ← one line: everything moves to redb
 
     route.Services.AddLlmConnectionFactory("claude", f =>
@@ -359,9 +356,10 @@ await idempotencyStore.CompleteAsync(convId, toolUseId, output, ct);
 return output;
 ```
 
-`RedbToolIdempotencyStore` keeps the reservation in `IIdempotentRepository`
-(the same redb infra `redb.Route.Processors` uses) and the response body in
-`ToolCacheProps`. Hit-rate, miss-rate and TTL evictions are emitted as
+`RedbToolIdempotencyStore` keeps the reservation as an entry of redb.Route's idempotent
+repository (processor name `llm-tool-idempotency`) and the response body in
+`ToolIdempotencyProps`, both in the agent's redb (the `?redb=` instance, else the
+`AddRedbLlmStorage("<name>")` one, else the context's default). Hit-rate, miss-rate and TTL evictions are emitted as
 OpenTelemetry counters on the shared `redb.Route` meter
 (`redb.route.llm.tool_cache.hits` / `.misses` / `.expired`, tagged with
 `llm.tool.name`) so the engine never writes to the row on a read — add
@@ -550,9 +548,9 @@ a conversation tree is usually small (tens of messages).
   default store assumes single-instance / eventual consistency.
 - **Audit is best-effort.** `RedbAuditObserver` swallows failures. If audit
   **must** land, log to a file/Kafka via a second observer and ship out.
-- **An `IIdempotentRepository` service is required.** `RedbToolIdempotencyStore`
-  wraps it (a `RedbIdempotentRepository`, as above). Calling `AddRedbLlmStorage()` without it
-  throws on the first tool call. Keep them next to each other in DI.
+- **The idempotency store needs a redb it can open.** `RedbToolIdempotencyStore`
+  keeps reservations and outputs in the agent's redb; a context with none fails
+  at the first reserved tool call with a message naming `AddRedbLlmStorage`.
 - **Cleanup — only roots and flat schemas.** `DeleteWithPurgeAsync` cascades
   soft-delete down the tree. Pass only `ConversationProps.id` —
   `MessageProps` descendants ride along automatically. **Never**

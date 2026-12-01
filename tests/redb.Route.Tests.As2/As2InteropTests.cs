@@ -11,33 +11,44 @@ using As2Dsl = redb.Route.As2.Fluent.As2;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// A fact that needs the OpenAS2 interop stand (see <c>C:\Work\yaml\as2</c>) on 127.0.0.1:14080. Skipped, visibly,
+/// A fact that needs the OpenAS2 interop stand (profile <c>as2</c> of <c>docker-compose.tests.yml</c>) on 127.0.0.1:14080. Skipped, visibly,
 /// when nothing listens there, unless <c>REDB_AS2_INTEROP=1</c> makes that a failure (the AS4 stand gate).
 /// </summary>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
 [XunitTestCaseDiscoverer("Xunit.Sdk.FactDiscoverer", "xunit.execution.{Platform}")]
 public sealed class As2InteropFactAttribute : FactAttribute
 {
-    public As2InteropFactAttribute()
-    {
-        if (Environment.GetEnvironmentVariable("REDB_AS2_INTEROP") != "1" && !As2InteropTests.IsReachable("127.0.0.1", 14080))
-            Skip = "OpenAS2 stand is not up on 127.0.0.1:14080 (docker compose up in C:/Work/yaml/as2); REDB_AS2_INTEROP=1 requires it.";
-    }
+    public As2InteropFactAttribute() => Skip = SkipReason();
+
+    /// <summary>Why a stand test is skipped here, or null when the stand is up or required.</summary>
+    internal static string? SkipReason() =>
+        Environment.GetEnvironmentVariable("REDB_AS2_INTEROP") != "1" && !As2InteropTests.IsReachable("127.0.0.1", 14080)
+            ? $"OpenAS2 stand is not up on 127.0.0.1:14080 ({(global::redb.Route.Tests.Shared.TestStand.Up("as2"))}); REDB_AS2_INTEROP=1 requires it."
+            : null;
+}
+
+/// <summary>The theory form of <see cref="As2InteropFactAttribute"/>: skipped, visibly, without the OpenAS2 stand.</summary>
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
+[XunitTestCaseDiscoverer("Xunit.Sdk.TheoryDiscoverer", "xunit.execution.{Platform}")]
+public sealed class As2InteropTheoryAttribute : TheoryAttribute
+{
+    public As2InteropTheoryAttribute() => Skip = As2InteropFactAttribute.SkipReason();
 }
 
 /// <summary>
-/// Ф8 interop tests against a real OpenAS2 server (see <c>C:\Work\yaml\as2</c>). These prove interop
+/// Ф8 interop tests against a real OpenAS2 server (profile <c>as2</c> of <c>docker-compose.tests.yml</c>). These prove interop
 /// correctness — that an external AS2 implementation accepts our signed+encrypted wire format and MIC —
 /// which loopback e2e cannot. Skipped visibly without the stand (<see cref="As2InteropFactAttribute"/>).
-/// Run with <c>--filter Category=Interop</c> after <c>docker compose up</c> in the harness directory.
+/// Run with <c>--filter Category=Interop</c> once <c>tests/docker/gen-certs.sh</c> has run and the <c>as2</c> profile is up.
 /// </summary>
 [Trait("Category", "Interop")]
 public class As2InteropTests
 {
     private const string OpenAs2Host = "127.0.0.1";
     private const int OpenAs2Port = 14080;
-    private static string CertsDir =>
-        Environment.GetEnvironmentVariable("AS2_INTEROP_CERTS") ?? @"C:\Work\yaml\as2\certs";
+    internal static string CertsDir =>
+        Environment.GetEnvironmentVariable("AS2_INTEROP_CERTS")
+        ?? global::redb.Route.Tests.Shared.TestStand.Generated(Path.Combine("as2", "certs"));
 
     [As2InteropFact]
     public async Task Redb_To_OpenAs2_AsyncMdn_IsPostedBack_Signed_AndConfirms()
@@ -253,13 +264,11 @@ public class As2InteropTests
         }
     }
 
-    private static X509Certificate2 LoadPkcs12(string path, string password)
+    internal static X509Certificate2 LoadPkcs12(string path, string password)
     {
-#pragma warning disable SYSLIB0057 // byte[]/password ctor is obsolete on net9+ but present on net8; suppress across TFMs
-        return new X509Certificate2(File.ReadAllBytes(path), password, X509KeyStorageFlags.Exportable);
-#pragma warning restore SYSLIB0057
+        return X509CertificateLoader.LoadPkcs12FromFile(path, password, X509KeyStorageFlags.Exportable);
     }
 
-    private static X509Certificate2 LoadCertificate(string path)
+    internal static X509Certificate2 LoadCertificate(string path)
         => X509Certificate2.CreateFromPem(File.ReadAllText(path));
 }

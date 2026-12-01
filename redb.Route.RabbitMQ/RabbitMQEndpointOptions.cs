@@ -1,4 +1,5 @@
 using redb.Route.Abstractions;
+using redb.Route.Batching;
 using redb.Route.Core;
 
 namespace redb.Route.RabbitMQ;
@@ -111,11 +112,79 @@ public sealed class RabbitMQEndpointOptions : EndpointOptions
 
     /// <summary>
     /// When the delivery is settled (<see cref="Core.AckMode"/>). <c>Manual</c> (default): the consumer acks after a
-    /// turn that ended well and nack-requeues on failure (at-least-once). <c>Auto</c>: the consumer subscribes with
-    /// <c>autoAck: true</c> and the broker settles every delivery on hand-off (at-most-once); a failure in the route does
-    /// not requeue it. <c>Auto</c> cannot be combined with <see cref="Transacted"/>.
+    /// turn that ended well and settles a failed one by <see cref="RejectAndDontRequeue"/> once its attempts are used up
+    /// (at-least-once). <c>Auto</c>: the consumer subscribes with <c>autoAck: true</c> and the broker settles every
+    /// delivery on hand-off (at-most-once); a failure in the route does not requeue it. <c>Auto</c> cannot be combined
+    /// with <see cref="Transacted"/>.
     /// </summary>
     public AckMode AckMode { get; set; } = AckMode.Manual;
+
+    /// <summary>
+    /// Apache Camel <c>maximumRetryAttempts</c>: how many times the consumer runs the route on a delivery that fails,
+    /// the first attempt included (default 5). The attempts run in the consumer, one after the other, each on a fresh
+    /// exchange, <see cref="RetryDelay"/> apart.
+    /// </summary>
+    public int MaximumRetryAttempts { get; set; } = 5;
+
+    /// <summary>Apache Camel <c>retryDelay</c>: milliseconds between two attempts on a failed delivery (default 1000).</summary>
+    public int RetryDelay { get; set; } = 1000;
+
+    /// <summary>
+    /// Apache Camel <c>rejectAndDontRequeue</c>: a delivery that failed every attempt is rejected without requeue
+    /// (default <c>true</c>), so the broker hands it to the queue's dead letter exchange when one is configured, and drops
+    /// it otherwise. <c>false</c> nacks it with requeue: the broker delivers it again, and the attempts start over.
+    /// </summary>
+    public bool RejectAndDontRequeue { get; set; } = true;
+
+    /// <summary>
+    /// Apache Camel <c>disableReplyTo</c>: the consumer does not act on a delivery's reply-to. It sends no reply, and a
+    /// batch consumer takes such a delivery into its batch instead of rejecting it.
+    /// </summary>
+    public bool DisableReplyTo { get; set; }
+
+    // ── Batch mode ──
+
+    /// <summary>
+    /// Batch mode (Apache Camel <c>batching</c>): the route gets one InOnly exchange whose body is a
+    /// <c>List&lt;IMessage&gt;</c> of up to <see cref="MaxBatchMessages"/> deliveries, settled once after the route.
+    /// </summary>
+    public bool Batching { get; set; }
+
+    /// <summary>Largest number of deliveries in a batch (default <see cref="PrefetchCount"/>). At most <see cref="PrefetchCount"/>.</summary>
+    public int? MaxBatchMessages { get; set; }
+
+    /// <summary>
+    /// Batch mode: a batch with deliveries is sent on once no delivery came for this many milliseconds, restarted by
+    /// every delivery (default 1000).
+    /// </summary>
+    public int PollTimeoutMs { get; set; } = 1000;
+
+    /// <summary>Batch mode: a batch is sent on once this many milliseconds have passed since its first delivery.</summary>
+    public int? BatchingIntervalMs { get; set; }
+
+    /// <summary>The batch options, or <c>null</c> outside batch mode. Set by <see cref="ResolveBatch"/>.</summary>
+    internal BatchOptions? Batch { get; private set; }
+
+    /// <summary>
+    /// Resolves the batch options. Fails, naming the endpoint, where batch mode cannot work: a batch option without
+    /// <c>batching=true</c>, a value out of range, a batch larger than <see cref="PrefetchCount"/> (the broker never
+    /// hands over more unacknowledged deliveries), and an endpoint configured for request-reply (a batch is InOnly).
+    /// </summary>
+    internal void ResolveBatch(string endpoint)
+    {
+        Batch = BatchOptions.Resolve(endpoint, Batching, MaxBatchMessages, PollTimeoutMs, BatchingIntervalMs, PrefetchCount);
+        if (Batch is null)
+            return;
+        if (Batch.MaxMessages > PrefetchCount)
+            throw new InvalidOperationException(
+                $"Endpoint '{endpoint}': maxBatchMessages={Batch.MaxMessages} is larger than prefetchCount={PrefetchCount}; " +
+                "the broker never hands over more unacknowledged deliveries than prefetchCount, so such a batch would " +
+                "only ever close by its timeout. Raise prefetchCount, or lower maxBatchMessages.");
+        if (ReplyTo)
+            throw new InvalidOperationException(
+                $"Endpoint '{endpoint}': batching=true cannot be combined with replyTo=true: a batch is one-way (InOnly) " +
+                "and nobody would answer a request in it.");
+    }
 
     // ── Transactions ──
 
@@ -146,9 +215,17 @@ public sealed class RabbitMQEndpointOptions : EndpointOptions
     /// Request-reply (RPC): the producer publishes the request and waits for the reply on a reply queue of its own. The
     /// request's AMQP <c>reply-to</c> is always that queue, overriding a <c>ReplyTo</c> header, since the producer is the
     /// one waiting. To send a message that names another reply address without waiting, set the <c>ReplyTo</c> header on
-    /// an ordinary send.
+    /// an ordinary send with <see cref="PreserveMessageQos"/>.
     /// </summary>
     public bool ReplyTo { get; set; }
+
+    /// <summary>
+    /// Apache Camel <c>preserveMessageQos</c>: an ordinary (not request-reply) send keeps the <c>ReplyTo</c> header as the
+    /// message's AMQP <c>reply-to</c>. Off by default, as in Camel's JMS: a message consumed with a sender's reply-to
+    /// and forwarded to this endpoint does not carry that reply-to on, so no consumer answers into a queue of another
+    /// system. The correlation id is always carried.
+    /// </summary>
+    public bool PreserveMessageQos { get; set; }
 
     /// <summary>RPC timeout in seconds (default: 60).</summary>
     public int Timeout { get; set; } = 60;
@@ -164,6 +241,19 @@ public sealed class RabbitMQEndpointOptions : EndpointOptions
     /// </para>
     /// </summary>
     public int MaxOutstandingConfirms { get; set; } = 2048;
+
+    /// <summary>
+    /// How long a send may take until the broker has taken it, in milliseconds (default 5000, as Apache Camel's
+    /// <c>confirmTimeout</c>). It covers the wait for the producer's channel, the publish and the broker's confirm (for a
+    /// transacted block: its publishes and the <c>tx.commit</c>); for a request-reply call it covers the request's
+    /// publish, and <see cref="Timeout"/> the wait for the reply.
+    /// <para>
+    /// A broker that blocks its publishers (a memory or disk alarm) sends no confirm, so without this bound the send would
+    /// wait for as long as the alarm lasts. On expiry the send fails with <see cref="RabbitMQPublishTimeoutException"/>;
+    /// the message may still reach the queue later, when the broker resumes.
+    /// </para>
+    /// </summary>
+    public int ConfirmTimeout { get; set; } = 5000;
 
     // ── Queue arguments ──
 
@@ -316,6 +406,16 @@ public sealed class RabbitMQEndpointOptions : EndpointOptions
 
         if (Timeout <= 0)
             throw new ArgumentOutOfRangeException(nameof(Timeout), "Timeout must be greater than 0.");
+
+        if (ConfirmTimeout <= 0)
+            throw new ArgumentOutOfRangeException(nameof(ConfirmTimeout), "confirmTimeout must be greater than 0 milliseconds.");
+
+        if (MaximumRetryAttempts < 1)
+            throw new ArgumentOutOfRangeException(nameof(MaximumRetryAttempts),
+                "maximumRetryAttempts counts the first attempt too and must be at least 1.");
+
+        if (RetryDelay < 0)
+            throw new ArgumentOutOfRangeException(nameof(RetryDelay), "retryDelay cannot be negative.");
 
         if (AckMode == AckMode.Auto && Transacted == true)
             throw new ArgumentException(

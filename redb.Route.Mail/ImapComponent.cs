@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using MimeKit;
 using redb.Route.Abstractions;
 using redb.Route.Core;
+using redb.Route.Extensions;
 using redb.Route.Telemetry;
 
 namespace redb.Route.Mail;
@@ -86,6 +87,7 @@ public class ImapConsumer : DrainableConsumer
     private readonly Regex? _subjectRegex;
     private readonly HashSet<string>? _fromFilter;
     private long _processedCount;
+    private SearchQuery? _registryQuery;
 
     /// <inheritdoc />
     protected override IEndpoint ConsumerEndpoint => _endpoint;
@@ -117,6 +119,13 @@ public class ImapConsumer : DrainableConsumer
     {
         // The repository is looked up when the consumer starts, so a name nothing is registered under stops the route.
         _idempotency = MailIdempotency.Create(_options, _endpoint);
+        // searchTerm=#name: the registry's MailKit search query, looked up at start so a missing name stops the route.
+        if (_options.SearchTerm is { HasReference: true } term)
+        {
+            var context = (_endpoint.Component as ComponentBase)?.Context
+                          ?? throw new InvalidOperationException($"searchTerm '{term.Reference}' needs a route context to look it up.");
+            _registryQuery = context.GetRequiredFromRegistry<SearchQuery>(term.Reference!);
+        }
         return Task.CompletedTask;
     }
 
@@ -218,8 +227,21 @@ public class ImapConsumer : DrainableConsumer
 
     private async Task FetchFromFolderAsync(ImapClient client, IMailFolder folder, CancellationToken ct)
     {
-        var query = BuildSearchQuery();
-        var uids = await folder.SearchAsync(query, ct).ConfigureAwait(false);
+        var now = DateTimeOffset.Now;
+        var query = BuildSearchQuery(now);
+        IList<UniqueId> uids = await folder.SearchAsync(query, ct).ConfigureAwait(false);
+
+        // IMAP SEARCH compares dates by whole days: the date bounds of searchTerm are checked here against the exact time,
+        // before maxMessages counts, from the envelope's Date and the arrival time (INTERNALDATE) in one FETCH.
+        if (_registryQuery is null && _options.SearchTerm is { HasDateBounds: true } term && uids.Count > 0)
+        {
+            var summaries = await folder.FetchAsync(uids,
+                MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.InternalDate, ct).ConfigureAwait(false);
+            uids = summaries
+                .Where(s => term.MatchesDates(s.Envelope?.Date, s.InternalDate, now))
+                .Select(s => s.UniqueId)
+                .ToList();
+        }
 
         if (uids.Count == 0) return;
 
@@ -453,9 +475,10 @@ public class ImapConsumer : DrainableConsumer
 
     // ── Search query builder ──────────────────────────────────────────
 
-    // searchQuery is not applied (its XML doc says so): MailKit has no parser for a raw IMAP SEARCH string, so the
-    // fetch filter alone selects the messages.
-    private SearchQuery BuildSearchQuery() => BuildFetchFilterQuery();
+    // Camel's order: the registry's search query (searchTerm=#name) as it is, else the searchTerm options, else the fetch
+    // filter. A set searchTerm replaces the fetch filter (setting both is refused at start).
+    private SearchQuery BuildSearchQuery(DateTimeOffset now)
+        => _registryQuery ?? _options.SearchTerm?.ToImapQuery(now) ?? BuildFetchFilterQuery();
 
     private SearchQuery BuildFetchFilterQuery()
     {

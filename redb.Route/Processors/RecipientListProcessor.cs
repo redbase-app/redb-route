@@ -64,9 +64,10 @@ internal sealed class RecipientListProcessor : IProcessor, IAsyncDisposable
             foreach (var uri in uris)
             {
                 ct.ThrowIfCancellationRequested();
-                var copy = exchange.CloneLinked();
+                var copy = exchange.CorrelatedCopyLinked();
                 copies.Add(copy);
                 var (endpoint, producer) = GetOrCreateProducer(uri);
+                copy.Properties[ExchangePropertyKeys.RecipientListEndpoint] = uri;
 
                 try
                 {
@@ -115,12 +116,16 @@ internal sealed class RecipientListProcessor : IProcessor, IAsyncDisposable
         {
             var tasks = uris.Select(async uri =>
             {
-                var copy = exchange.Clone();
+                var copy = exchange.CorrelatedCopy();
                 lock (copies) copies.Add(copy);
                 var (endpoint, producer) = GetOrCreateProducer(uri);
+                copy.Properties[ExchangePropertyKeys.RecipientListEndpoint] = uri;
                 try
                 {
-                    await Core.CountedSend.Process(endpoint, producer, copy, ct).ConfigureAwait(false);
+                    // Concurrent branches never share one Transaction.Current: each runs under a dependent clone of the
+                    // route's transaction, as a parallel Multicast or Split does (see DependentTransactionBranch).
+                    await Transactions.DependentTransactionBranch.RunAsync(
+                        () => Core.CountedSend.Process(endpoint, producer, copy, ct)).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -142,7 +147,7 @@ internal sealed class RecipientListProcessor : IProcessor, IAsyncDisposable
                     try { return await t.ConfigureAwait(false); }
                     catch (Exception ex)
                     {
-                        var errExchange = exchange.Clone();
+                        var errExchange = exchange.CorrelatedCopy();
                         lock (copies) copies.Add(errExchange);
                         errExchange.Exception = ex;
                         await errExchange.ReleaseScopes().ConfigureAwait(false);

@@ -36,11 +36,25 @@ public sealed class KafkaEndpoint : EndpointBase<KafkaEndpointOptions>
     internal redb.Route.Abstractions.IHeaderFilterStrategy HeaderFilterStrategy => _headerFilter.Or(KafkaHeaderFilterStrategy.Default);
 
     /// <inheritdoc />
-    public override IProducer CreateProducer() => new KafkaProducer(this, Options);
+    public override IProducer CreateProducer()
+    {
+        // One name for each thing: a producer's partition is Camel's partitionKey; partitionNumber is a consumer's.
+        if (Options.PartitionNumber.HasValue)
+            throw new ArgumentException(
+                "Kafka producer: 'partitionNumber' names the partition a consumer reads. The partition a producer sends to " +
+                $"is 'partitionKey' (Apache Camel's name), or the {KafkaHeaders.PartitionKey} header per message.",
+                nameof(KafkaEndpointOptions.PartitionNumber));
+        return new KafkaProducer(this, Options);
+    }
 
     /// <inheritdoc />
     public override IConsumer CreateConsumer(IProcessor processor)
     {
+        if (Options.PartitionKey.HasValue)
+            throw new ArgumentException(
+                "Kafka consumer: 'partitionKey' names the partition a producer sends to. The partition a consumer reads is " +
+                "'partitionNumber'.", nameof(KafkaEndpointOptions.PartitionKey));
+
         if (string.IsNullOrWhiteSpace(Options.GroupId))
             throw new InvalidOperationException(
                 $"The 'groupId' parameter is required for Kafka consumer on topic '{TopicName}'.");

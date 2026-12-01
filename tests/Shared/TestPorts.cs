@@ -40,13 +40,14 @@ internal static class TestPorts
     private static bool IsFree(int port)
     {
         using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-        // Windows otherwise lets a wildcard bind share a port someone holds on a specific address.
+        // Windows otherwise lets a bind share a port someone holds on another address of the machine.
         if (OperatingSystem.IsWindows())
             probe.ExclusiveAddressUse = true;
         try
         {
-            // Any address: a test server may bind 0.0.0.0 as well as 127.0.0.1.
-            probe.Bind(new IPEndPoint(IPAddress.Any, port));
+            // The loopback: tests listen there, and a probe on all interfaces is what makes a desktop firewall ask.
+            // A port someone holds on 0.0.0.0 (an interop container's published port) still fails this bind.
+            probe.Bind(new IPEndPoint(IPAddress.Loopback, port));
             return true;
         }
         catch (SocketException)

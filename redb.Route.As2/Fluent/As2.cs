@@ -53,12 +53,16 @@ public sealed class As2Builder
     private bool _useTls;
     private string? _sslCertPath;
     private string? _sslCertPassword;
-    private int _maxConcurrentRequests;
-    private int _requestQueueLimit;
+    private int? _maxConcurrentRequests;
+    private int? _requestQueueLimit;
     private int? _rejectStatusCode;
     private int? _retryAfterSeconds;
     private long? _maxRequestBodySize;
     private long? _maxDecompressedSize;
+    private int? _asyncMdnPoolSize;
+    private int? _inFlightClaimTimeout;
+    private int? _asyncMdnAttempts;
+    private int? _asyncMdnRetryDelay;
     private string? _idempotentRepository;
     private bool _streamBody;
     private long? _maxResponseBodySize;
@@ -97,24 +101,47 @@ public sealed class As2Builder
 
     /// <summary>
     /// Admission limit (receive endpoint): at most <paramref name="max"/> concurrent pipeline
-    /// executions; overflow beyond the optional FIFO <paramref name="queue"/> is shed with
-    /// 429 + Retry-After before any MIME/crypto work.
+    /// executions (default 32, 0 = unlimited); overflow beyond the FIFO <paramref name="queue"/> (not given: 32 while
+    /// <paramref name="max"/> limits) is shed with 503 + Retry-After before any MIME/crypto work.
     /// </summary>
-    public As2Builder MaxConcurrentRequests(int max, int queue = 0)
+    public As2Builder MaxConcurrentRequests(int max, int? queue = null)
     {
         _maxConcurrentRequests = max;
         _requestQueueLimit = queue;
         return this;
     }
 
-    /// <summary>Status code for a shed request (default 429).</summary>
+    /// <summary>Status code of a refused request: shed, or every asynchronous MDN slot taken (default 503).</summary>
     public As2Builder RejectStatusCode(int statusCode) { _rejectStatusCode = statusCode; return this; }
 
-    /// <summary>Retry-After value for a shed request in seconds; 0 = do not send (default 1).</summary>
+    /// <summary>Retry-After value of a refused request in seconds; 0 = do not send (default 30).</summary>
     public As2Builder RetryAfterSeconds(int seconds) { _retryAfterSeconds = seconds; return this; }
+
+    /// <summary>
+    /// Receive endpoint: how many asynchronous MDNs are handled at once (default 20); a message asking for one when
+    /// every slot is taken is refused before any work.
+    /// </summary>
+    public As2Builder AsyncMdnPoolSize(int size) { _asyncMdnPoolSize = size; return this; }
+
+    /// <summary>
+    /// Receive endpoint: an asynchronous MDN is posted at most <paramref name="attempts"/> times (default 3), the first
+    /// retry after <paramref name="delayMs"/> milliseconds (default 5000), doubled for each one after it.
+    /// </summary>
+    public As2Builder AsyncMdnRetry(int attempts, int delayMs)
+    {
+        _asyncMdnAttempts = attempts;
+        _asyncMdnRetryDelay = delayMs;
+        return this;
+    }
 
     /// <summary>Receive endpoint: a named IIdempotentRepository that remembers received Message-IDs, so a resend is not delivered twice.</summary>
     public As2Builder IdempotentRepository(string name) { _idempotentRepository = name; return this; }
+
+    /// <summary>
+    /// Receive endpoint, with an idempotent repository: milliseconds after which an unconfirmed claim of a Message-ID is
+    /// taken over (default 600000); a copy arriving while a younger claim is in flight is refused as busy.
+    /// </summary>
+    public As2Builder InFlightClaimTimeout(int milliseconds) { _inFlightClaimTimeout = milliseconds; return this; }
 
     /// <summary>Receive endpoint: hand the payload to the route as a spooled <c>Stream</c> instead of <c>byte[]</c>.</summary>
     public As2Builder StreamBody(bool streamBody = true) { _streamBody = streamBody; return this; }
@@ -149,14 +176,18 @@ public sealed class As2Builder
         if (_useTls) Add("useTls", "true");
         if (_sslCertPath is not null) Add("sslCertPath", _sslCertPath);
         if (_sslCertPassword is not null) Add("sslCertPassword", _sslCertPassword);
-        if (_maxConcurrentRequests > 0) Add("maxConcurrentRequests", _maxConcurrentRequests.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        if (_requestQueueLimit > 0) Add("requestQueueLimit", _requestQueueLimit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (_maxConcurrentRequests is { } max) Add("maxConcurrentRequests", max.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (_requestQueueLimit is { } queue) Add("requestQueueLimit", queue.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (_rejectStatusCode is { } rsc) Add("rejectStatusCode", rsc.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (_retryAfterSeconds is { } ras) Add("retryAfterSeconds", ras.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (_maxRequestBodySize is { } mrb) Add("maxRequestBodySize", mrb.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (_maxDecompressedSize is { } mds) Add("maxDecompressedSize", mds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (_asyncMdnPoolSize is { } amp) Add("asyncMdnPoolSize", amp.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (_asyncMdnAttempts is { } ama) Add("asyncMdnAttempts", ama.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (_asyncMdnRetryDelay is { } amd) Add("asyncMdnRetryDelay", amd.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (_streamBody) Add("streamBody", "true");
         if (_idempotentRepository is not null) Add("idempotentRepository", _idempotentRepository);
+        if (_inFlightClaimTimeout is { } ict) Add("inFlightClaimTimeout", ict.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (AsMdnReceiver) Add("mode", "mdn");
         return sb.ToString();
     }

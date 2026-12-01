@@ -1,7 +1,7 @@
 namespace redb.Route.Tests.Sql.E2E.Infrastructure;
 
 /// <summary>
-/// MySQL 8.4 through MySqlConnector (tier 2). Container <c>route-mysql</c>, compose in <c>C:\Work\yaml\mysql</c>, brought up
+/// MySQL 8.4 through MySqlConnector (tier 2). Container <c>route-mysql</c>, profile <c>mysql</c> of <c>docker-compose.tests.yml</c>, brought up
 /// for a run and removed after it.
 /// </summary>
 public sealed class MySqlE2EProvider : MySqlFamilyE2EProvider

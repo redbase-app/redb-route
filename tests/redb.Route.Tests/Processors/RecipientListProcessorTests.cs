@@ -208,4 +208,19 @@ public class RecipientListProcessorTests
         var act = () => new RecipientListProcessor(Substitute.For<IRouteContext>(), null!);
         act.Should().Throw<ArgumentNullException>().WithParameterName("recipientListFactory");
     }
+
+    /// <summary>Each copy carries the recipient it goes to, as Camel's <c>CamelRecipientListEndpoint</c>.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Process_PublishesRecipientListEndpoint(bool parallel)
+    {
+        var (context, received) = SetupContext("seda://a", "seda://b");
+        var processor = new RecipientListProcessor(context, _ => new[] { "seda://a", "seda://b" }, parallelProcessing: parallel);
+
+        await processor.Process(new Exchange(new Message("data")));
+
+        received["seda://a"].Single().GetProperty<string>(ExchangePropertyKeys.RecipientListEndpoint).Should().Be("seda://a");
+        received["seda://b"].Single().GetProperty<string>(ExchangePropertyKeys.RecipientListEndpoint).Should().Be("seda://b");
+    }
 }

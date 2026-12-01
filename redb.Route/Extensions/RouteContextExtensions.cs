@@ -1,5 +1,7 @@
 using System.Reflection;
+using Microsoft.Extensions.Logging;
 using redb.Route.Abstractions;
+using redb.Route.Components;
 
 namespace redb.Route.Extensions;
 
@@ -72,7 +74,9 @@ public static class RouteContextExtensions
     /// <summary>
     /// Scans the specified assemblies for concrete <see cref="IComponent"/> implementations
     /// and registers any that are not already present in the context.
-    /// Components must have a public parameterless constructor.
+    /// A component is created with a public constructor callable without arguments: none at all, or only optional ones,
+    /// called with their defaults (the rule the XML catalog follows too). A component without one, or whose constructor
+    /// throws, is left out with a warning naming it; register it with <c>AddComponent</c>.
     /// </summary>
     /// <param name="context">The route context to register components in.</param>
     /// <param name="assemblies">One or more assemblies to scan.</param>
@@ -81,7 +85,7 @@ public static class RouteContextExtensions
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var componentType = typeof(IComponent);
+        var logger = context.GetService<ILoggerFactory>()?.CreateLogger("redb.Route.AddComponents");
 
         foreach (var assembly in assemblies)
         {
@@ -96,22 +100,11 @@ public static class RouteContextExtensions
                 types = ex.Types.Where(t => t is not null).ToArray()!;
             }
 
-            foreach (var type in types)
+            var components = ComponentConstruction.Create(types, (type, reason) => logger?.LogWarning(
+                "AddComponents: {Type} is not registered: {Reason}; register it with AddComponent", type.FullName, reason));
+
+            foreach (var component in components)
             {
-                if (!componentType.IsAssignableFrom(type) || type.IsAbstract || type.IsInterface)
-                    continue;
-
-                IComponent component;
-                try
-                {
-                    component = (IComponent)Activator.CreateInstance(type)!;
-                }
-                catch
-                {
-                    // Skip types that cannot be instantiated (e.g. require constructor args)
-                    continue;
-                }
-
                 if (context.HasComponent(component.Scheme))
                     continue;
 

@@ -16,7 +16,7 @@ namespace redb.Route.Tests.Soap;
 /// Both halves are proven: our <c>multipart/related</c> parser lifts the foreign stack's inbound XOP
 /// attachment, and the foreign client parses the MTOM attachment our consumer returns. GATED
 /// (<c>Category=Interop</c>): no-ops unless the Node container answers on 127.0.0.1:18060. See
-/// <c>C:\Work\yaml\soap</c>.
+/// profile <c>soap</c> of <c>docker-compose.tests.yml</c>.
 /// </summary>
 [Trait("Category", "Interop")]
 public class SoapMtomInteropTests

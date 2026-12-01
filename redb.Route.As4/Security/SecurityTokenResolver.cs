@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Xml;
+using redb.Route.Serialization;
 
 namespace redb.Route.As4.Security;
 
@@ -106,11 +107,7 @@ internal static class SecurityTokenResolver
         if (valueType != WsSecurityNames.X509V3)
             throw new CryptographicException($"wsse:BinarySecurityToken of type '{valueType}' is not an X.509 v3 certificate.");
         var der = Base64(token);
-#if NET9_0_OR_GREATER
         return X509CertificateLoader.LoadCertificate(der);
-#else
-        return new X509Certificate2(der);
-#endif
     }
 
     /// <summary>
@@ -156,18 +153,28 @@ internal static class SecurityTokenResolver
     /// <summary>
     /// The base64 content of a security element. Malformed base64 is a security failure of the message, refused
     /// like any other (<see cref="CryptographicException"/>), not an unexpected failure of the receiver.
+    /// <para>
+    /// A value whose last character carries non-zero unused bits (<c>YR==</c> where an encoder writes <c>YQ==</c>) is
+    /// malformed too: XML Schema <c>base64Binary</c> forbids that spelling and .NET 11 refuses it, so it is refused on
+    /// every runtime and the receiver answers the same whatever it runs on.
+    /// </para>
     /// </summary>
     public static byte[] Base64(XmlElement element)
     {
+        var text = element.InnerText.Trim();
+        if (Base64Text.HasUnusedBitsSet(text))
+            throw NotBase64(element);
         try
         {
-            return Convert.FromBase64String(element.InnerText.Trim());
+            return Convert.FromBase64String(text);
         }
         catch (FormatException)
         {
-            throw new CryptographicException($"{element.Name} is not valid base64.");
+            throw NotBase64(element);
         }
     }
+
+    private static CryptographicException NotBase64(XmlElement element) => new($"{element.Name} is not valid base64.");
 
     /// <summary>The element named <paramref name="localName"/> in <paramref name="ns"/> with <c>wsu:Id</c> (or <c>Id</c>) <paramref name="id"/>.</summary>
     public static XmlElement? FindById(XmlDocument document, string id, string localName, string ns)

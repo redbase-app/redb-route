@@ -76,8 +76,10 @@ public sealed class RedbConversationStore : IConversationStore
     /// chosen per exchange (<c>?redb=</c> → <c>LlmKeys.RedbName</c>), so a cache
     /// keyed by conversation id alone would hand back an id resolved in database A
     /// while the call runs against database B.
+    /// <para>Without an exchange the call gets a scope of its own in <paramref name="owned"/>, for the caller to dispose,
+    /// so concurrent calls do not share the context's single instance and its one connection.</para>
     /// </summary>
-    private (IRedbService Redb, string Name) Resolve(IExchange? exchange)
+    private (IRedbService Redb, string Name) Resolve(IExchange? exchange, out RedbScope? owned)
     {
         var name = _defaultRedbName;
         if (exchange is not null
@@ -87,7 +89,13 @@ public sealed class RedbConversationStore : IConversationStore
             name = s;
         }
         var effective = name ?? string.Empty;
-        return (_context.GetRedbService(effective, exchange), effective);
+        if (exchange is not null)
+        {
+            owned = null;
+            return (_context.GetRedbService(effective, exchange), effective);
+        }
+        owned = _context.CreateRedbScope(name);
+        return (owned.Service, effective);
     }
 
     // NUL separator: instance name and conversation id are both opaque caller
@@ -107,7 +115,9 @@ public sealed class RedbConversationStore : IConversationStore
         IExchange? exchange = null,
         CancellationToken ct = default)
     {
-        var (redb, redbName) = Resolve(exchange);
+        var (redb, redbName) = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         var rootId = await GetOrCreateRootIdAsync(redb, redbName, conversationId, ct).ConfigureAwait(false);
 
@@ -206,7 +216,9 @@ public sealed class RedbConversationStore : IConversationStore
     public async Task<IReadOnlyList<ConversationMessage>> LoadPathAsync(
         string conversationId, string? leafId = null, IExchange? exchange = null, CancellationToken ct = default)
     {
-        var (redb, redbName) = Resolve(exchange);
+        var (redb, redbName) = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         var rootId = await GetOrCreateRootIdAsync(redb, redbName, conversationId, ct).ConfigureAwait(false);
 
@@ -267,7 +279,9 @@ public sealed class RedbConversationStore : IConversationStore
 
     private async Task<List<ConversationMessage>> LoadAllMessagesAsync(string conversationId, IExchange? exchange)
     {
-        var (redb, redbName) = Resolve(exchange);
+        var (redb, redbName) = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         var rootId = await GetOrCreateRootIdAsync(redb, redbName, conversationId, CancellationToken.None).ConfigureAwait(false);
         var rootObj = await redb.LoadAsync<ConversationProps>(rootId).ConfigureAwait(false);

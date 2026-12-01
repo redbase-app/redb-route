@@ -151,6 +151,30 @@ public class As2ReceiveSecurityTests
     }
 
     [Theory]
+    [InlineData("КОМПАНИЯ", false)]
+    [InlineData("US\tEAST", false)]
+    [InlineData("café", false)]
+    [InlineData("US EAST", true)]
+    [InlineData("a\"b\\c", true)]
+    public void As2Identifier_IsCheckedWhenTheAgreementIsValidated(string name, bool valid)
+    {
+        // RFC 4130 §6.2: 1 to 128 printable ASCII characters; refused when the endpoint starts, not at send time.
+        var validate = () => Receiver(f => f.As2From = name).Validate("recv");
+        if (valid) validate.Should().NotThrow();
+        else validate.Should().Throw<InvalidOperationException>().WithMessage("*As2From*not an AS2 identifier*");
+    }
+
+    [Theory]
+    [InlineData(128, true)]
+    [InlineData(129, false)]
+    public void As2Identifier_IsAtMost128Characters(int length, bool valid)
+    {
+        var validate = () => Receiver(f => f.As2To = new string('A', length)).Validate("recv");
+        if (valid) validate.Should().NotThrow();
+        else validate.Should().Throw<InvalidOperationException>().WithMessage("*As2To*not an AS2 identifier*");
+    }
+
+    [Theory]
     [InlineData("US", "US")]
     [InlineData("0123456780000", "0123456780000")]
     [InlineData("as2_company!#~", "as2_company!#~")]

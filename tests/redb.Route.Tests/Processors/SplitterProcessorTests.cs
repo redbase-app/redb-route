@@ -25,30 +25,76 @@ public class SplitterProcessorTests
         parts.Should().Equal("a", "b", "c");
     }
 
-    /// <summary>Split metadata headers are set correctly.</summary>
+    /// <summary>Split metadata are exchange properties of each part, as Camel's, never message headers.</summary>
     [Fact]
-    public async Task Process_SetsSplitMetadataHeaders()
+    public async Task Process_SetsSplitMetadataProperties()
     {
         var indices = new List<int>();
         var sizes = new List<int>();
         var completes = new List<bool>();
+        var correlationIds = new List<string?>();
+        var metadataHeaders = new List<string>();
 
         var target = new DelegateProcessor(ex =>
         {
-            indices.Add((int)ex.In.Headers["CamelSplitIndex"]!);
-            sizes.Add((int)ex.In.Headers["CamelSplitSize"]!);
-            completes.Add((bool)ex.In.Headers["CamelSplitComplete"]!);
+            indices.Add(ex.GetProperty<int>(ExchangePropertyKeys.SplitIndex));
+            sizes.Add(ex.GetProperty<int>(ExchangePropertyKeys.SplitSize));
+            completes.Add(ex.GetProperty<bool>(ExchangePropertyKeys.SplitComplete));
+            correlationIds.Add(ex.GetProperty<string>(ExchangePropertyKeys.CorrelationId));
+            metadataHeaders.AddRange(ex.In.Headers.Keys.Where(k => k.StartsWith("Camel", StringComparison.Ordinal)));
         });
 
         var splitter = new SplitterProcessor(
             ex => ((IEnumerable<object?>)ex.In.Body!),
             target);
 
-        await splitter.Process(new Exchange(new Message(new object[] { 1, 2, 3 })));
+        var parent = new Exchange(new Message(new object[] { 1, 2, 3 }));
+        await splitter.Process(parent);
 
         indices.Should().Equal(0, 1, 2);
         sizes.Should().OnlyContain(s => s == 3);
         completes.Should().Equal(false, false, true);
+        correlationIds.Should().OnlyContain(id => id == parent.ExchangeId);
+        metadataHeaders.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// An <see cref="IMessage"/> element becomes the part's message, as Camel's Message element: its own body, headers
+    /// and content type, none of the parent's headers; the part gets a copy, so the parent's collection is untouched.
+    /// </summary>
+    [Fact]
+    public async Task Process_MessageElement_BecomesThePartMessage_AsACopy()
+    {
+        var first = new Message("one") { ContentType = "text/plain" };
+        first.Headers["key"] = "k1";
+        var second = new Message(new byte[] { 2 });
+        second.Headers["key"] = "k2";
+
+        var seen = new List<(object? Body, string? Key, string? ContentType, bool HasParentHeader)>();
+        var target = new DelegateProcessor(ex =>
+        {
+            seen.Add((ex.In.Body, ex.In.GetHeader<string>("key"), ex.In.ContentType,
+                ex.In.Headers.ContainsKey("parent")));
+            ex.In.Body = "changed by the part";
+            ex.In.Headers["key"] = "changed";
+        });
+
+        var splitter = new SplitterProcessor(ex => (IEnumerable<object?>)ex.In.Body!, target);
+
+        var batch = new List<IMessage> { first, second };
+        var parentMessage = new Message(batch);
+        parentMessage.Headers["parent"] = "p";
+        await splitter.Process(new Exchange(parentMessage));
+
+        seen.Should().HaveCount(2);
+        seen[0].Should().Be(((object?)"one", "k1", "text/plain", false));
+        seen[1].Body.Should().BeEquivalentTo(new byte[] { 2 });
+        seen[1].Key.Should().Be("k2");
+        seen[1].HasParentHeader.Should().BeFalse();
+
+        first.Body.Should().Be("one");
+        first.Headers["key"].Should().Be("k1");
+        second.Headers["key"].Should().Be("k2");
     }
 
     /// <summary>Original headers are copied to split exchanges.</summary>

@@ -113,7 +113,7 @@ public class As2TracingTests
         (await trap.HitAsync(TimeSpan.FromSeconds(5))).Should().BeTrue();
         trap.Requests.TryPeek(out var hit);
         var send = probe.Activities.Single(a => a.Kind == ActivityKind.Client);
-        hit.Headers["traceparent"].Should().Be($"00-{send.TraceId}-{send.SpanId}-01");
+        hit.Headers["traceparent"].Should().Be($"00-{send.TraceId}-{send.SpanId}-{(int)send.ActivityTraceFlags:x2}");
     }
 
     [Fact]

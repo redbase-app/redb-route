@@ -7,7 +7,7 @@ namespace redb.Route.Tests.Kafka;
 /// <summary>
 /// What crosses a Kafka record today, producer to consumer: pinned before the header filter strategy
 /// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md) takes the rule over, so the transport's default keeps it exactly.
-/// The producer sends every exchange header but its own <c>redbKafka.*</c>, as text; the consumer takes every record
+/// The producer sends every exchange header but the Camel* and kafka.* ones (Camel's strategy), as text; the consumer takes every record
 /// header back, as text. A control header of another transport (<c>redbHttp.Method</c>) and a credential cross too.
 /// </summary>
 [Trait("Category", "Integration")]
@@ -33,7 +33,9 @@ public sealed class KafkaHeaderMappingCharacterizationTests
         exchange.In.Headers["X-Null"] = null;
         exchange.In.Headers["Authorization"] = "Bearer secret";
         exchange.In.Headers["redbHttp.Method"] = "DELETE";
-        exchange.In.Headers[KafkaHeaders.Prefix + "Custom"] = "own";
+        exchange.In.Headers["CamelCustom"] = "camel";
+        exchange.In.Headers["kafka.custom"] = "kafka";
+        exchange.In.Headers[KafkaHeaders.PartitionKey] = 0;
         var producer = ctx.GetEndpoint($"kafka://{topic}?brokers={Brokers}").CreateProducer();
         await producer.Start();
         await producer.Process(exchange);
@@ -46,7 +48,9 @@ public sealed class KafkaHeaderMappingCharacterizationTests
         headers["X-Null"].Should().Be("", "a null value crosses as an empty value, it is not skipped");
         headers["Authorization"].Should().Be("Bearer secret", "nothing filters a credential");
         headers["redbHttp.Method"].Should().Be("DELETE", "a control header of another transport crosses (finding 3.1)");
-        headers.Should().NotContainKey(KafkaHeaders.Prefix + "Custom", "the producer keeps its own redbKafka.* back");
+        headers.Should().NotContainKey("CamelCustom", "Camel* headers stay off the record, as Camel's strategy keeps them");
+        headers.Should().NotContainKey("kafka.custom", "kafka.* headers stay off the record too");
+        headers.Should().NotContainKey(KafkaHeaders.PartitionKey, "the producer's own CamelKafka* headers never reach the next hop");
         headers[KafkaHeaders.Topic].Should().Be(topic, "the consumer adds its own metadata");
     }
 }

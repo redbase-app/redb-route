@@ -10,8 +10,8 @@ namespace redb.Route.Tests.As4;
 
 /// <summary>
 /// Ф9, live against a second, independent MSH: Harmony Access Point 2.6.2 (NIIS), whose MSH is Domibus 5.1 — the
-/// eDelivery reference implementation. The stand runs on the shared server (C:\Work\yaml\as4\harmony\README.md) and is
-/// reached through SSH tunnels: 127.0.0.1:18480 is Harmony (18080 on the server), and Harmony reaches our receiver on 15090 through the
+/// eDelivery reference implementation. The stand runs on the stand server (its README.md next to its compose file) and
+/// is reached through SSH tunnels: 127.0.0.1:18480 is Harmony (18080 on the server), and Harmony reaches our receiver on 15090 through the
 /// reverse tunnel. Skipped when the tunnel is down, unless <c>REDB_AS4_INTEROP=1</c>.
 /// </summary>
 public class As4HarmonyLiveTests
@@ -49,7 +49,7 @@ public class As4HarmonyLiveTests
         exchange.Out!.GetHeader<bool>(As4Headers.ReceiptValid).Should().BeTrue("Harmony's receipt is signed and names our digests");
         var messageId = exchange.In.GetHeader<string>(As4Headers.MessageId)!;
         using var harmony = await HarmonyClient.LoginAsync();
-        (await harmony.StatusAsync(messageId)).Should().Be("RECEIVED");
+        await harmony.ShouldHaveReceivedAsync(messageId);
     }
 
     [As4LiveFact(HarmonyPort)]
@@ -64,7 +64,7 @@ public class As4HarmonyLiveTests
 
         exchange.Out!.GetHeader<bool>(As4Headers.ReceiptValid).Should().BeTrue();
         using var harmony = await HarmonyClient.LoginAsync();
-        (await harmony.StatusAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!)).Should().Be("RECEIVED");
+        await harmony.ShouldHaveReceivedAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!);
     }
 
     [As4LiveFact(HarmonyPort)]
@@ -146,7 +146,7 @@ public class As4HarmonyLiveTests
 
         exchange.Out!.GetHeader<bool>(As4Headers.ReceiptValid).Should().BeTrue("Harmony's receipt names the digests of every part");
         using var harmony = await HarmonyClient.LoginAsync();
-        (await harmony.StatusAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!)).Should().Be("RECEIVED");
+        await harmony.ShouldHaveReceivedAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!);
     }
 
     [As4LiveFact(HarmonyPort)]
@@ -161,7 +161,7 @@ public class As4HarmonyLiveTests
 
         exchange.Out!.GetHeader<bool>(As4Headers.ReceiptValid).Should().BeTrue();
         using var harmony = await HarmonyClient.LoginAsync();
-        (await harmony.StatusAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!)).Should().Be("RECEIVED");
+        await harmony.ShouldHaveReceivedAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!);
     }
 
     [As4LiveFact(HarmonyPort)]
@@ -175,7 +175,7 @@ public class As4HarmonyLiveTests
 
         exchange.Out!.GetHeader<bool>(As4Headers.ReceiptValid).Should().BeTrue();
         using var harmony = await HarmonyClient.LoginAsync();
-        (await harmony.StatusAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!)).Should().Be("RECEIVED");
+        await harmony.ShouldHaveReceivedAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!);
     }
 
     [As4LiveTheory(HarmonyPort)]
@@ -233,7 +233,7 @@ public class As4HarmonyLiveTests
 
         exchange.Out!.GetHeader<bool>(As4Headers.ReceiptValid).Should().BeTrue();
         using var harmony = await HarmonyClient.LoginAsync();
-        (await harmony.StatusAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!)).Should().Be("RECEIVED");
+        await harmony.ShouldHaveReceivedAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!);
     }
 
     [As4LiveFact(HarmonyPort)]
@@ -278,7 +278,7 @@ public class As4HarmonyLiveTests
 
         exchange.Out!.GetHeader<bool>(As4Headers.ReceiptValid).Should().BeTrue();
         using var harmony = await HarmonyClient.LoginAsync();
-        (await harmony.StatusAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!)).Should().Be("RECEIVED");
+        await harmony.ShouldHaveReceivedAsync(exchange.In.GetHeader<string>(As4Headers.MessageId)!);
     }
 
     // ── Fixtures ─────────────────────────────────────────────────────────────
@@ -379,6 +379,13 @@ public class As4HarmonyLiveTests
                 await Task.Delay(TimeSpan.FromMilliseconds(250));
             }
         }
+
+        /// <summary>
+        /// Asserts that Domibus logged <paramref name="messageId"/> as received. The failure names the message id, so the
+        /// message can be looked up in Harmony's log afterwards.
+        /// </summary>
+        public async Task ShouldHaveReceivedAsync(string messageId) =>
+            (await StatusAsync(messageId)).Should().Be("RECEIVED", $"Harmony's message log should hold {messageId} as received");
 
         private async Task<HttpResponseMessage> PostJsonAsync(string path, object body)
         {

@@ -37,6 +37,7 @@ public sealed class RedisEndpoint : EndpointBase<RedisEndpointOptions>, IDisposa
     {
         Logger = component.Logger;
         (OperationType, Resource) = ParsePath(uri.Path);
+        options.ResolveBatch(EndpointUri.Sanitize(uri.BaseKey), OperationType);
 
         // Apply resource to the correct option field based on operation type
         if (IsPubSubOperation(OperationType) && string.IsNullOrEmpty(options.Channel))
@@ -134,7 +135,7 @@ public sealed class RedisEndpoint : EndpointBase<RedisEndpointOptions>, IDisposa
             _connection = null;
         }
 
-        Logger?.LogInformation("Redis endpoint stopped: {Uri}", Uri);
+        Logger?.LogInformation("Redis endpoint stopped: {Uri}", EndpointUri.ForLog(Uri.ToString(), Logger));
     }
 
     /// <inheritdoc />

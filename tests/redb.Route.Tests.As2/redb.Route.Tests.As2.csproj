@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <Compile Include="../Shared/TestPorts.cs" Link="Shared/TestPorts.cs" />
+    <Compile Include="../Shared/TestStand.cs" Link="Shared/TestStand.cs" />
     <!-- The span filter of the core telemetry tests: a test sees only the spans of its own endpoints. -->
     <Compile Include="../redb.Route.Tests/Telemetry/RouteTelemetryProbe.cs" Link="Shared/RouteTelemetryProbe.cs" />
   </ItemGroup>

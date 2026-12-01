@@ -37,22 +37,21 @@ internal sealed class StreamingSplitterProcessor : IProcessor
         var index = 0;
         Exception? firstException = null;
 
-        await foreach (var part in _splitter(exchange).WithCancellation(ct).ConfigureAwait(false))
+        // One part is read ahead: whether a part is the last one (CamelSplitComplete) is known only once the next
+        // read finds nothing, as Camel's streaming split asks its iterator.
+        await using var parts = _splitter(exchange).WithCancellation(ct).ConfigureAwait(false).GetAsyncEnumerator();
+        var hasPart = await parts.MoveNextAsync();
+
+        while (hasPart)
         {
             if (exchange.IsStopped) break;
 
-            var splitMessage = new Message(part);
+            var part = parts.Current;
+            hasPart = await parts.MoveNextAsync();
+            var complete = !hasPart;
 
-            // Copy headers from original
-            foreach (var header in exchange.In.Headers)
-                splitMessage.Headers[header.Key] = header.Value;
-            // and the attachments, as Camel's split copies the exchange: every part carries them, content shared.
-            MessageAttachments.CopyInto(exchange.In, splitMessage);
-
-            // Set split metadata headers (Camel-compatible)
-            splitMessage.Headers["CamelSplitIndex"] = index;
-
-            var splitExchange = exchange.CreateLinkedChild(splitMessage);
+            var splitExchange = SplitterProcessor.CreateSplitExchange(
+                exchange, part, index, complete ? index + 1 : null, complete, linked: true);
 
             try
             {
@@ -80,7 +79,7 @@ internal sealed class StreamingSplitterProcessor : IProcessor
             index++;
         }
 
-        exchange.Properties["CamelSplitSize"] = index;
+        exchange.Properties[ExchangePropertyKeys.SplitSize] = index;
         ProcessorMetrics.SplitterParts.Add(index);
 
         if (firstException != null && _stopOnException)

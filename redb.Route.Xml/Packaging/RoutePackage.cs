@@ -1540,9 +1540,9 @@ public static partial class RoutePackage
                 return;
             if (typeResolver(optionsTypeName) is not { } optionsType)
                 return;
-            var writable = optionsType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Where(p => p.CanWrite)
-                .Select(p => p.Name)
+            // As the binder names them: a member of an option group is Group.Member.
+            var writable = EndpointOptions.BindableOptions(optionsType)
+                .Select(o => o.Name)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var unknown = written.Where(k => !writable.Contains(k)).ToList();
             if (unknown.Count == 0)

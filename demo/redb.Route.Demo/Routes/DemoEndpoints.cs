@@ -41,7 +41,7 @@ internal static class DemoEndpoints
 
     // ── File (snapshot via WireTap) ─────────────────────────────────────────
     public const string FileWireTap =
-        "file:///C:/Work/cp_tmp/redb.Route.Demo/output?fileName=${header.traceId}.json&autoCreate=true";
+        "file://output?fileName=${header.traceId}.json&autoCreate=true";
 
     // ── SQL ─────────────────────────────────────────────────────────────────
     public const string SqlInsert =

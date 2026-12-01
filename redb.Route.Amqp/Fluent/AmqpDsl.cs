@@ -7,11 +7,11 @@ namespace redb.Route.Amqp;
 /// <summary>
 /// Fluent API for AMQP 1.0 endpoints.
 /// <example><code>
-/// .From(Amqp.Address("orders").Host("broker1").User("admin").Password("secret"))
-/// .To(Amqp.Address("notifications").Host("broker1").MessageDurable())
+/// .From(AmqpDsl.Address("orders").Host("broker1").User("admin").Password("secret"))
+/// .To(AmqpDsl.Address("notifications").Host("broker1").MessageDurable())
 /// </code></example>
 /// </summary>
-public static class Amqp
+public static class AmqpDsl
 {
     /// <summary>Creates an AMQP endpoint for the given address (terminus name).</summary>
     public static AmqpBuilder Address(string name) => new(name);
@@ -59,6 +59,12 @@ public sealed class AmqpBuilder
     private string? _subject;
     private string? _groupId;
     private bool _replyTo;
+    private bool _preserveMessageQos;
+    private bool _disableReplyTo;
+    private bool _batching;
+    private int? _maxBatchMessages;
+    private int? _pollTimeoutMs;
+    private int? _batchingIntervalMs;
     private int? _timeout;
     private bool? _transacted;
     private bool _localTransactions;
@@ -176,6 +182,27 @@ public sealed class AmqpBuilder
     /// <summary>Enable request-reply with dynamic reply-to address.</summary>
     public AmqpBuilder ReplyTo() { _replyTo = true; return this; }
 
+    /// <summary>
+    /// Keep the reply-to headers as the reply-to of an ordinary send (Apache Camel <c>preserveMessageQos</c>); without it a
+    /// forwarded sender's reply-to is not carried on.
+    /// </summary>
+    public AmqpBuilder PreserveMessageQos() { _preserveMessageQos = true; return this; }
+
+    /// <summary>The consumer ignores a delivery's reply-to (Apache Camel <c>disableReplyTo</c>): no reply, and a batch takes it.</summary>
+    public AmqpBuilder DisableReplyTo() { _disableReplyTo = true; return this; }
+
+    /// <summary>Batch mode (<c>batching=true</c>): the route gets the deliveries as a <c>List&lt;IMessage&gt;</c>.</summary>
+    public AmqpBuilder Batching() { _batching = true; return this; }
+
+    /// <summary>Largest number of deliveries in a batch (<c>maxBatchMessages</c>, default and maximum <c>credit</c>).</summary>
+    public AmqpBuilder MaxBatchMessages(int max) { _maxBatchMessages = max; return this; }
+
+    /// <summary>Batch mode: the idle timeout in milliseconds, restarted by every delivery (<c>pollTimeoutMs</c>, default 1000).</summary>
+    public AmqpBuilder PollTimeoutMs(int ms) { _pollTimeoutMs = ms; return this; }
+
+    /// <summary>Batch mode: the hard limit in milliseconds since a batch's first delivery (<c>batchingIntervalMs</c>).</summary>
+    public AmqpBuilder BatchingIntervalMs(int ms) { _batchingIntervalMs = ms; return this; }
+
     /// <summary>Operation timeout in seconds. Default 30.</summary>
     public AmqpBuilder Timeout(int seconds) { _timeout = seconds; return this; }
 
@@ -271,6 +298,12 @@ public sealed class AmqpBuilder
         AppendIf("subject", _subject);
         AppendIf("groupId", _groupId);
         AppendBool("replyTo", _replyTo);
+        AppendBool("preserveMessageQos", _preserveMessageQos);
+        AppendBool("disableReplyTo", _disableReplyTo);
+        AppendBool("batching", _batching);
+        AppendInt("maxBatchMessages", _maxBatchMessages);
+        AppendInt("pollTimeoutMs", _pollTimeoutMs);
+        AppendInt("batchingIntervalMs", _batchingIntervalMs);
         AppendInt("timeout", _timeout);
         if (_transacted is { } transacted) Append("transacted", transacted ? "true" : "false");
         if (_localTransactions) Append("localTransactions", "true");

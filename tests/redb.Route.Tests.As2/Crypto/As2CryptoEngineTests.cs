@@ -156,9 +156,7 @@ public class As2CryptoEngineTests
         var req = new CertificateRequest($"CN={cn}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certWithKey = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(10));
 
-#pragma warning disable SYSLIB0057 // byte[] ctor is obsolete on net9+ but not net8; suppress across TFMs
-        using var publicOnly = new X509Certificate2(certWithKey.Export(X509ContentType.Cert));
-#pragma warning restore SYSLIB0057
+        using var publicOnly = X509CertificateLoader.LoadCertificate(certWithKey.Export(X509ContentType.Cert));
         return publicOnly.CopyWithPrivateKey(rsa);
     }
 }

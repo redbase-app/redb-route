@@ -254,7 +254,7 @@ internal static partial class CoreContributions
             var uri = StructuredEndpoint.Resolve(e, ctx, out var position);
             if (uri is null) return cur;
             ctx.NoteEndpointUri(position, uri);
-            return cur.WireTap(uri);
+            return cur.WireTap(uri, ctx.Attr(e, "executorService"));
         }),
         Step("validate", (e, cur, ctx) =>
         {

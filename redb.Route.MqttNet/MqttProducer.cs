@@ -289,7 +289,8 @@ internal sealed class MqttProducer : ConnectableProducer
                 ClientId = _options.ClientId,
                 UseTls = _options.UseTls,
                 KeepAlive = _options.KeepAlive,
-                CleanSession = _options.CleanSession
+                CleanSession = _options.CleanSession,
+                SessionExpiryInterval = _options.SessionExpiryInterval
             };
         }
 

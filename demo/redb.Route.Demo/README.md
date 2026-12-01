@@ -120,7 +120,7 @@ POST /api/demo
         │    └─ CommitTransaction
         │
         ├─ WireTap → kafka://demo-audit
-        ├─ WireTap → file:///output/{traceId}.json
+        ├─ WireTap → file://output/{traceId}.json
         ├─ WireTap → vm://audit-log
         ├─ WireTap → direct://demo-redis-pub
         ├─ WireTap → direct://demo-mqtt-pub

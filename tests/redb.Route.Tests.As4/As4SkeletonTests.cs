@@ -572,8 +572,6 @@ public class As4SkeletonTests
         return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
     }
 
-#pragma warning disable SYSLIB0057 // net8.0 is a target framework; X509CertificateLoader is net9+.
     private static X509Certificate2 PublicOnly(X509Certificate2 certificate) =>
-        new(certificate.Export(X509ContentType.Cert));
-#pragma warning restore SYSLIB0057
+        X509CertificateLoader.LoadCertificate(certificate.Export(X509ContentType.Cert));
 }

@@ -14,9 +14,10 @@ namespace redb.Route.Amqp;
 
 /// <summary>
 /// AMQP 1.0 consumer. Receives messages via <see cref="ReceiverLink"/> with support for:
-/// concurrent processing, automatic/manual accept, and RPC reply.
+/// concurrent processing, automatic/manual accept, RPC reply, and batch mode (<c>batching=true</c>, see the
+/// <c>AmqpConsumer.Batch.cs</c> part).
 /// </summary>
-public sealed class AmqpConsumer : IConsumer
+public sealed partial class AmqpConsumer : IConsumer
 {
     private readonly AmqpEndpoint _endpoint;
     public IEndpoint Endpoint => _endpoint;
@@ -126,7 +127,9 @@ public sealed class AmqpConsumer : IConsumer
                     _address = address;
                 }
 
-                worker.Loop = Task.Run(() => ReceiveLoopAsync(worker, _cts.Token), _cts.Token);
+                worker.Loop = _options.Batch is { } batch
+                    ? Task.Run(() => BatchLoopAsync(worker, batch, _cts.Token), _cts.Token)
+                    : Task.Run(() => ReceiveLoopAsync(worker, _cts.Token), _cts.Token);
             }
         }
         catch
@@ -140,8 +143,8 @@ public sealed class AmqpConsumer : IConsumer
         }
 
         _logger?.LogInformation(
-            "AMQP consumer started: address={Address}, credit={Credit}, concurrent={Concurrent}",
-            _address, _options.Credit, workerCount);
+            "AMQP consumer started: address={Address}, credit={Credit}, concurrent={Concurrent}, batch={Batch}",
+            _address, _options.Credit, workerCount, _options.Batch?.MaxMessages);
     }
 
     /// <summary>The consumer as errors name it: its scheme and the address of its URI.</summary>
@@ -177,17 +180,36 @@ public sealed class AmqpConsumer : IConsumer
 
         // Close receivers BEFORE awaiting the loops — this unblocks ReceiveAsync (which doesn't
         // accept a CancellationToken). Then drain in-flight processing, then await the loops.
-        foreach (var w in _workers)
+        // Batch mode keeps the links open until the batches in flight are settled on them (the drain below), then closes
+        // them: a link receive cannot be cancelled, and closing the link ends it. The broker gives back the unsettled
+        // deliveries of a batch still being collected when its link detaches.
+        if (_options.Batch is null)
         {
-            if (w.Receiver is { IsClosed: false })
+            foreach (var w in _workers)
             {
-                try { await w.Receiver.CloseAsync().ConfigureAwait(false); }
-                catch (Exception ex) { _logger?.LogWarning(ex, "Error closing AMQP receiver link"); }
+                if (w.Receiver is { IsClosed: false })
+                {
+                    try { await w.Receiver.CloseAsync().ConfigureAwait(false); }
+                    catch (Exception ex) { _logger?.LogWarning(ex, "Error closing AMQP receiver link"); }
+                }
             }
         }
 
         // Step 2: drain in-flight processing
         await _drain.DrainAsync(ct, _logger, $"amqp:{_address}").ConfigureAwait(false);
+
+        // Batch mode: the batches in flight are settled; closing the links now ends a receive that is still waiting.
+        if (_options.Batch is not null)
+        {
+            foreach (var w in _workers)
+            {
+                if (w.Receiver is { IsClosed: false })
+                {
+                    try { await w.Receiver.CloseAsync().ConfigureAwait(false); }
+                    catch (Exception ex) { _logger?.LogWarning(ex, "Error closing AMQP receiver link"); }
+                }
+            }
+        }
 
         await StopWorkersAsync(ct).ConfigureAwait(false);
 
@@ -314,8 +336,8 @@ public sealed class AmqpConsumer : IConsumer
                 throw;
             }
 
-            // RPC reply
-            if (!string.IsNullOrEmpty(msg.Properties?.ReplyTo))
+            // RPC reply, unless disableReplyTo
+            if (!_options.DisableReplyTo && !string.IsNullOrEmpty(msg.Properties?.ReplyTo))
             {
                 await SendReplyAsync(worker.Session, exchange, msg.Properties.ReplyTo, msg.Properties.CorrelationId?.ToString())
                     .ConfigureAwait(false);
@@ -382,10 +404,29 @@ public sealed class AmqpConsumer : IConsumer
 
     private Exchange CreateExchange(AmqpMessage msg)
     {
-        var body = AmqpMessageHelper.ExtractBody(msg);
-        var routeMsg = new RouteMessage(body);
+        var routeMsg = new RouteMessage();
         var exchange = Exchange.Create(routeMsg, _endpoint.ScopeFactory);
+        FillMessage(msg, routeMsg, exchange);
 
+        // A delivery with a reply-to is a request, unless disableReplyTo (Camel's) says to ignore reply-to.
+        exchange.Pattern = !_options.DisableReplyTo && !string.IsNullOrEmpty(msg.Properties?.ReplyTo)
+            ? ExchangePattern.InOut
+            : ExchangePattern.InOnly;
+        return exchange;
+    }
+
+    /// <summary>One delivery as an element of a batch, built as a single delivery's message is.</summary>
+    private RouteMessage ToMessage(AmqpMessage msg, IExchange batch)
+    {
+        var routeMsg = new RouteMessage();
+        FillMessage(msg, routeMsg, batch);
+        return routeMsg;
+    }
+
+    /// <summary>The body and headers of a delivery: application properties as the strategy lets them in, the AMQP properties.</summary>
+    private void FillMessage(AmqpMessage msg, RouteMessage routeMsg, IExchange exchange)
+    {
+        routeMsg.Body = AmqpMessageHelper.ExtractBody(msg);
         AmqpMessageHelper.CopyApplicationProperties(msg, routeMsg, _headerFilter, exchange);
 
         // Standard AMQP properties → bare header names (self-documenting, round-trip via the producer);
@@ -434,13 +475,6 @@ public sealed class AmqpConsumer : IConsumer
             routeMsg.Headers[AmqpHeaders.DeliveryCount] = msg.Header.DeliveryCount;
             routeMsg.Headers[AmqpHeaders.FirstAcquirer] = msg.Header.FirstAcquirer;
         }
-
-        var pattern = string.IsNullOrEmpty(msg.Properties?.ReplyTo)
-            ? ExchangePattern.InOnly
-            : ExchangePattern.InOut;
-
-        exchange.Pattern = pattern;
-        return exchange;
     }
 
     // ── RPC reply ──

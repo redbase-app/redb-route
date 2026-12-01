@@ -1,4 +1,5 @@
 using redb.Route.Abstractions;
+using redb.Route.Batching;
 using redb.Route.Core;
 
 namespace redb.Route.IbmMq;
@@ -159,20 +160,89 @@ public sealed class IbmMqEndpointOptions : EndpointOptions
     /// <summary>MQGET wait interval in milliseconds. 0 = no wait. (default: 5000)</summary>
     public int WaitInterval { get; set; } = 5000;
 
-    /// <summary>Batch size for bulk receive. 0 = single message mode. (default: 0)</summary>
-    public int BatchSize { get; set; }
-
     /// <summary>
-    /// With <c>transacted=true</c>: a message backed out this many times (over the input queue's BOTHRESH) goes to the
-    /// backout queue instead of the route. 0, with BOTHRESH 0 too, is off.
+    /// With <c>transacted=true</c> or in batch mode: a message backed out this many times (over the input queue's BOTHRESH) goes to
+    /// <see cref="BackoutQueue"/> instead of the route, in the unit of work of its read. 0 = off.
     /// </summary>
     public int BackoutThreshold { get; set; }
 
     /// <summary>
-    /// Queue a poison message goes to, over the input queue's BOQNAME; without either, the queue manager's dead letter
-    /// queue.
+    /// Queue a poison message goes to (and, in batch mode, a request), over the input queue's BOQNAME; without either, the
+    /// queue manager's dead letter queue.
     /// </summary>
     public string? BackoutQueue { get; set; }
+
+    /// <summary>
+    /// Pause after a backout, in milliseconds (default 1000): once the consumer backs out a failed message
+    /// (<c>transacted=true</c>) or a failed batch, none of its workers starts another MQGET until the pause has passed,
+    /// so the message does not come straight back; IBM MQ itself does not delay a backed-out message. 0 = no pause, the
+    /// message is read again at once. Poll and batch modes; in listener mode the XMS client sets the tempo and the
+    /// option does not act. A worker already waiting in MQGET when another worker backs out is not held back. This
+    /// option is redb's addition: Apache Camel has no such option.
+    /// </summary>
+    public int BackoutDelay { get; set; } = 1000;
+
+    /// <summary>
+    /// Apache Camel <c>disableReplyTo</c>: the consumer does not act on a request's reply-to. It sends no reply, and a
+    /// batch consumer takes such a message into its batch instead of moving it to the backout queue.
+    /// </summary>
+    public bool DisableReplyTo { get; set; }
+
+    // ── Batch mode ──
+
+    /// <summary>
+    /// Batch mode (Apache Camel <c>batching</c>): the route gets one InOnly exchange whose body is a
+    /// <c>List&lt;IMessage&gt;</c> of up to <see cref="MaxBatchMessages"/> messages, read under syncpoint and committed
+    /// once after the route (backed out when it fails). Poll receive mode only.
+    /// </summary>
+    public bool Batching { get; set; }
+
+    /// <summary>Largest number of messages in a batch (default 100). Batch mode only.</summary>
+    public int? MaxBatchMessages { get; set; }
+
+    /// <summary>
+    /// Batch mode: a batch with messages is sent on once no message came for this many milliseconds, restarted by
+    /// every message (default 1000).
+    /// </summary>
+    public int PollTimeoutMs { get; set; } = 1000;
+
+    /// <summary>Batch mode: a batch is sent on once this many milliseconds have passed since its first message.</summary>
+    public int? BatchingIntervalMs { get; set; }
+
+    /// <summary>The default of <see cref="MaxBatchMessages"/>.</summary>
+    internal const int DefaultMaxBatchMessages = 100;
+
+    /// <summary>The batch options, or <c>null</c> outside batch mode. Set by <see cref="ResolveBatch"/>.</summary>
+    internal BatchOptions? Batch { get; private set; }
+
+    /// <summary>
+    /// Resolves the batch options. Fails, naming the endpoint, where batch mode cannot work: a batch option without
+    /// <c>batching=true</c>, a value out of range, <c>receiveMode=listener</c> (batches are read with MQGET under
+    /// syncpoint) and request-reply (<c>replyTo=true</c>: a batch is one-way). A batch also needs a backout or dead
+    /// letter queue, checked when the consumer starts (the queue's BOQNAME and the queue manager's DEADQ count).
+    /// </summary>
+    internal void ResolveBatch(string endpoint)
+    {
+        Batch = BatchOptions.Resolve(endpoint, Batching, MaxBatchMessages, PollTimeoutMs, BatchingIntervalMs,
+            DefaultMaxBatchMessages);
+        if (Batch is null)
+            return;
+        if (ReceiveMode == IbmMqReceiveMode.Listener)
+            throw new InvalidOperationException(
+                $"Endpoint '{endpoint}': batching=true cannot be combined with receiveMode=listener: a batch is read with " +
+                "MQGET under syncpoint and committed once. Use receiveMode=poll.");
+        if (ReplyTo)
+            throw new InvalidOperationException(
+                $"Endpoint '{endpoint}': batching=true cannot be combined with replyTo=true: a batch is one-way (InOnly) " +
+                "and nobody would answer a request in it.");
+    }
+
+    /// <inheritdoc />
+    protected override string? UnknownParameterHint(string name)
+        => name.Equals("batchSize", StringComparison.OrdinalIgnoreCase)
+            ? "'batchSize' did nothing and is gone; batch mode is batching=true with maxBatchMessages=N, read under " +
+              "syncpoint and committed once per batch."
+            : null;
 
     /// <summary>Message selector expression (for topic subscriptions).</summary>
     public string? Selector { get; set; }
@@ -228,8 +298,24 @@ public sealed class IbmMqEndpointOptions : EndpointOptions
     /// <summary>Enable request/reply pattern. (default: false)</summary>
     public bool ReplyTo { get; set; }
 
+    /// <summary>
+    /// Apache Camel <c>preserveMessageQos</c>: an ordinary (not request-reply) put keeps the <c>redbIbmMq.ReplyToQueue</c> and
+    /// <c>redbIbmMq.ReplyToQueueManager</c> headers as the message's reply-to. Off by default, as in Camel's JMS: a message
+    /// consumed with a sender's reply-to and forwarded to this endpoint does not carry that reply-to on, so no consumer
+    /// answers into a queue of another system. The correlation id is always carried.
+    /// </summary>
+    public bool PreserveMessageQos { get; set; }
+
     /// <summary>Reply-to queue name. If empty, uses dynamic/temporary reply queue.</summary>
     public string? ReplyToQueue { get; set; }
+
+    /// <summary>
+    /// Model queue of the temporary reply queue opened when <see cref="ReplyToQueue"/> is empty: IBM MQ's
+    /// <c>TEMPMODEL</c>, <c>temporaryModel</c> on its JMS connection factory. With <c>connectionFactory</c> set it is
+    /// taken from that factory (<see cref="IbmMqConnectionFactory.TemporaryModel"/>) instead.
+    /// (default: SYSTEM.DEFAULT.MODEL.QUEUE)
+    /// </summary>
+    public string TemporaryModel { get; set; } = IbmMqConnectionFactory.DefaultTemporaryModel;
 
     /// <summary>Reply-to queue manager. If empty, uses local queue manager.</summary>
     public string? ReplyToQueueManager { get; set; }
@@ -293,10 +379,15 @@ public sealed class IbmMqEndpointOptions : EndpointOptions
         if (WaitInterval < 0)
             throw new ArgumentException($"IBM MQ waitInterval must be >= 0, got: {WaitInterval}");
 
-        if (BatchSize < 0)
-            throw new ArgumentException($"IBM MQ batchSize must be >= 0, got: {BatchSize}");
+        if (BackoutDelay < 0)
+            throw new ArgumentException($"IBM MQ backoutDelay must be >= 0, got: {BackoutDelay}");
 
         if (Timeout < 1)
             throw new ArgumentException($"IBM MQ rpc timeout must be >= 1, got: {Timeout}");
+
+        // An IBM MQ object name: 1 to 48 characters.
+        if (string.IsNullOrWhiteSpace(TemporaryModel) || TemporaryModel.Length > 48)
+            throw new ArgumentException(
+                $"IBM MQ temporaryModel must be a queue name of 1 to 48 characters, got: '{TemporaryModel}'");
     }
 }

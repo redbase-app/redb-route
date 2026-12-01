@@ -25,13 +25,15 @@ public sealed class TelegramTraceTests
 {
     private const string Token = "123456:AAAA-Test_Token";
     private readonly long _chat = Random.Shared.NextInt64(1_000_000, long.MaxValue);
+    private readonly int _messageId = Random.Shared.Next(1_000_000, int.MaxValue);
 
+    // Spans are found by the message id: the chat id identifies a person and is not written to a span.
     private RouteTelemetryProbe Spans(ActivityKind kind)
-        => new(a => a.Kind == kind && Equals(a.GetTagItem("messaging.telegram.chat.id"), _chat));
+        => new(a => a.Kind == kind && Equals(a.GetTagItem("messaging.telegram.message.id"), _messageId));
 
     private TgMessage Incoming() => new()
     {
-        Id = 10,
+        Id = _messageId,
         Text = "hello",
         Chat = new Chat { Id = _chat, Type = ChatType.Private },
         From = new User { Id = 7, FirstName = "Ann" },
@@ -73,6 +75,8 @@ public sealed class TelegramTraceTests
         probe.Activities.Should().HaveCount(2);
         probe.Activities.Should().OnlyContain(a => a.ParentSpanId == default(ActivitySpanId),
             "an update carries no context, so its span starts a trace rather than joining the loop's");
+        probe.Activities.Should().OnlyContain(a => a.GetTagItem("messaging.telegram.chat.id") == null,
+            "the chat id identifies a person; a route that needs it adds it with SpanTag");
         RouteTelemetryProbe.Tag(probe.Activities[0], RouteTelemetryProbe.EndpointTag).Should().StartWith("telegram:");
     }
 
@@ -107,7 +111,7 @@ public sealed class TelegramTraceTests
     [Fact]
     public async Task Tracing_off_opens_no_span_on_either_side()
     {
-        using var probe = new RouteTelemetryProbe(a => Equals(a.GetTagItem("messaging.telegram.chat.id"), _chat));
+        using var probe = new RouteTelemetryProbe(a => Equals(a.GetTagItem("messaging.telegram.message.id"), _messageId));
         var (ctx, consumer) = await StartConsumer(_ => Task.CompletedTask, telemetry: false);
         using var outer = new Activity("caller").SetIdFormat(ActivityIdFormat.W3C).Start();
         using var sends = new RouteTelemetryProbe(a => a.Kind == ActivityKind.Producer && a.TraceId == outer.TraceId);
@@ -155,5 +159,7 @@ public sealed class TelegramTraceTests
         var send = sends.Activities.Should().ContainSingle().Subject;
         send.Status.Should().Be(ActivityStatusCode.Error);
         RouteTelemetryProbe.Tag(send, RouteTelemetryProbe.EndpointTag).Should().StartWith("telegram:");
+        send.GetTagItem("messaging.telegram.chat.id").Should().BeNull();
+        send.GetTagItem("messaging.destination.name").Should().BeNull("the destination of a send is the chat id");
     }
 }

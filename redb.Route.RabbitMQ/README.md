@@ -72,7 +72,7 @@ From("direct://notify")
 | **Recovery** | `.AutomaticRecovery()`, `.TopologyRecoveryEnabled()`, `.RecoveryInterval()`, `.Heartbeat()`, `.ConnectionTimeout()` |
 | **Exchange** | `.Exchange(name, type?)`, `.ExchangeDurable()`, `.ExchangeAutoDelete()`, `.Declare()` |
 | **Queue** | `.Durable()`, `.AutoDelete()`, `.Exclusive()`, `.RoutingKey()`, `.MaxLength()`, `.MaxLengthBytes()`, `.Overflow()`, `.QueueType()`, `.MaxPriority()` |
-| **Consumer** | `.ConcurrentConsumers()`, `.PrefetchCount()`, `.AckMode()`, `.Transacted()`, `.Mandatory()`, `.ReplyTo()`, `.Timeout()` |
+| **Consumer** | `.ConcurrentConsumers()`, `.PrefetchCount()`, `.AckMode()`, `.MaximumRetryAttempts()`, `.RetryDelay()`, `.RejectAndDontRequeue()`, `.DisableReplyTo()`, `.Batching()`, `.MaxBatchMessages()`, `.PollTimeoutMs()`, `.BatchingIntervalMs()`, `.Transacted()`, `.Mandatory()`, `.ReplyTo()`, `.PreserveMessageQos()`, `.Timeout()` |
 | **Message** | `.ContentType()`, `.MessageTtl()`, `.Expires()` |
 | **DLX** | `.DeadLetterExchange()`, `.DeadLetterRoutingKey()` |
 
@@ -92,13 +92,56 @@ deprecated feature.
   thread-safe. Keep `.PrefetchCount()` ≥ `N` so the broker keeps the parallel slots fed.
 - **`.AckMode(AckMode.Auto)`** (`ackMode=auto`) switches the consumer to broker-side auto-acknowledge
   (**at-most-once**): the broker settles each delivery on hand-off, so a failed turn does **not** requeue.
-  Default `ackMode=manual` (**at-least-once**: ack after a successful turn, nack-requeue on failure).
+  Default `ackMode=manual` (**at-least-once**: ack after a successful turn; a failed one is settled as in
+  [A failed message](#a-failed-message)).
   `ackMode=auto` cannot be combined with `.Transacted()`. The same option on every broker consumer.
+
+### A failed message
+
+As in Apache Camel's spring-rabbitmq, a delivery on which the route fails is tried again in the consumer:
+`maximumRetryAttempts` attempts in all, the first included (default 5), `retryDelay` milliseconds apart (default
+1000), each on a fresh exchange. A delivery that failed every attempt is then rejected without requeue
+(`rejectAndDontRequeue=true`, the default): the broker hands it to the queue's dead letter exchange when one is
+configured (`deadLetterExchange` and `deadLetterRoutingKey` with `declare=true`, or `x-dead-letter-exchange` on the
+queue), and drops it otherwise. `rejectAndDontRequeue=false` nacks it with requeue instead: the broker delivers it
+again and the attempts start over. A route error handler that handles the failure (`OnException(...).Handled(true)`,
+a dead letter channel) ends the attempts at once: the delivery is acknowledged. The consumer's own stop is not a
+failure: a delivery interrupted by it is requeued.
+
+### Batch mode
+
+`batching=true` makes the consumer hand the route one exchange per batch of deliveries, by the batch contract every
+broker of redb.Route follows:
+
+- `maxBatchMessages` caps the batch (default and maximum: `prefetchCount`, as the broker never hands over more
+  unacknowledged deliveries); `pollTimeoutMs` (default 1000) sends a batch on once no delivery came for that long,
+  restarted by every delivery; `batchingIntervalMs` sends it on once that long has passed since its first delivery.
+  A batch option without `batching=true`, a value out of range, `maxBatchMessages` above `prefetchCount` and
+  `batching=true` with `replyTo=true` fail the start.
+- The body is a `List<IMessage>`, one message per delivery with its own body, headers and `redbRmq.*` metadata, even
+  for a batch of one; the size is `body.Count`. `redbRmq.Exchange` and `redbRmq.RoutingKey` are set on the batch
+  message when every delivery agrees. The exchange is InOnly. `Split` over the body gives each part its delivery.
+- `concurrentConsumers` workers each collect and run one batch at a time; the deliveries the broker hands over
+  (`prefetchCount` at most) are shared among them.
+- Every delivery of the batch is acknowledged after the route. A failed batch follows the rule of a failed delivery
+  for every delivery in it: the batch is run again up to `maximumRetryAttempts`, `retryDelay` apart, then every
+  delivery is rejected without requeue, to the dead letter exchange (`rejectAndDontRequeue=false`: requeued).
+- A delivery with a reply-to cannot be answered from a one-way batch: it is not put into the batch but rejected at
+  once without requeue, with an error in the log and the endpoint statistics. `disableReplyTo=true` (Apache Camel's
+  name, single mode too) ignores senders' reply-to: such deliveries are batched and nobody replies.
+- A batch half collected when the consumer stops is not run: its deliveries are requeued, as are those still waiting.
+
+### A list body
+
+A list of `IMessage` (a batch consumer's body, for one) is sent element by element: each element is its own message
+with its own body and headers, none of the exchange's, routed by the endpoint's options resolved on that element. Each
+is this producer's single send, so a failure stops the list and the messages before it stay. A plain list (one whose
+text would be its type name) is refused, and so is any list at a request-reply producer (`replyTo=true`): split it.
 
 ## Transactions
 
-- **Consumer.** `.Transacted()` takes deliveries on a transacted channel: every ack, and every
-  nack that requeues a failed delivery, is followed by `tx.commit`, so the broker has applied it
+- **Consumer.** `.Transacted()` takes deliveries on a transacted channel: every ack, and every reject or
+  nack of a failed delivery, is followed by `tx.commit`, so the broker has applied it
   before the next delivery is settled. The acknowledgement belongs to the consumer, not to the
   route's `.Transacted()` block: it comes last, after the database and the deferred sends have
   committed. This works with `concurrentConsumers` above 1 as well.
@@ -120,6 +163,12 @@ See the framework-wide **Transactions** guide (`TRANSACTIONS.md` in the
 Exchange headers become AMQP headers of a published message and of an RPC reply, and the AMQP headers of a delivery
 or an RPC reply come back as exchange headers. A header named after a basic property (`MessageId`, `CorrelationId`,
 `ReplyTo`...) goes into that property instead; `redbRmq.*` headers are exchange metadata and stay back.
+
+The reply-to of a delivery is not carried on: an ordinary (not request-reply) send leaves the `ReplyTo` header out,
+so a message consumed with a sender's reply-to and forwarded here does not make another consumer answer into a queue
+of another system, as in Apache Camel's JMS. `preserveMessageQos=true` (`.PreserveMessageQos()`) keeps it, for a
+bridge that needs it or a route that names a reply address on an ordinary send. The correlation id is always carried;
+a request-reply send (`replyTo=true`) sets its own reply-to.
 
 `headerFilterStrategy=#name` names an `IHeaderFilterStrategy` in the registry that decides which headers the
 endpoint carries, as in Apache Camel: outgoing for a published request and a consumer's RPC reply, incoming for a
@@ -170,6 +219,28 @@ connections. Two ways to get them:
 
 At most two connections per factory (or per set of URI settings) either way, never one per
 endpoint.
+
+## When the broker blocks its publishers
+
+Under a memory or disk alarm the broker stops reading from publishing connections and sends no
+publisher confirms until the alarm clears. A consumer that stopped reading and a queue without a
+length limit filling the disk is the usual way there. A send therefore waits at most
+`confirmTimeout` milliseconds (5000 by default, as Apache Camel's) for the broker to take it, then
+fails with `RabbitMQPublishTimeoutException`, a `TimeoutException`:
+
+- an ordinary send: the wait for the channel, the publish and the confirm;
+- a send in a transacted block: the block's publishes and the `tx.commit`;
+- a request-reply call: the request's publish; `timeout` bounds the wait for the reply.
+
+```csharp
+.OnException<RabbitMQPublishTimeoutException>().Handled().To("seda://retry-later").End()
+.To(Rabbit.Exchange("positions").ConfirmTimeout(2000))
+```
+
+A timed-out message may still reach the queue when the broker resumes, so a route that sends it
+again can deliver it twice. A queue whose messages may be lost under load (positions, statuses)
+gets a limit on the broker side: `maxLength` or `maxLengthBytes` with `overflow=drop-head`, or a
+`messageTtl`, or the same as a broker policy.
 
 ## When the broker closes a channel
 

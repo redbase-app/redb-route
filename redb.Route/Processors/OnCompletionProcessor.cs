@@ -8,17 +8,20 @@ using redb.Route.Transactions;
 namespace redb.Route.Processors;
 
 /// <summary>One compiled <c>OnCompletion</c> block.</summary>
-internal sealed record CompletionHandler(IProcessor Body, CompletionMode Mode, IPredicate? Condition, bool BeforeConsumer);
+/// <param name="Pool">The block's own pool (parallelProcessing / executorService); <c>null</c> runs it in the caller.</param>
+internal sealed record CompletionHandler(
+    IProcessor Body, CompletionMode Mode, IPredicate? Condition, bool BeforeConsumer, DetachedExecutor? Pool);
 
 /// <summary>
 /// Runs <c>OnCompletion</c> blocks after the route finished with an exchange — on a copy, outside the
 /// route's error handlers and transaction, never changing the route's outcome. Placement in the route
 /// wrapper stack is outside every error handler, and "failure" is the consumer's verdict: an exception
 /// escaping the route, a failure left unhandled on the exchange, or a rollback-only mark; a handled
-/// error is a completion. After-consumer blocks are fired and forgotten; a failing block is logged,
-/// never thrown.
+/// error is a completion. As in Camel, a block runs in the caller (who waits for it) unless it has a pool
+/// of its own; a block after the consumer runs detached from the caller's transaction and token. A failing
+/// block is logged and counted, never thrown.
 /// </summary>
-internal sealed class OnCompletionProcessor : IProcessor
+internal sealed class OnCompletionProcessor : IProcessor, IAsyncDisposable, IStopAwareProcessor
 {
     private readonly IProcessor _route;
     private readonly IReadOnlyList<CompletionHandler> _handlers;
@@ -66,7 +69,7 @@ internal sealed class OnCompletionProcessor : IProcessor
             IExchange? copy = null;
             try
             {
-                copy = exchange.Clone();
+                copy = exchange.CorrelatedCopy();
                 if (failure is not null) copy.Exception = failure;
                 // The copy runs outside the route's transaction and must not share its deferred
                 // transport actions (same reasoning as WireTap): the original commits or rolls them back.
@@ -85,23 +88,58 @@ internal sealed class OnCompletionProcessor : IProcessor
                 continue;
             }
 
-            if (handler.BeforeConsumer)
+            if (handler.BeforeConsumer && handler.Pool is null)
             {
                 await Execute(handler, copy, ct).ConfigureAwait(false);
                 continue;
             }
 
             // Detached, like WireTap: the caller's ambient transaction may still be open when the block
-            // starts and will complete underneath it, so it is suppressed in the branch; telemetry is
-            // re-rooted as a span linked to the originating trace. Captured here, entered in the branch.
+            // starts and will complete underneath it, so it is suppressed in the block; telemetry is
+            // re-rooted as a span linked to the originating trace. The block never gets the caller's token:
+            // an aborted request does not cut an audit or a cleanup half way. Captured here, entered in the block.
             var origin = DetachedDispatch.Capture();
-            _ = Task.Run(async () =>
+            var block = copy;
+            async Task Detached()
             {
                 using var frame = DetachedDispatch.Enter(origin, "redb.route.oncompletion");
-                await Execute(handler, copy, CancellationToken.None).ConfigureAwait(false);
-            }, CancellationToken.None);
+                await Execute(handler, block, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            if (handler.Pool is null)
+            {
+                // Camel's default: the caller runs the block once the route has finished, and waits for it.
+                await Detached().ConfigureAwait(false);
+                continue;
+            }
+
+            // parallelProcessing / executorService: the block's own bounded pool.
+            bool handedOver;
+            try
+            {
+                handedOver = await handler.Pool.Execute(Detached).ConfigureAwait(false);
+            }
+            catch (RejectedExecutionException ex)
+            {
+                // Abort under a full pool: the block did not run. It is the block's problem, never the route's.
+                _logger?.LogError(ex, "OnCompletion block refused for route '{RouteId}'", _routeId);
+                handedOver = false;
+            }
+            if (!handedOver)
+                await Release(block).ConfigureAwait(false);
         }
     }
+
+    /// <inheritdoc />
+    async Task IStopAwareProcessor.OnConsumersStoppedAsync(CancellationToken ct)
+    {
+        foreach (var handler in _handlers)
+            if (handler.Pool is { } pool)
+                await pool.DrainAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private async Task Execute(CompletionHandler handler, IExchange copy, CancellationToken ct)
     {
@@ -111,6 +149,7 @@ internal sealed class OnCompletionProcessor : IProcessor
         }
         catch (Exception ex)
         {
+            ProcessorMetrics.OnCompletionFailed.Add(1, new KeyValuePair<string, object?>("route", _routeId));
             _logger?.LogError(ex, "OnCompletion block failed for route '{RouteId}'", _routeId);
         }
         finally

@@ -59,6 +59,18 @@ public sealed class IbmMqConnectionFactory
     /// <summary>Bytes before SSL secret key renegotiation. 0 = disabled.</summary>
     public int SslKeyResetCount { get; set; }
 
+    // ── Request-reply ──
+
+    /// <summary>
+    /// Model queue of the temporary reply queue a request-reply producer opens when no <c>replyToQueue</c> is set; IBM
+    /// MQ's <c>TEMPMODEL</c> (<c>temporaryModel</c> on its JMS connection factory, <c>XMSC.WMQ_TEMPORARY_MODEL</c> in XMS).
+    /// The connecting user needs display, get, put and inquire on it. (default: SYSTEM.DEFAULT.MODEL.QUEUE)
+    /// </summary>
+    public string TemporaryModel { get; set; } = DefaultTemporaryModel;
+
+    /// <summary>IBM MQ's default model queue, the default of <see cref="TemporaryModel"/>.</summary>
+    public const string DefaultTemporaryModel = "SYSTEM.DEFAULT.MODEL.QUEUE";
+
     // ── Tuning ──
 
     /// <summary>CCSID for the connection. (default: 1208 = UTF-8)</summary>
@@ -127,6 +139,7 @@ public sealed class IbmMqConnectionFactory
         SslPeerName = options.SslPeerName,
         SslKeyRepository = options.SslKeyRepository,
         SslKeyResetCount = options.SslKeyResetCount,
+        TemporaryModel = options.TemporaryModel,
         CCSID = options.CCSID,
     };
 
@@ -150,6 +163,9 @@ public sealed class IbmMqConnectionFactory
         // Bytes before the SSL secret key is renegotiated, the same contract as the MQ-classes connection.
         if (SslKeyResetCount > 0)
             factory.SetIntProperty(IBM.XMS.XMSC.WMQ_SSL_KEY_RESETCOUNT, SslKeyResetCount);
+
+        // The model of the temporary queue the reply listener creates (CreateTemporaryQueue).
+        factory.SetStringProperty(IBM.XMS.XMSC.WMQ_TEMPORARY_MODEL, TemporaryModel);
 
         return string.IsNullOrEmpty(User) ? factory.CreateConnection() : factory.CreateConnection(User, Password);
     }

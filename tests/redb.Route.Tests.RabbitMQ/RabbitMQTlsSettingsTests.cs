@@ -78,11 +78,7 @@ public sealed class RabbitMQTlsSettingsTests
     public void A_client_certificate_without_its_private_key_is_refused()
     {
         using var full = TestCertificates.Client(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
-#if NET9_0_OR_GREATER
         using var publicOnly = X509CertificateLoader.LoadCertificate(full.RawData);
-#else
-        using var publicOnly = new X509Certificate2(full.RawData);
-#endif
         var factory = new RabbitMQConnectionFactory { Host = "h", Ssl = true, ClientCertificate = publicOnly };
 
         var act = () => factory.GetEndpoints();
@@ -143,11 +139,7 @@ public sealed class RabbitMQTlsSettingsTests
     private static X509Certificate2 NoKey()
     {
         using var full = TestCertificates.Client(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
-#if NET9_0_OR_GREATER
         return X509CertificateLoader.LoadCertificate(full.RawData);
-#else
-        return new X509Certificate2(full.RawData);
-#endif
     }
 
     private static RabbitMQEndpoint Endpoint(string query)

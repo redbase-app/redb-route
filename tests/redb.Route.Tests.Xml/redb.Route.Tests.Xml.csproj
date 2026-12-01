@@ -22,10 +22,9 @@
 
   <ItemGroup>
     <Compile Include="../Shared/TestPorts.cs" Link="Shared/TestPorts.cs" />
-    <!-- The loader redb-route-xml reads connector contributions with: the tool is a net9.0 executable, so its file is linked. -->
+    <!-- The loader redb-route-xml reads connector contributions with: the tool is a net10.0 executable, so its file is linked. -->
     <Compile Include="../../tools/redb.Route.Xml.CodeGen/ContributionLoader.cs" Link="CodeGen/ContributionLoader.cs" />
     <Compile Include="../../tools/redb.Route.Xml.CodeGen/DataFormatCatalog.cs" Link="CodeGen/DataFormatCatalog.cs" />
-    <Compile Include="../../tools/redb.Route.Xml.CodeGen/ComponentConstruction.cs" Link="CodeGen/ComponentConstruction.cs" />
   </ItemGroup>
 </Project>
 

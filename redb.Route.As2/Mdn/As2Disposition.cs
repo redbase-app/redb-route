@@ -22,6 +22,24 @@ internal static class As2Disposition
     /// <summary>Anything else: a malformed message, or the route failed to process it.</summary>
     public const string UnexpectedProcessingError = "unexpected-processing-error";
 
+    /// <summary>
+    /// The sender requires a signed-receipt protocol other than <c>pkcs7-signature</c>: a <c>failed/Failure</c>
+    /// disposition (RFC 4130 §7.5.3), the message is not processed.
+    /// </summary>
+    public const string UnsupportedFormat = "unsupported format";
+
+    /// <summary>
+    /// The sender requires MIC algorithms of which none is usable here: a <c>failed/Failure</c> disposition
+    /// (RFC 4130 §7.5.3), the message is not processed.
+    /// </summary>
+    public const string UnsupportedMicAlgorithms = "unsupported MIC-algorithms";
+
+    /// <summary>
+    /// Whether <paramref name="modifier"/> is reported as <c>failed/Failure: modifier</c> (no MDN as asked could be
+    /// generated) rather than <c>processed/error: modifier</c>.
+    /// </summary>
+    public static bool IsFailure(string modifier) => modifier is UnsupportedFormat or UnsupportedMicAlgorithms;
+
     /// <summary>The text of the MDN's human-readable part for a failure <paramref name="modifier"/>.</summary>
     public static string Describe(string modifier) => modifier switch
     {
@@ -29,6 +47,8 @@ internal static class As2Disposition
         DecryptionFailed => "The AS2 message could not be decrypted.",
         DecompressionFailed => "The AS2 message could not be decompressed.",
         InsufficientMessageSecurity => "The AS2 message is not signed or encrypted as the agreement requires.",
+        UnsupportedFormat => "The AS2 message requires a signed-receipt protocol this receiver does not support; it was not processed.",
+        UnsupportedMicAlgorithms => "The AS2 message requires MIC algorithms this receiver does not support; it was not processed.",
         _ => "The AS2 message could not be processed.",
     };
 }

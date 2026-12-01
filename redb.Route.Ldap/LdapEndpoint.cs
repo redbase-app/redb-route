@@ -131,7 +131,7 @@ public sealed class LdapEndpoint : EndpointBase<LdapEndpointOptions>, IDisposabl
     public override Task Stop(CancellationToken ct = default)
     {
         Dispose();
-        Logger?.LogInformation("LDAP endpoint stopped: {Uri}", Uri);
+        Logger?.LogInformation("LDAP endpoint stopped: {Uri}", EndpointUri.ForLog(Uri.ToString(), Logger));
         return Task.CompletedTask;
     }
 
@@ -198,15 +198,9 @@ public sealed class LdapEndpoint : EndpointBase<LdapEndpointOptions>, IDisposabl
         // Client certificate for mutual TLS
         if (!string.IsNullOrEmpty(Options.ClientCertPath))
         {
-#if NET9_0_OR_GREATER
             var cert = string.IsNullOrEmpty(Options.ClientCertPassword)
                 ? X509CertificateLoader.LoadCertificateFromFile(Options.ClientCertPath)
                 : X509CertificateLoader.LoadPkcs12FromFile(Options.ClientCertPath, Options.ClientCertPassword);
-#else
-            var cert = string.IsNullOrEmpty(Options.ClientCertPassword)
-                ? new X509Certificate2(Options.ClientCertPath)
-                : new X509Certificate2(Options.ClientCertPath, Options.ClientCertPassword);
-#endif
             opts.ConfigureClientCertificates(new[] { cert });
         }
 

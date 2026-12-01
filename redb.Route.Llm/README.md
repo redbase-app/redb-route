@@ -378,13 +378,16 @@ A tool runs on a child of the agent exchange, in its DI scope and its ambient tr
 inside `.Transacted()` is therefore one unit of work with its tools: a tool's redb or `sql:` writes go into
 the route's transaction, and a Kafka or RabbitMQ send with `transacted=true` is deferred into the route's
 `TRANSACT_ACTION` set and committed with it. When the route rolls back, those writes and sends go with it.
-With the redb stores (`AddRedbLlmStorage()`) so do the run's conversation turns, tool cache entries and
-idempotency reservations: a retry runs the tools again against a clean state.
+With the redb stores (`AddRedbLlmStorage()`) so do the run's conversation turns, tool idempotency reservations
+and stored outputs, tool cache entries, approval decisions and tool-call audit rows: a retry runs the tools again
+against a clean state, and the audit shows no trace of the rolled-back attempt.
 
-The in-memory default `InMemoryConversationStore` is not transactional. After a rollback the conversation keeps
-the rolled-back run's turns, its tool calls and their results included, so the model of a redelivered run reads
-that the tool was already called and may not call it again. Use `AddRedbLlmStorage()` for an `llm:` step with a
-conversation inside `.Transacted()`, or keep the step outside the block.
+The in-memory defaults are not transactional. With `InMemoryConversationStore` the conversation keeps the
+rolled-back run's turns, its tool calls and their results included, so the model of a redelivered run reads that
+the tool was already called and may not call it again. With `InMemoryToolIdempotencyStore` a tool call whose id
+was seen before is answered from memory. The engine logs a warning, once per route and connection factory, when a
+run inside a transaction uses either of them. Register `AddRedbLlmStorage()`, or keep `llm:` outside
+`.Transacted()`.
 
 Two things are kept out of that unit:
 
@@ -395,6 +398,7 @@ Two things are kept out of that unit:
   without `transacted=true` leaves at once, so declare that tool `External` as well.
 - **The budget.** Tokens are paid when the provider answers, so the budget is recorded outside the route's
   transaction, and a rollback does not un-count them.
+- **The shadow run.** A shadow comparison runs outside the transaction and its result stays.
 
 What the transaction costs:
 
@@ -520,8 +524,10 @@ non-scheduled pipelines also benefit.
 
 ## Persistence — `AddRedbLlmStorage()`
 
-The agent loop ships with **in-memory** defaults for all of its state surfaces
-(conversation transcripts, tool idempotency, approvals, cost ledgers, audit).
+The agent loop ships with **in-memory** defaults for its state surfaces
+(conversation transcripts, tool idempotency, approvals, cost ledgers, audit). The tool idempotency
+default keeps its keys and stored outputs in this process: a repeated tool call is answered from it for 24 hours
+after the first one completed, and each node of a cluster has its own.
 That keeps `AddRedbRouteLlm()` zero-dependency — fine for tests and stateless
 agents, but loses everything on restart. The connector also ships **REDB-backed
 implementations of every one of those surfaces** in `Storage/Redb/`. They are
@@ -531,9 +537,6 @@ opt-in via a single call:
 services.AddRedbRoute(route =>
 {
     route.Services.AddRedbRouteLlm();          // engine + in-memory defaults
-    // required for idempotency: the redb store wraps the IIdempotentRepository service
-    route.Services.AddSingleton<IIdempotentRepository>(sp => new RedbIdempotentRepository(
-        sp.GetRequiredService<IServiceScopeFactory>(), new RedbIdempotentOptions { ProcessorName = "llm-tools" }));
     route.Services.AddRedbLlmStorage();         // ← swap defaults for REDB stores
 });
 ```
@@ -543,7 +546,7 @@ services.AddRedbRoute(route =>
 | Interface | Default | REDB store | Schema |
 |---|---|---|---|
 | `IConversationStore` | `InMemoryConversationStore` | `RedbConversationStore` | `ConversationProps` (root) + `MessageProps` (child) — tree, parent linkage via native `parent_id`, conversation/message ids on indexed `value_string`, conversation FK on `value_long` |
-| `IToolIdempotencyStore` | `InMemoryToolIdempotencyStore` | `RedbToolIdempotencyStore` (wraps `IIdempotentRepository`) | reuses redb's idempotency repository for the dedupe key + cached-result row |
+| `IToolIdempotencyStore` | `InMemoryToolIdempotencyStore` (this process only; one per node in a cluster; a completed call is kept 24 h) | `RedbToolIdempotencyStore` | the reservation as a `Route Idempotent Entry` (processor name `llm-tool-idempotency`) + cached-result row, both in the agent's redb |
 | `IApprovalStore` | `InMemoryApprovalStore` | `RedbApprovalStore` | `ApprovalProps` — one row per decision, approval id on `value_string` |
 | `ICostBudgetStore` | `InMemoryCostBudgetStore` | `RedbCostBudgetStore` | `CostBudgetProps` — running totals per tenant/window |
 | `IAgentObserver` (audit) | `NoopAgentObserver` | `RedbAuditObserver` | `ToolAuditProps` — one row per tool call |
@@ -558,8 +561,9 @@ Design choices worth knowing:
   `parent_id`, not a soft FK in props. The tree primitive enforces integrity.
 - **Lazy scheme sync.** Each store calls `EnsureSchemes` on first use; nothing
   to register up-front, no migration step. Fine for tests, fine for prod.
-- **Scope per call.** Stores resolve `IRedbService` from a fresh
-  `IServiceScopeFactory` scope per operation — safe under concurrent agent runs.
+- **The exchange's scope, or one of their own.** Given the exchange, a store works in the exchange's redb scope
+  and so in its transaction. Without one it opens a scope of its own for the call and disposes it after, which is
+  safe under concurrent calls.
 - **Schemas are POCOs in `Storage/Redb/Schemas/`.** Standard `[RedbScheme]`
   attribute, evolvable like any other redb schema.
 
@@ -609,16 +613,27 @@ route.Services.AddRedbLlmStorage("agent-memory");
 A named instance does not create its schema at start unless it is the context's `RedbInstanceName`; create the
 database's schema beforehand otherwise, as for any named instance.
 
-One part does not follow the name: the **reservation of tool idempotency keys** goes through the host's registered
-`IIdempotentRepository`, so it lives in that repository's database, while the stored tool outputs follow the name. To
-keep the reservations in the agent's database as well, register the repository on the named instance yourself. That
-repository is the host's single `IIdempotentRepository`, so whatever else resolves it from DI moves with it:
+The **reservation of tool idempotency keys** follows one rule: it is kept next to the stored tool output, in the
+instance the endpoint's `?redb=` names, else the one `AddRedbLlmStorage("<name>")` names, else the context's default
+redb. It is an entry of redb.Route's idempotent repository (the `Route Idempotent Entry` scheme, processor name
+`llm-tool-idempotency`); nothing else needs registering for it. A context that has no redb to open fails at the first
+reserved tool call with a message naming `AddRedbLlmStorage` and what is missing.
 
-```csharp
-route.Services.AddSingleton<IIdempotentRepository>(sp => new RedbIdempotentRepository(
-    () => sp.GetRequiredService<IRouteContext>().CreateRedbScope("agent-memory"),
-    new RedbIdempotentOptions { ProcessorName = "llm-tools" }));
-```
+### Calling the stores from your own code
+
+Every store method takes an optional `exchange`. Pass it whenever you have one: the call then works in that
+exchange's redb scope and in whatever transaction it runs in.
+
+A call without an exchange opens a redb scope of its own. That scope joins an ambient `System.Transactions`
+transaction (a `TransactionScope`, a route's `.Transacted()`) as every redb connection does, and is rolled back
+with it. It does **not** join a transaction begun on the context's shared `IRedbService`
+(`ExecuteAtomicAsync`, `BeginTransaction`): it commits on its own, and stays when your transaction rolls back. Use a
+`TransactionScope` around your work, or pass the exchange, when the store's writes must go with yours.
+
+Outside any transaction each call commits at once, so on a failure of your own your code undoes what it wrote:
+conversation turns it appended, tool idempotency reservations it took (release them, or the call stays reserved
+until the reservation expires), tool cache entries, approval decisions, prompt templates, knowledge documents,
+batch records, eval runs and cost budget records. The in-memory stores never roll back with any transaction.
 
 ## URI reference
 
@@ -947,7 +962,7 @@ LlmConsumer.cs          PeriodicTimer scheduler, fires AgentEngine on each tick
 
 ## Status
 
-- [x] Skeleton compiles cleanly across `net8.0`/`net9.0`/`net10.0`.
+- [x] Skeleton compiles cleanly across every target framework.
 - [x] StubProvider works end-to-end.
 - [x] `OpenAiProvider` — production transport covering 14 OpenAI-compatible
       providers (incl. **Anthropic Claude** via the official OpenAI-compat

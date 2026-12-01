@@ -132,6 +132,11 @@ context.AddRoutes(r =>
 The repository opens a scope of its own for every check, so it is safe under parallel consumers; inside
 `.Transacted()` the key commits with the work.
 
+A claim (`Claim`, which the AS2 receiver uses to tell a resend in flight from a done one) counts as abandoned once it is
+older than the caller's timeout, measured on the clock of the node that asks. Keep that timeout far above the clock
+skew between your nodes and above the longest lock wait a save can meet; an insert that waits for more than a tenth of
+it is stamped again before it commits, so a claim never appears already old.
+
 To keep the keys in a named redb instance instead of the context's default one, name it with `storage`:
 
 ```csharp

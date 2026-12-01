@@ -23,6 +23,7 @@ public sealed class AzureServiceBusComponent : ComponentBase
         var options = new AzureServiceBusEndpointOptions();
         options.BindFromUri(uri.RawParameters);
         options.Validate();
+        options.ResolveBatch(EndpointUri.Sanitize(uri.BaseKey));
 
         return new AzureServiceBusEndpoint(uri, this, options);
     }

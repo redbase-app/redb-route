@@ -166,4 +166,35 @@ public class LoopProcessorTests
         bodies.Should().BeEquivalentTo(new[] { 0, 1, 2 });
         ((int)exchange.In.Body!).Should().Be(3);
     }
+
+    /// <summary>Each iteration carries its index, and a counted loop its size, as Camel's loop properties.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Process_CountBased_PublishesLoopIndexAndSize(bool copy)
+    {
+        var seen = new List<(int Index, int Size)>();
+        var body = new DelegateProcessor(ex => seen.Add(
+            (ex.GetProperty<int>(ExchangePropertyKeys.LoopIndex), ex.GetProperty<int>(ExchangePropertyKeys.LoopSize))));
+
+        await new LoopProcessor(body, 3, copy).Process(new Exchange(new Message("x")));
+
+        seen.Should().Equal((0, 3), (1, 3), (2, 3));
+    }
+
+    /// <summary>A while loop carries its index and no size: the count is not known in advance.</summary>
+    [Fact]
+    public async Task Process_PredicateBased_PublishesLoopIndexOnly()
+    {
+        var seen = new List<(int Index, bool HasSize)>();
+        var body = new DelegateProcessor(ex =>
+        {
+            seen.Add((ex.GetProperty<int>(ExchangePropertyKeys.LoopIndex), ex.Properties.ContainsKey(ExchangePropertyKeys.LoopSize)));
+            ex.In.Body = (int)ex.In.Body! + 1;
+        });
+
+        await new LoopProcessor(body, ex => (int)ex.In.Body! < 2).Process(new Exchange(new Message(0)));
+
+        seen.Should().Equal((0, false), (1, false));
+    }
 }

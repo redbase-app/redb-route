@@ -53,7 +53,7 @@ public sealed class RabbitMQTransactedConsumerTests
         await PublishAsync(queue, "once-failing");
 
         var attempts = 0;
-        var consumer = CreateConsumer(queue, "transacted=true", _ =>
+        var consumer = CreateConsumer(queue, "transacted=true&maximumRetryAttempts=1&rejectAndDontRequeue=false", _ =>
             Interlocked.Increment(ref attempts) == 1
                 ? throw new InvalidOperationException("first attempt fails")
                 : Task.CompletedTask, out var endpoint);

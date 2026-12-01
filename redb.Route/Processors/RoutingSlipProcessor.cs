@@ -24,7 +24,7 @@ internal sealed class RoutingSlipProcessor : IProcessor, IAsyncDisposable
     /// Exchange property carrying the endpoint currently being processed as the slip advances
     /// (Camel parity: <c>CamelSlipEndpoint</c>).
     /// </summary>
-    public const string SlipEndpointProperty = "CamelSlipEndpoint";
+    public const string SlipEndpointProperty = ExchangePropertyKeys.SlipEndpoint;
 
     private readonly IRouteContext _context;
     private readonly Func<IExchange, IEnumerable<string>> _slipFactory;

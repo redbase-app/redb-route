@@ -152,6 +152,16 @@ public sealed class AmqpProducer : ConnectableProducer
     {
         EnsureStarted();
 
+        // This connector does not send a list element by element: a list of IMessage is refused with the advice to Split
+        // it, and a plain list has no wire form here. Its text would otherwise be the type name.
+        var inBody = exchange.In.Body;
+        if (ListBody.Messages(inBody) is { } messages)
+            throw new InvalidOperationException(
+                $"Endpoint '{EndpointUri.Sanitize(_endpoint.Uri.BaseKey)}' does not send a list of {messages.Count} messages " +
+                "element by element: Split the list to send each as its own message.");
+        if (ListBody.IsPlainList(inBody))
+            throw ListBody.PlainListRefusal(EndpointUri.Sanitize(_endpoint.Uri.BaseKey), inBody!);
+
         EnsureSender();
 
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
@@ -382,6 +392,7 @@ public sealed class AmqpProducer : ConnectableProducer
         var correlationId = Guid.NewGuid().ToString();
         msg.Properties.CorrelationId = correlationId;
         msg.Properties.ReplyTo = _replyAddress;
+        msg.Properties.ReplyToGroupId = null; // the reply is this producer's, never a forwarded group's
 
         var tcs = new TaskCompletionSource<IMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingResponses[correlationId] = new PendingReply(tcs, exchange);
@@ -509,8 +520,6 @@ public sealed class AmqpProducer : ConnectableProducer
             byte[] bytes => (object)bytes,
             string str   => str,
             null         => string.Empty,
-            // A list has no wire form here: refused, never sent as its type name (Split it into messages).
-            System.Collections.IEnumerable list when !BodyText.HasOwnText(list) => BodyText.Of(list),
             var other    => other.ToString() ?? string.Empty
         };
 
@@ -603,12 +612,14 @@ public sealed class AmqpProducer : ConnectableProducer
         // consumer as-is; string forms are parsed as a fallback.
         if (TryHdr(exchange, AmqpHeaders.MessageId, out var midH))       msg.Properties.MessageId = midH;
         if (TryHdr(exchange, AmqpHeaders.CorrelationId, out var cidH))   msg.Properties.CorrelationId = cidH;
-        if (TryHdr(exchange, AmqpHeaders.ReplyTo, out var rtoH))         msg.Properties.ReplyTo = rtoH;
+        // The reply-to only with preserveMessageQos, as Camel's JMS: a sender's reply-to forwarded here must not make another
+        // consumer answer into it. A request-reply send sets its own reply address after this.
+        if (_options.PreserveMessageQos && TryHdr(exchange, AmqpHeaders.ReplyTo, out var rtoH)) msg.Properties.ReplyTo = rtoH;
         if (TryHdr(exchange, AmqpHeaders.Subject, out var subjH))        msg.Properties.Subject = subjH;
         if (TryHdr(exchange, AmqpHeaders.GroupId, out var gidH))         msg.Properties.GroupId = gidH;
         if (TryHdr(exchange, AmqpHeaders.To, out var toH))              msg.Properties.To = toH;
         if (TryHdr(exchange, AmqpHeaders.ContentEncoding, out var ceH))  msg.Properties.ContentEncoding = ceH;
-        if (TryHdr(exchange, AmqpHeaders.ReplyToGroupId, out var rtgH))  msg.Properties.ReplyToGroupId = rtgH;
+        if (_options.PreserveMessageQos && TryHdr(exchange, AmqpHeaders.ReplyToGroupId, out var rtgH)) msg.Properties.ReplyToGroupId = rtgH;
         if (TryHdr(exchange, AmqpHeaders.UserId, out var uidH))          msg.Properties.UserId = Encoding.UTF8.GetBytes(uidH);
 
         if (TryRaw(exchange, AmqpHeaders.GroupSequence, out var gsRaw))

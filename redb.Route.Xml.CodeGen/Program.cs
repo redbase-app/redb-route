@@ -373,11 +373,10 @@ static IEnumerable<redb.Route.Abstractions.IComponent> LoadComponents(string bin
         {
             continue;
         }
-        // Mirror the engine's RouteContextExtensions.AddComponents: ALL types (a connector may
-        // keep its components internal behind a registration extension — Firebase does), the
-        // loadable subset when some types need assemblies this host does not carry, and a skip
-        // for anything that will not instantiate. The catalog must describe what a route in a
-        // worker can actually reach, so the tool must not be stricter than the engine.
+        // As the engine's RouteContextExtensions.AddComponents: ALL types (a connector may keep its
+        // components internal behind a registration extension — Firebase does), the loadable subset
+        // when some types need assemblies this host does not carry, and the engine's own creation rule
+        // (ComponentConstruction), so the catalog describes exactly what the engine's scan registers.
         Type[] types;
         try
         {
@@ -388,14 +387,15 @@ static IEnumerable<redb.Route.Abstractions.IComponent> LoadComponents(string bin
             Console.Error.WriteLine($"warning: {Path.GetFileName(dll)}: some types did not load ({ex.LoaderExceptions.FirstOrDefault()?.Message}); using the rest.");
             types = [.. ex.Types.Where(t => t is not null)!];
         }
-        // A constructor the engine can call without arguments: none at all, or only optional ones
-        // (HttpComponent(string scheme = "http") — requiring a strictly parameterless one left
-        // http: out of the catalog and made every structured <http> an error in the editor). A
-        // component without one is named on stderr: mcp dropped out of the catalog in silence.
-        foreach (var component in redb.Route.Xml.CodeGen.ComponentConstruction.Create(types, Console.Error))
+        // A component left out is named on stderr: mcp dropped out of the catalog in silence.
+        foreach (var component in redb.Route.Components.ComponentConstruction.Create(types, CatalogWarning))
             yield return component;
     }
 }
+
+// One stderr line per component the catalog leaves out.
+static void CatalogWarning(Type type, string reason)
+    => Console.Error.WriteLine($"warning: {type.FullName}: {reason}; its scheme is not in the catalog.");
 
 static string InferPackageName(string projectDir)
 {

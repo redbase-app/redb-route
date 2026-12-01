@@ -90,6 +90,16 @@ public class ChoiceDefinition : RouteDefinitionBase<ChoiceDefinition>, IRouteSco
         return this;
     }
 
+    /// <summary>Nested-lambda overload accepting an <see cref="IPredicate"/>, as <see cref="When(IPredicate)"/> does:
+    /// <c>.When(Header("type").isEqualTo("order"), r =&gt; r.To(...))</c>.</summary>
+    public ChoiceDefinition When(IPredicate predicate, Action<WhenDefinition> branch)
+    {
+        ArgumentNullException.ThrowIfNull(branch);
+        var w = When(predicate);
+        branch(w);
+        return this;
+    }
+
     /// <summary>Nested-lambda Otherwise overload.</summary>
     public ChoiceDefinition Otherwise(Action<OtherwiseDefinition> branch)
     {

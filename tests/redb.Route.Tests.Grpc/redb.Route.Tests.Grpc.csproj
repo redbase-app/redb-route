@@ -25,5 +25,8 @@
   <ItemGroup>
     <Compile Include="../Shared/TestPorts.cs" Link="Shared/TestPorts.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/TestStand.cs" Link="Shared/TestStand.cs" />
+  </ItemGroup>
 </Project>
 

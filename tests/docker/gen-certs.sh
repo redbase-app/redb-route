@@ -27,9 +27,10 @@ if [ "${1:-}" = "--force" ]; then
   rm -rf "$out/kafka" "$out/rabbit-tls" "$out/grpc" "$out/as2/certs" "$out/as2/keystore"
 fi
 # Shared folders, writable for the containers (root) and the test user. OpenAS2 would create its outboxes as root,
-# so the two the As2 interop tests drop files into exist beforehand.
-mkdir -p "$out/as2/data/outbox/redb" "$out/as2/data/outbox/redb-async" "$out/soap"
-chmod 0777 "$out/as2/data" "$out/as2/data/outbox" "$out/as2/data/outbox/redb" "$out/as2/data/outbox/redb-async" "$out/soap"
+# so the ones the As2 interop tests drop files into exist beforehand.
+ob="$out/as2/data/outbox"
+mkdir -p "$ob/redb" "$ob/redb-async" "$ob/redb-enc" "$ob/redb-zip" "$ob/redb-zipenc" "$ob/redb-signzip" "$out/soap"
+chmod 0777 "$out/as2/data" "$ob" "$ob/redb" "$ob/redb-async" "$ob/redb-enc" "$ob/redb-zip" "$ob/redb-zipenc" "$ob/redb-signzip" "$out/soap"
 
 ver=$(openssl version | awk '{print $2}')
 case "$ver" in 1.*|3.0.*|3.1.*) echo "openssl 3.2 or newer is needed (found $ver)" >&2; exit 1 ;; esac

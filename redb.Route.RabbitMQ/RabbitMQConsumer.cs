@@ -15,7 +15,7 @@ namespace redb.Route.RabbitMQ;
 /// Supports concurrent processing via semaphore, transacted channels (TxSelect, and a TxCommit after every ack or nack),
 /// and automatic RPC reply when the incoming message has ReplyTo set.
 /// </summary>
-public sealed class RabbitMQConsumer : IConsumer
+public sealed partial class RabbitMQConsumer : IConsumer
 {
     private readonly RabbitMQEndpoint _endpoint;
     public IEndpoint Endpoint => _endpoint;
@@ -41,6 +41,8 @@ public sealed class RabbitMQConsumer : IConsumer
     private readonly InflightDrainGuard _drain = new();
     // Set by Stop: from then on a cancelled subscription or a closed channel is ours, not news.
     private volatile bool _stopping;
+    // Cancelled when a stop begins, before the drain: a failed delivery waiting for its next attempt goes back instead.
+    private CancellationTokenSource _stopRequested = new();
 
     /// <summary>Number of messages successfully processed.</summary>
     public long ProcessedCount => Interlocked.Read(ref _processedCount);
@@ -79,6 +81,8 @@ public sealed class RabbitMQConsumer : IConsumer
                 + "declare=true creates and binds; with declare=false name the queue to read.");
 
         _stopping = false;
+        _stopRequested.Dispose();
+        _stopRequested = new CancellationTokenSource();
         _drain.Start(ct);
         // Consumer channel: no publisher confirms.
         // We only Ack/Nack (each followed by TxCommit when transacted) here; RPC replies go on a channel of their own.
@@ -93,7 +97,10 @@ public sealed class RabbitMQConsumer : IConsumer
         // Without the explicit dispatch value the channel would pin to 1 (ctor default) and every
         // message would be handled serially regardless of ConcurrentConsumers — the RabbitMQ.Client
         // 7.x trap this fixes.
-        var dispatchConcurrency = (ushort)Math.Clamp(_options.ResolvedConcurrentConsumers, 1, ushort.MaxValue);
+        // In batch mode the handler only buffers the delivery for the batch workers: one dispatch is enough.
+        var dispatchConcurrency = _options.Batch is not null
+            ? (ushort)1
+            : (ushort)Math.Clamp(_options.ResolvedConcurrentConsumers, 1, ushort.MaxValue);
         _channel = await _endpoint.CreateChannelAsync(
             RabbitMQConnectionUse.Consume,
             publisherConfirms: false,
@@ -123,7 +130,15 @@ public sealed class RabbitMQConsumer : IConsumer
 
             // Consumer setup
             _consumer = new AsyncEventingBasicConsumer(_channel);
-            _consumer.ReceivedAsync += OnMessageReceivedAsync;
+            if (_options.Batch is { } batch)
+            {
+                _consumer.ReceivedAsync += OnBatchDeliveryAsync;
+                StartBatchWorkers(batch, _channel);
+            }
+            else
+            {
+                _consumer.ReceivedAsync += OnMessageReceivedAsync;
+            }
             _consumer.UnregisteredAsync += OnConsumerUnregisteredAsync;
             _channel.ChannelShutdownAsync += OnConsumeChannelShutdownAsync;
 
@@ -157,6 +172,7 @@ public sealed class RabbitMQConsumer : IConsumer
     public async Task Stop(CancellationToken ct = default)
     {
         _stopping = true;
+        await _stopRequested.CancelAsync().ConfigureAwait(false);
         // Stop accepting new messages
         if (_consumer is not null && _consumerTag is not null && _channel is { IsOpen: true })
         {
@@ -170,6 +186,9 @@ public sealed class RabbitMQConsumer : IConsumer
             }
         }
 
+        // Batch mode: stop collecting, so a half-collected batch goes back and no new batch starts.
+        await StopBatchWorkersAsync().ConfigureAwait(false);
+
         // Drain in-flight
         await _drain.DrainAsync(ct, _logger, $"rabbitmq:{_actualQueueName}").ConfigureAwait(false);
         _drain.Dispose();
@@ -181,6 +200,8 @@ public sealed class RabbitMQConsumer : IConsumer
         // Stop/Start, so leaving the channel to the endpoint leaks one open (cancelled, idle) channel
         // per Stop/Start cycle. ReleaseChannelAsync also unregisters it from the endpoint's list, so a
         // later endpoint.Stop() won't touch it (and double-close is guarded anyway).
+        await AwaitBatchWorkersAsync(_channel).ConfigureAwait(false);
+
         IChannel? consumeChannel = _channel;
         _channel = null;
         await _endpoint.ReleaseChannelAsync(consumeChannel, ct).ConfigureAwait(false);
@@ -211,7 +232,17 @@ public sealed class RabbitMQConsumer : IConsumer
     }
 
     /// <summary>A cancellation this consumer asked for (a stop); any other one, a timeout inside the route included, is a failure.</summary>
-    private static bool IsOurStop(Exception ex, CancellationToken token) => ex is OperationCanceledException && token.IsCancellationRequested;
+    private bool IsOurStop(Exception ex, CancellationToken token)
+        => ex is OperationCanceledException && (token.IsCancellationRequested || _stopRequested.IsCancellationRequested);
+
+    /// <summary>The pause before the next attempt on a failed delivery: ended by the processing token and by a stop.</summary>
+    private async Task RetryPauseAsync(CancellationToken token)
+    {
+        if (_options.RetryDelay <= 0)
+            return;
+        using var pause = CancellationTokenSource.CreateLinkedTokenSource(token, _stopRequested.Token);
+        await Task.Delay(_options.RetryDelay, pause.Token).ConfigureAwait(false);
+    }
 
     // ── Losing the subscription ──
 
@@ -285,8 +316,27 @@ public sealed class RabbitMQConsumer : IConsumer
             {
                 try
                 {
-                    await _processor.Process(exchange, token).ConfigureAwait(false);
-                    exchange.ThrowIfUnhandledFailure();
+                    // Apache Camel's spring-rabbitmq: a failed delivery is tried again in the consumer, up to
+                    // maximumRetryAttempts in all, retryDelay apart, each attempt on a fresh exchange. The consumer's
+                    // own stop is not a failure and ends the attempts.
+                    for (var attempt = 1; ; attempt++)
+                    {
+                        try
+                        {
+                            await _processor.Process(exchange, token).ConfigureAwait(false);
+                            exchange.ThrowIfUnhandledFailure();
+                            break;
+                        }
+                        catch (Exception ex) when (attempt < _options.MaximumRetryAttempts && !IsOurStop(ex, token))
+                        {
+                            _logger?.LogWarning(ex,
+                                "RabbitMQ: attempt {Attempt} of {Max} failed on deliveryTag={DeliveryTag}; the next in {Delay} ms",
+                                attempt, _options.MaximumRetryAttempts, ea.DeliveryTag, _options.RetryDelay);
+                            await RetryPauseAsync(token).ConfigureAwait(false);
+                            await exchange.DisposeAsync().ConfigureAwait(false);
+                            exchange = CreateExchange(ea, body);
+                        }
+                    }
                 }
                 catch
                 {
@@ -298,7 +348,7 @@ public sealed class RabbitMQConsumer : IConsumer
                 // SendReplyAsync swallows its own errors so a dead reply queue does NOT
                 // prevent us from acking the original message — we still need to advance
                 // past poison/dead-reply messages.
-                if (!string.IsNullOrEmpty(ea.BasicProperties.ReplyTo))
+                if (!_options.DisableReplyTo && !string.IsNullOrEmpty(ea.BasicProperties.ReplyTo))
                 {
                     await SendReplyAsync(exchange, ea.BasicProperties.ReplyTo, ea.BasicProperties.CorrelationId, span.Activity, token)
                         .ConfigureAwait(false);
@@ -310,7 +360,7 @@ public sealed class RabbitMQConsumer : IConsumer
                 if (settleRequired)
                 {
                     settled = true;
-                    await SettleAsync(channel, ea.DeliveryTag, ack: true).ConfigureAwait(false);
+                    await SettleAsync(channel, ea.DeliveryTag, Settlement.Ack).ConfigureAwait(false);
                 }
 
                 Interlocked.Increment(ref _processedCount);
@@ -329,16 +379,21 @@ public sealed class RabbitMQConsumer : IConsumer
                     _endpoint.RecordError(ex);
                 _logger?.LogError(ex, "RabbitMQ message processing error: deliveryTag={DeliveryTag}", ea.DeliveryTag);
 
-                // Nack with requeue, unless the ack above was already attempted. In ackMode=auto the broker
-                // took the delivery on hand-off (at-most-once): it cannot be requeued, the error above is the only signal.
+                // Settle the failure, unless the ack above was already attempted. A route that failed every attempt is
+                // rejected without requeue (rejectAndDontRequeue: the dead letter exchange gets it) or requeued; a stop
+                // of ours and a failed reply or ack give the delivery back. In ackMode=auto the broker took the delivery
+                // on hand-off (at-most-once): there is nothing to settle, the error above is the only signal.
                 if (settleRequired && !settled)
                 {
                     settled = true;
+                    var outcome = pipelineFailed && !IsOurStop(ex, token) && _options.RejectAndDontRequeue
+                        ? Settlement.Reject
+                        : Settlement.Requeue;
                     try
                     {
-                        await SettleAsync(channel, ea.DeliveryTag, ack: false).ConfigureAwait(false);
+                        await SettleAsync(channel, ea.DeliveryTag, outcome).ConfigureAwait(false);
                     }
-                    catch (Exception nackEx) { _logger?.LogWarning(nackEx, "Error nacking RabbitMQ message"); }
+                    catch (Exception nackEx) { _logger?.LogWarning(nackEx, "Error settling a failed RabbitMQ message"); }
                 }
             }
         }
@@ -357,7 +412,7 @@ public sealed class RabbitMQConsumer : IConsumer
                 settled = true;
                 try
                 {
-                    await SettleAsync(channel, ea.DeliveryTag, ack: false).ConfigureAwait(false);
+                    await SettleAsync(channel, ea.DeliveryTag, Settlement.Requeue).ConfigureAwait(false);
                 }
                 catch (Exception nackEx) { _logger?.LogWarning(nackEx, "RabbitMQ: last-resort nack failed, channel may be dead"); }
             }
@@ -371,24 +426,46 @@ public sealed class RabbitMQConsumer : IConsumer
         }
     }
 
-    /// <summary>
-    /// Acks the delivery, or nacks it with requeue. On a transacted channel an ack or nack takes effect only at
-    /// <c>tx.commit</c>, so each is followed by a commit — the nack too: <c>tx.rollback</c> would discard it and leave
-    /// the delivery unacknowledged until the channel closes (Spring AMQP commits a transactional reject the same way).
-    /// Concurrent deliveries on the channel need no lock: a commit applies every settle pending on the channel, each
-    /// of them already final, and the commit that follows each settle at worst finds the transaction empty.
-    /// </summary>
-    private async Task SettleAsync(IChannel channel, ulong deliveryTag, bool ack)
+    /// <summary>How a delivery is settled.</summary>
+    private enum Settlement
     {
-        if (ack)
-            await channel.BasicAckAsync(deliveryTag, multiple: false).ConfigureAwait(false);
-        else
-            await channel.BasicNackAsync(deliveryTag, multiple: false, requeue: true).ConfigureAwait(false);
+        /// <summary>Consumed.</summary>
+        Ack,
+
+        /// <summary>Given back: the broker delivers it again.</summary>
+        Requeue,
+
+        /// <summary>Rejected without requeue: the broker hands it to the queue's dead letter exchange, or drops it.</summary>
+        Reject,
+    }
+
+    /// <summary>
+    /// Acks the delivery, nacks it with requeue, or rejects it without requeue. On a transacted channel a settle takes
+    /// effect only at <c>tx.commit</c>, so each is followed by a commit, the nack and the reject too: <c>tx.rollback</c>
+    /// would discard it and leave the delivery unacknowledged until the channel closes (Spring AMQP commits a
+    /// transactional reject the same way). Concurrent deliveries on the channel need no lock: a commit applies every
+    /// settle pending on the channel, each of them already final, and the commit that follows each settle at worst finds
+    /// the transaction empty.
+    /// </summary>
+    private async Task SettleAsync(IChannel channel, ulong deliveryTag, Settlement settlement)
+    {
+        switch (settlement)
+        {
+            case Settlement.Ack:
+                await channel.BasicAckAsync(deliveryTag, multiple: false).ConfigureAwait(false);
+                break;
+            case Settlement.Requeue:
+                await channel.BasicNackAsync(deliveryTag, multiple: false, requeue: true).ConfigureAwait(false);
+                break;
+            default:
+                await channel.BasicRejectAsync(deliveryTag, requeue: false).ConfigureAwait(false);
+                break;
+        }
 
         if (_options.Transacted == true)
             await channel.TxCommitAsync().ConfigureAwait(false);
 
-        _logger?.LogDebug("RabbitMQ {Settle}: deliveryTag={DeliveryTag}", ack ? "ack" : "nack (requeue)", deliveryTag);
+        _logger?.LogDebug("RabbitMQ {Settle}: deliveryTag={DeliveryTag}", settlement, deliveryTag);
     }
 
     // ── Trace context propagation ──
@@ -432,7 +509,7 @@ public sealed class RabbitMQConsumer : IConsumer
     {
         var message = new Message(body);
 
-        var pattern = string.IsNullOrEmpty(ea.BasicProperties.ReplyTo)
+        var pattern = _options.DisableReplyTo || string.IsNullOrEmpty(ea.BasicProperties.ReplyTo)
             ? ExchangePattern.InOnly
             : ExchangePattern.InOut;
 

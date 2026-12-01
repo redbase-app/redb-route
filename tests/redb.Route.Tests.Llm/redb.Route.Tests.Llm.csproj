@@ -14,7 +14,7 @@
     <PackageReference Include="redb.Core.Pro" />
     <PackageReference Include="redb.Postgres.Pro" />
     <PackageReference Include="redb.MSSql.Pro" />
-    <ProjectReference Include="..\..\..\redb.SQLite.Pro\redb.SQLite.Pro.csproj" />
+    <ProjectReference Include="..\..\..\redb.DB\src\redb.SQLite.Pro\redb.SQLite.Pro.csproj" />
   </ItemGroup>
 
   <ItemGroup>

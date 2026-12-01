@@ -179,4 +179,66 @@ public class AggregatorProcessorTests
         // Group is not complete (sum=3 < 100), so nothing should flow downstream.
         downstream.Should().BeEmpty();
     }
+
+    /// <summary>
+    /// The completed aggregate carries its size, its key and what completed it, as Camel's aggregate; the size is
+    /// there while it collects too, for the completion predicate.
+    /// </summary>
+    [Fact]
+    public async Task Process_PublishesAggregatedProperties_CompletedByPredicate()
+    {
+        IExchange? result = null;
+        var aggregator = new AggregatorProcessor(
+            correlationKey: ex => ex.In.GetHeader<string>("orderId")!,
+            aggregationStrategy: (old, _) => old,
+            completionPredicate: ex => ex.GetProperty<int>(ExchangePropertyKeys.AggregatedSize) >= 3,
+            target: new DelegateProcessor(ex => result = ex));
+
+        for (var i = 0; i < 3; i++)
+        {
+            var ex = new Exchange(new Message(i));
+            ex.In.Headers["orderId"] = "o-1";
+            await aggregator.Process(ex);
+        }
+
+        result.Should().NotBeNull();
+        result!.GetProperty<int>(ExchangePropertyKeys.AggregatedSize).Should().Be(3);
+        result.GetProperty<string>(ExchangePropertyKeys.AggregatedCorrelationKey).Should().Be("o-1");
+        result.GetProperty<string>(ExchangePropertyKeys.AggregatedCompletedBy).Should().Be("predicate");
+    }
+
+    /// <summary>A group completed by <c>completionSize</c> says so.</summary>
+    [Fact]
+    public async Task Process_CompletionSize_CompletesAndSaysSize()
+    {
+        var results = new List<IExchange>();
+        var aggregator = new AggregatorProcessor(
+            correlationKey: _ => "k",
+            aggregationStrategy: (old, _) => old,
+            completionPredicate: _ => false,
+            target: new DelegateProcessor(results.Add))
+        {
+            CompletionSize = 2,
+        };
+
+        for (var i = 0; i < 5; i++)
+            await aggregator.Process(new Exchange(new Message(i)));
+
+        results.Should().HaveCount(2);
+        results.Should().OnlyContain(r => r.GetProperty<int>(ExchangePropertyKeys.AggregatedSize) == 2
+            && r.GetProperty<string>(ExchangePropertyKeys.AggregatedCompletedBy) == "size");
+        aggregator.PendingGroupCount.Should().Be(1);
+    }
+
+    /// <summary>A completion size below one is refused.</summary>
+    [Fact]
+    public void CompletionSize_BelowOne_Throws()
+    {
+        var act = () => new AggregatorProcessor(_ => "k", (o, _) => o, _ => false, new DelegateProcessor(_ => { }))
+        {
+            CompletionSize = 0,
+        };
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
 }

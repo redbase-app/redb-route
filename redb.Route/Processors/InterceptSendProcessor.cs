@@ -4,19 +4,13 @@ using redb.Route.Core;
 namespace redb.Route.Processors;
 
 /// <summary>
-/// Wraps a <c>To</c> / <c>ToD</c>: when the target URI matches the mask, publishes it in the
-/// <see cref="TargetHeader"/> / <see cref="CamelTargetHeader"/> headers, runs the intercept steps, and
+/// Wraps a <c>To</c> / <c>ToD</c>: when the target URI matches the mask, publishes it in the exchange property
+/// <see cref="ExchangePropertyKeys.ToEndpoint"/> (Camel's <c>CamelToEndpoint</c>), runs the intercept steps, and
 /// then sends to the original endpoint — unless the intercept asked to skip it (dry run, test double)
 /// or stopped the exchange. A non-matching URI (dynamic targets) is sent untouched.
 /// </summary>
 internal sealed class InterceptSendProcessor : IProcessor
 {
-    /// <summary>Header carrying the intercepted target URI.</summary>
-    public const string TargetHeader = "redb.toEndpoint";
-
-    /// <summary>Read alias of <see cref="TargetHeader"/> for people coming from Apache Camel.</summary>
-    public const string CamelTargetHeader = "CamelToEndpoint";
-
     private readonly IProcessor _intercept;
     private readonly IPredicate? _condition;
     private readonly bool _skipOriginal;
@@ -50,10 +44,8 @@ internal sealed class InterceptSendProcessor : IProcessor
                 return;
             }
 
-            // A header travels with the message (replies, logs, the dashboard): publish the target without its secrets.
-            var published = EndpointUri.Sanitize(uri);
-            exchange.In.Headers[TargetHeader] = published;
-            exchange.In.Headers[CamelTargetHeader] = published;
+            // Exchange properties reach logs, traces and the dashboard: publish the target without its secrets.
+            exchange.Properties[ExchangePropertyKeys.ToEndpoint] = EndpointUri.Sanitize(uri);
 
             if (_condition is not null && !await _condition.MatchesAsync(exchange).ConfigureAwait(false))
             {

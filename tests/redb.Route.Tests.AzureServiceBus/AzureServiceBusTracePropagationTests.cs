@@ -1,6 +1,3 @@
-// Integration tests run on a single TFM: all TFMs share the emulator's queue.1 and would take each other's messages.
-#if NET9_0
-
 using System.Diagnostics;
 using Azure.Messaging.ServiceBus;
 using redb.Route.Abstractions;
@@ -243,7 +240,7 @@ public sealed class AzureServiceBusTracePropagationTests
         var send = sends.Activities.Single(a => a.TraceId == outer.TraceId);
 
         var received = await ReceiveRaw(id);
-        received.ApplicationProperties[DiagnosticId].Should().Be($"00-{outer.TraceId}-{send.SpanId}-01",
+        received.ApplicationProperties[DiagnosticId].Should().Be($"00-{outer.TraceId}-{send.SpanId}-{(int)send.ActivityTraceFlags:x2}",
             "the next hop is a child of the send, not of the hop the copied header names");
     }
 
@@ -281,5 +278,3 @@ public sealed class AzureServiceBusTracePropagationTests
         receives.Activities.Should().BeEmpty();
     }
 }
-
-#endif

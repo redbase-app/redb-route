@@ -146,6 +146,10 @@ public sealed class RedisBuilder
     private string? _streamMaxLength;
     private bool? _streamApproximate;
     private string? _streamReadCount;
+    private bool _batching;
+    private int? _maxBatchMessages;
+    private int? _pollTimeoutMs;
+    private int? _batchingIntervalMs;
     private string? _streamBlockTimeMs;
     private AckMode? _ackMode;
     private string? _streamClaimMinIdleMs;
@@ -303,6 +307,18 @@ public sealed class RedisBuilder
     /// <summary>Stream read count from an expression.</summary>
     public RedisBuilder StreamReadCount(IExpression count) { _streamReadCount = count.ToTemplateString(); return this; }
 
+    /// <summary>Stream batch mode (<c>batching=true</c>): the route gets the entries as a <c>List&lt;IMessage&gt;</c>.</summary>
+    public RedisBuilder Batching() { _batching = true; return this; }
+
+    /// <summary>Largest number of entries in a batch (<c>maxBatchMessages</c>, default <c>streamReadCount</c>).</summary>
+    public RedisBuilder MaxBatchMessages(int max) { _maxBatchMessages = max; return this; }
+
+    /// <summary>Batch mode: the idle timeout in milliseconds, restarted by every entry (<c>pollTimeoutMs</c>, default 1000).</summary>
+    public RedisBuilder PollTimeoutMs(int ms) { _pollTimeoutMs = ms; return this; }
+
+    /// <summary>Batch mode: the hard limit in milliseconds since a batch's first entry (<c>batchingIntervalMs</c>).</summary>
+    public RedisBuilder BatchingIntervalMs(int ms) { _batchingIntervalMs = ms; return this; }
+
     /// <summary>Block time in milliseconds for XREAD. Default 1000.</summary>
     public RedisBuilder StreamBlockTime(int ms) { _streamBlockTimeMs = ms.ToString(); return this; }
     /// <summary>Stream block time from an expression.</summary>
@@ -401,6 +417,10 @@ public sealed class RedisBuilder
         AppendIf("streamMaxLength", _streamMaxLength);
         AppendBoolExplicit("streamApproximate", _streamApproximate);
         AppendIf("streamReadCount", _streamReadCount);
+        if (_batching) AppendIf("batching", "true");
+        AppendIf("maxBatchMessages", _maxBatchMessages?.ToString());
+        AppendIf("pollTimeoutMs", _pollTimeoutMs?.ToString());
+        AppendIf("batchingIntervalMs", _batchingIntervalMs?.ToString());
         AppendIf("streamBlockTimeMs", _streamBlockTimeMs);
         AppendIf("ackMode", _ackMode?.ToString().ToLowerInvariant());
         AppendIf("streamClaimMinIdleMs", _streamClaimMinIdleMs);

@@ -20,7 +20,7 @@ public sealed class IdempotentConsumerProcessor : IProcessor
     /// <summary>
     /// Well-known exchange property set on duplicates that were skipped.
     /// </summary>
-    public const string DuplicatePropertyKey = "CamelDuplicateMessage";
+    public const string DuplicatePropertyKey = ExchangePropertyKeys.DuplicateMessage;
 
     private readonly IProcessor _inner;
     private readonly IIdempotentRepository _repository;

@@ -26,6 +26,7 @@ public sealed class SqsComponent : ComponentBase
         var options = new SqsEndpointOptions();
         options.BindFromUri(uri.RawParameters);
         options.Validate();
+        options.ResolveBatch(EndpointUri.Sanitize(uri.BaseKey));
 
         return new SqsEndpoint(uri, this, options);
     }
@@ -168,7 +169,7 @@ public sealed class SqsEndpoint : EndpointBase<SqsEndpointOptions>, IDisposable
             catch (Exception ex) { Logger?.LogWarning(ex, "Error disposing SQS client"); }
             _client = null;
         }
-        Logger?.LogInformation("SQS endpoint stopped: {Uri}", Uri);
+        Logger?.LogInformation("SQS endpoint stopped: {Uri}", EndpointUri.ForLog(Uri.ToString(), Logger));
         await Task.CompletedTask.ConfigureAwait(false);
     }
 

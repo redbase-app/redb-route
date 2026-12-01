@@ -33,7 +33,7 @@ internal sealed class RouteTelemetryProbe : IDisposable
 
     private readonly ActivityListener _listener;
     private readonly List<Activity> _collected = [];
-    // A plain object, not System.Threading.Lock: the test projects also target net8.0, where that type does not exist.
+    // A plain object as the lock.
     private readonly object _sync = new();
     private readonly Func<Activity, bool> _isMine;
 

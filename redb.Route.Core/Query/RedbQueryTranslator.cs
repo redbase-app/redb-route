@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using redb.Core.Models.Contracts;
 using redb.Core.Query.Mapping;
+using redb.Core.Utils;
 using redb.Route.Abstractions;
 using redb.Route.Expressions.Ast;
 using SysExpression = System.Linq.Expressions.Expression;
@@ -457,7 +458,7 @@ internal static class RedbQueryTranslator
                     DateTime dateTime => new DateTimeOffset(dateTime),
                     _ => DateTimeOffset.Parse(value.ToString()!, CultureInfo.InvariantCulture),
                 },
-                _ => redb.Route.Core.RouteDecimal.ChangeType(value, underlying, CultureInfo.InvariantCulture),
+                _ => RedbDecimal.ChangeType(value, underlying, CultureInfo.InvariantCulture),
             };
         return converted;
     }

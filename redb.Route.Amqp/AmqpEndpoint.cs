@@ -276,6 +276,6 @@ public sealed class AmqpEndpoint : EndpointBase<AmqpEndpointOptions>
 
         _session = null;
 
-        Logger?.LogInformation("AMQP endpoint stopped: {Uri}", Uri);
+        Logger?.LogInformation("AMQP endpoint stopped: {Uri}", EndpointUri.ForLog(Uri.ToString(), Logger));
     }
 }

@@ -22,7 +22,6 @@
   <!-- MIME: SOAP with Attachments on MimeKit, the same library redb.Route.As2 and redb.Route.Mail use
        (docs/as4/09-OPEN-QUESTIONS.md, No. 7). -->
   <ItemGroup>
-    <PackageReference Include="System.Security.Cryptography.Xml" />
     <PackageReference Include="MimeKit" />
     <!-- Streamed AES-GCM (GcmBlockCipher): .NET AesGcm needs whole buffers. The version MimeKit 4.16.0 brings,
          declared because the connector calls it directly (docs/as4/09-OPEN-QUESTIONS.md). -->

@@ -46,7 +46,7 @@ public sealed class EnrichProcessor : IProcessor
     /// <inheritdoc />
     public async Task Process(IExchange exchange, CancellationToken ct = default)
     {
-        var resourceExchange = exchange.CloneLinked();
+        var resourceExchange = exchange.CorrelatedCopyLinked();
         try
         {
             resourceExchange.Pattern = ExchangePattern.InOut;
@@ -145,7 +145,9 @@ public sealed class PollEnrichProcessor : IProcessor
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeoutCts.CancelAfter(_timeout);
 
-                pollExchange = exchange.CloneLinked();
+                // As Camel's pollEnrich, the polled exchange is not the caller's: an id of its own, no correlation id.
+                pollExchange = exchange.CorrelatedCopyLinked();
+                pollExchange.Properties.Remove(ExchangePropertyKeys.CorrelationId);
                 pollExchange.Pattern = ExchangePattern.InOut;
 
                 var (endpoint, producer) = _resolver is not null

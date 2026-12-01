@@ -31,7 +31,8 @@ From(Kafka.Topic("orders")
         .Brokers("broker1:9092,broker2:9092")
         .GroupId("order-service")
         .AutoOffsetReset("Earliest")
-        .MaxPollRecords(500))
+        .Batching()
+        .MaxBatchMessages(500))
     .Log("Received: ${body}")
     .To("direct://process");
 
@@ -134,13 +135,106 @@ successful commit (Camel's default too). `.BreakOnFirstError()` flips that: the 
 back to the failed record and retries it instead of advancing, so a permanently poisoned record
 blocks its partition — pair it with a route error handler that dead-letters.
 
+### Batch mode
+
+`batching=true` (`.Batching()`) makes the consumer hand the route one exchange per batch, as camel-kafka's `batching`
+does, by the batch contract every broker of redb.Route follows:
+
+- `maxBatchMessages` (default 500) caps the batch; `pollTimeoutMs` (default 1000) sends it on once no record came for
+  that long, restarted by every record; `batchingIntervalMs` sends it on once that long has passed since its first
+  record, however records keep coming. `maxBatchMessages` or `batchingIntervalMs` without `batching=true` fails the
+  start, as does a value out of range.
+- The body is a `List<IMessage>`, one message per record with its own body and headers (`CamelKafkaTopic`,
+  `.Partition`, `.Offset`, `.Timestamp`, `.Key`, the record's headers), even for a batch of one. The size is
+  `body.Count` (`${body.size}`). `CamelKafkaTopic` and `CamelKafkaPartition` are set on the batch message when every
+  record agrees. The exchange is InOnly.
+- `Split` over the body gives each part its record's body and headers, with `CamelSplitIndex` and the other split
+  metadata as exchange properties.
+- The batch is committed once, after the route: the last offset of each partition it touched. A transactional route
+  takes the batch's offsets into its Kafka transaction; a part of a `Split` never does. With `ackMode=auto` the offsets
+  are committed on receipt, before the route.
+- A failed batch follows `breakOnFirstError`, the rule of a failed record: by default the consumer moves on; with
+  `breakOnFirstError=true` every partition of the batch is sought back to its first offset and the whole batch comes
+  again.
+- A batch half collected when the consumer stops is not run; its offsets are not committed, so the group delivers its
+  records again.
+
+### The partition of a record
+
+As in Apache Camel's camel-kafka, the partition of a sent record is chosen by one rule:
+
+| Set | The record goes to |
+|---|---|
+| the endpoint's `partitionKey` (`.PartitionKey(n)`) | that partition, for every record; it takes precedence over the header |
+| else the `CamelKafkaPartitionKey` header on the message (`KafkaHeaders.PartitionKey`), an integer or a whole-number text | that partition, per message |
+| neither | the partition Kafka's partitioner picks from the key (`key`, else `CamelKafkaKey`) |
+
+- The key is sent with the record in every case: an explicit partition does not drop it, as in Camel.
+- `partitionKey` is Camel's name for the producer. `partitionNumber` is the consumer's (it reads that one partition): a
+  producer refuses `partitionNumber`, a consumer refuses `partitionKey`, each naming the other.
+- A list of `IMessage` takes each element's own header (the parent's headers are not copied); a plain list, the
+  exchange's. Inside a `.Transacted()` block or a Kafka transaction the partition goes with the record.
+- A header that is not a partition number (negative, a fraction, other text) fails the step before anything is sent; a
+  partition the topic does not have fails it with `Kafka topic '...' has no partition n`. Nothing goes to partition 0, or
+  to the partitioner, in their place.
+- `CamelKafkaPartitionKey` is read by the producer only and, like every `CamelKafka*` header, never goes on the wire.
+
+```csharp
+.SetHeader(KafkaHeaders.PartitionKey, Expr("${header.region}"))
+.To(Kafka.Topic("orders").Brokers("b1:9092"))
+```
+
+### The topic and timestamp of a record
+
+Two headers change one sent record, as camel-kafka's `KafkaConstants.OVERRIDE_TOPIC` and `OVERRIDE_TIMESTAMP` do:
+
+| Header | Type | Effect |
+|---|---|---|
+| `CamelKafkaOverrideTopic` (`KafkaHeaders.OverrideTopic`) | `string` | the record goes to this topic instead of the endpoint's |
+| `CamelKafkaOverrideTimestamp` (`KafkaHeaders.OverrideTimestamp`) | `long` milliseconds since the Unix epoch, a whole-number text, `DateTimeOffset` or `DateTime` | the record's timestamp (a local or unspecified `DateTime` is read as local time) |
+
+- The producer removes both from the message before the send, as Camel does, so a later step does not send to the same
+  topic by accident. The partition and the key are chosen as for any record.
+- The override is per message: the endpoint's topic stays the producer's own (its name, its logs and its trace span).
+  Inside a `.Transacted()` block or a Kafka transaction the record goes with its topic and timestamp; one transaction may
+  write to several topics.
+- A value that is not a topic name (not a text, or an empty one) or not a timestamp (negative, a fraction, other text)
+  fails the step before anything is sent. A topic the brokers do not have is created or refused by them as for any
+  topic (`auto.create.topics.enable`).
+- The broker keeps a record by its timestamp: one older than the topic's `retention.ms` is deleted at the next
+  retention check, soon after it is written.
+- In a list body the exchange's `CamelKafkaOverrideTopic` is read once and is the topic of every element; an `IMessage`
+  element's own override topic and timestamp win and are removed from that element. The exchange's
+  `CamelKafkaOverrideTimestamp` is not read for a list, as in Camel.
+
+```csharp
+.SetHeader(KafkaHeaders.OverrideTopic, Expr("orders-${header.region}"))
+.To(Kafka.Topic("orders").Brokers("b1:9092"))
+```
+
+### A list body
+
+A body that is a list is sent element by element, each element its own record, as camel-kafka sends an `Iterable`:
+
+- a list of `IMessage` (a batch consumer's body, for one): each element with its own value, headers and key
+  (`CamelKafkaKey`) and partition (`CamelKafkaPartitionKey`), none of the exchange's headers; the same key goes to the
+  same partition unless the element names one;
+- any other list without a text form of its own: each value is a record under the exchange's headers and key. Unlike
+  camel-kafka, which gives such an element no partition and only the `key` option, each value takes the endpoint's
+  `partitionKey` (else the exchange's `CamelKafkaPartitionKey`) and the `key` option (else the exchange's
+  `CamelKafkaKey`), because an endpoint that names a partition means it for every record it sends.
+
+Inside a `.Transacted()` block the records join its Kafka transaction; outside one they are sent one after the other,
+and a failure stops the list with the records before it sent. With `recordMetadata=true` `CamelKafkaRecordMeta` holds
+one entry per element.
+
 ## Fluent Builder API
 
 | Category | Methods |
 |----------|---------|
 | **Connection** | `.Brokers()`, `.SecurityProtocol()`, `.Sasl(mechanism, user, pass)`, `.SslCa()`, `.SslCert()`, `.SslVerifyHostname()`, `.ConnectionFactory()` |
-| **Consumer** | `.GroupId()`, `.AutoOffsetReset()`, `.MaxPollRecords()`, `.PollTimeout()`, `.SeekTo()`, `.TopicIsPattern()`, `.BreakOnFirstError()`, `.SessionTimeout()`, `.HeartbeatInterval()`, `.MaxPollInterval()`, `.PartitionAssignmentStrategy()`, `.IsolationLevel()` |
-| **Producer** | `.Acks()`, `.EnableIdempotence()`, `.Key()`, `.KeyFromHeader()`, `.Partition()`, `.Transacted()`, `.TransactionalIdPrefix()`, `.Linger()`, `.BatchSize()`, `.Compression()`, `.MessageTimeout()`, `.Retries()`, `.RecordMetadata()` |
+| **Consumer** | `.GroupId()`, `.AutoOffsetReset()`, `.Batching()`, `.MaxBatchMessages()`, `.BatchingIntervalMs()`, `.PollTimeout()`, `.SeekTo()`, `.TopicIsPattern()`, `.BreakOnFirstError()`, `.SessionTimeout()`, `.HeartbeatInterval()`, `.MaxPollInterval()`, `.PartitionAssignmentStrategy()`, `.IsolationLevel()`, `.PartitionNumber()` |
+| **Producer** | `.Acks()`, `.EnableIdempotence()`, `.Key()`, `.PartitionKey()`, `.Transacted()`, `.TransactionalIdPrefix()`, `.Linger()`, `.BatchSize()`, `.Compression()`, `.MessageTimeout()`, `.Retries()`, `.RecordMetadata()` |
 
 > Most builder methods accept both constant values and `IExpression` for runtime resolution via the expression engine.
 
@@ -180,22 +274,38 @@ factory, the URI winning by name; the consumer's metadata client uses them too.
 The headers of a consumed record become message headers, and message headers become the headers of
 a sent record. `content-type` also sets and is set from `Message.ContentType`.
 
-`redbKafka.*` headers are exchange metadata and never go on the wire: the consumer sets
-`redbKafka.Topic`, `.Partition`, `.Offset`, `.Timestamp` and `.Key` on every record, in single and
-batch mode alike; with `recordMetadata=true` the producer sets `redbKafka.Sent.Topic`, `.Partition`,
-`.Offset` and `.Timestamp` (the moment the send was confirmed, not the broker's record timestamp).
-The key of a sent record comes from the `key` option; without one, from `redbKafka.Key`, so a route
-passing consumed records on keeps their keys (their partition and compaction), as camel-kafka and
-Spring Kafka do. `keyFromHeader=false` sends them without a key; `partitionNumber` sends without a
-key in any case.
+The component's own headers have Apache Camel's names and types (`KafkaConstants` of camel-kafka; the constants of
+`KafkaHeaders`), so a route written for Camel reads and sets them unchanged:
+
+| Header | Set by | Type | Meaning |
+|---|---|---|---|
+| `CamelKafkaTopic` | consumer | `string` | topic of the consumed record |
+| `CamelKafkaPartition` | consumer | `int` | partition it was stored in |
+| `CamelKafkaOffset` | consumer | `long` | its offset |
+| `CamelKafkaTimestamp` | consumer | `long` | its timestamp, milliseconds since the Unix epoch (absent when the record has none) |
+| `CamelKafkaHeaders` | consumer | `Confluent.Kafka.Headers` | the record's headers with their raw bytes |
+| `CamelKafkaKey` | consumer; read by the producer | `string` | the record's key; a sent record's key when the `key` option is not set |
+| `CamelKafkaPartitionKey` | read by the producer | `int` or whole-number text | a sent record's partition (see above) |
+| `CamelKafkaOverrideTopic` | read and removed by the producer | `string` | a sent record's topic instead of the endpoint's (see above) |
+| `CamelKafkaOverrideTimestamp` | read and removed by the producer | `long`, whole-number text, `DateTimeOffset`, `DateTime` | a sent record's timestamp (see above) |
+| `CamelKafkaRecordMeta` | producer, with `recordMetadata=true` | `List<KafkaRecordMetadata>` | one entry per sent record (`Topic`, `Partition`, `Offset`, `Timestamp`), a list body one per element |
+
+- They are set in single and batch mode alike, and none of them goes on the wire (the filter strategy below).
+- The key of a sent record is the `key` option, which takes precedence, else `CamelKafkaKey`: a route passing consumed
+  records on keeps their keys (their partition and compaction), as camel-kafka does. To send without a key, remove that
+  header. The key goes with the record whatever its partition.
+- Not set, and why: Camel's `CamelKafkaLastRecordBeforeCommit` and `CamelKafkaLastPollRecord` describe the records of
+  one poll before a commit, which this consumer does not batch that way (it commits per record, or per batch in batch
+  mode); `CamelKafkaManualCommit` belongs to Camel's `allowManualCommit`, which this component does not have.
 
 ### Header filter strategy
 
 `headerFilterStrategy=#name` names an `IHeaderFilterStrategy` in the registry that decides which headers the
 endpoint carries, as in Apache Camel: on a producer, which exchange headers go into the record; on a consumer, which
-record headers come into the exchange. It replaces the default, `KafkaHeaderFilterStrategy` (keeps `redbKafka.*`
-back, lets everything else through), entirely; derive from that class to add to it. `content-type` and the
-consumer's `redbKafka.*` metadata are set whatever the strategy says.
+record headers come into the exchange. It replaces the default, `KafkaHeaderFilterStrategy` (Camel's: headers whose
+name starts with `Camel`, `camel`, `org.apache.camel.` or `kafka.` neither go out nor come in; everything else does),
+entirely; derive from that class to add to it. `content-type` and the
+consumer's `CamelKafka*` metadata are set whatever the strategy says.
 
 ```csharp
 ctx.AddToRegistry("correlationOnly", new DefaultHeaderFilterStrategy
@@ -218,7 +328,7 @@ The connector traces on the shared `redb.Route` activity source, through the cor
 - **Receive, one record**: a `Consumer` span `{topic} receive` whose parent is the context in the
   record's headers (header names compared without case). Without one it is a root, never a child of
   the poll thread's ambient activity. The sender's baggage comes back on it, and the route runs under it.
-- **Receive, a batch** (`maxPollRecords`): the records come from different senders and traces, so none
+- **Receive, a batch** (`batching=true`): the records come from different senders and traces, so none
   of them is the parent. The batch span is a root of its own with a link to the context of every record
   that carries one, and `messaging.batch.message_count`. In a tracing backend the batch opens its own
   trace, and each link leads to the send of one record.

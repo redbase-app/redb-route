@@ -37,14 +37,25 @@ public sealed class RedbApprovalStore : IApprovalStore
         _defaultRedbName = defaultRedbName;
     }
 
-    private IRedbService Resolve(IExchange? exchange)
+    /// <summary>
+    /// The service a call works on: the exchange's with one; without one a scope of its own, handed back in
+    /// <paramref name="owned"/> for the caller to dispose, so concurrent calls do not share the context's single
+    /// instance and its one connection.
+    /// </summary>
+    private IRedbService Resolve(IExchange? exchange, out RedbScope? owned)
     {
         var name = _defaultRedbName;
         if (exchange is not null
             && exchange.Properties.TryGetValue(LlmKeys.RedbName, out var raw)
             && raw is string s && s.Length > 0)
             name = s;
-        return _context.GetRedbService(name ?? string.Empty, exchange);
+        if (exchange is not null)
+        {
+            owned = null;
+            return _context.GetRedbService(name ?? string.Empty, exchange);
+        }
+        owned = _context.CreateRedbScope(name);
+        return owned.Service;
     }
 
     /// <inheritdoc />
@@ -71,7 +82,8 @@ public sealed class RedbApprovalStore : IApprovalStore
             }
         };
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+        await using var ownedScope = owned;
         try
         {
             await redb.SaveAsync(row).ConfigureAwait(false);
@@ -85,7 +97,8 @@ public sealed class RedbApprovalStore : IApprovalStore
     /// <inheritdoc />
     public async Task<ApprovalRecord?> FindAsync(string approvalId, IExchange? exchange = null, CancellationToken ct = default)
     {
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+        await using var ownedScope = owned;
         var hit = await redb.Query<ApprovalProps>()
             .WhereRedb(x => x.ValueUnique == RedbUniqueKey.Normalize(approvalId))
             .FirstOrDefaultAsync()

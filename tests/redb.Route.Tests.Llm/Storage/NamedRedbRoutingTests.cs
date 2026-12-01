@@ -1,5 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
+using redb.Core;
 using redb.Route.Abstractions;
+using redb.Route.Core;
+using redb.Route.Llm;
 using redb.Route.Llm.Abstractions.Tools;
 using redb.Route.Llm.Engine.Governance;
 using redb.Route.Llm.Engine.Observability;
@@ -7,6 +10,10 @@ using redb.Route.Llm.Engine.Storage;
 using redb.Route.Llm.Extensions;
 using redb.Route.Processors;
 using redb.Route.RedbCore.Extensions;
+using redb.Route.RedbCore.Models;
+using redb.Route.RedbCore;
+using redb.Route.RedbCore.Repositories;
+using redb.Core.Models.Entities;
 using redb.Route.Llm.Storage.Redb;
 using redb.Route.Llm.Storage.Redb.Schemas;
 using redb.Route.Tests.Llm.TestHelpers;
@@ -95,7 +102,6 @@ public sealed class NamedRedbRoutingTests : IClassFixture<NamedRedbFixture>
     {
         var services = new ServiceCollection();
         services.AddSingleton<IRouteContext>(_fx.RouteContext);
-        services.AddSingleton<IIdempotentRepository>(new InMemoryIdempotentRepository());
         services.AddRedbLlmStorage(redbName);
         return services.BuildServiceProvider();
     }
@@ -149,5 +155,90 @@ public sealed class NamedRedbRoutingTests : IClassFixture<NamedRedbFixture>
             .Should().ContainSingle();
         (await _fx.Redb.Query<ToolAuditProps>().Where(p => p.ConversationId == conversationId).ToListAsync())
             .Should().BeEmpty();
+    }
+
+    // ── The tool idempotency reservation follows the redb name in force ──
+
+    private static IExchange ExchangeNaming(string? redbName)
+    {
+        var exchange = new Exchange(new Message(null));
+        if (redbName is not null) exchange.Properties[LlmKeys.RedbName] = redbName;
+        return exchange;
+    }
+
+    private async Task<List<IdempotentEntryProps>> ReservationsIn(IRedbService redb, string conversationId)
+    {
+        var key = $"llm-tool:{conversationId}:tu-1";
+        var rows = await redb.Query<IdempotentEntryProps>().Where(p => p.MessageKey == key).ToListAsync();
+        return rows.Select(r => r.Props).ToList();
+    }
+
+    [Fact]
+    public async Task The_tool_idempotency_reservation_lands_in_the_instance_redb_names()
+    {
+        var store = new RedbToolIdempotencyStore(_fx.RouteContext);
+        var conversationId = $"c-{Guid.NewGuid():N}";
+        var exchange = ExchangeNaming(NamedRedbFixture.Name);
+
+        (await store.TryReserveAsync(conversationId, "tu-1", exchange)).IsNew.Should().BeTrue();
+        await store.CompleteAsync(conversationId, "tu-1", """{"r":1}""", exchange);
+        var again = await store.TryReserveAsync(conversationId, "tu-1", exchange);
+
+        again.IsNew.Should().BeFalse("the named instance holds the confirmed reservation");
+        again.CachedOutputJson.Should().Be("""{"r":1}""");
+        (await ReservationsIn(_named.Redb, conversationId)).Should().ContainSingle().Which.Confirmed.Should().BeTrue();
+        (await ReservationsIn(_fx.Redb, conversationId)).Should().BeEmpty(
+            "a redb name is in force, so the reservation does not go to the default redb");
+    }
+
+    [Fact]
+    public async Task A_registration_name_is_where_the_reservation_goes_without_redb_on_the_uri()
+    {
+        var store = new RedbToolIdempotencyStore(_fx.RouteContext, NamedRedbFixture.Name);
+        var conversationId = $"c-{Guid.NewGuid():N}";
+
+        (await store.TryReserveAsync(conversationId, "tu-1", ExchangeNaming(null))).IsNew.Should().BeTrue();
+
+        (await ReservationsIn(_named.Redb, conversationId)).Should().ContainSingle();
+        (await ReservationsIn(_fx.Redb, conversationId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Without_a_redb_name_the_reservation_lands_in_the_default_redb()
+    {
+        var store = new RedbToolIdempotencyStore(_fx.RouteContext);
+        var conversationId = $"c-{Guid.NewGuid():N}";
+
+        (await store.TryReserveAsync(conversationId, "tu-1", ExchangeNaming(null))).IsNew.Should().BeTrue();
+
+        (await ReservationsIn(_fx.Redb, conversationId)).Should().ContainSingle()
+            .Which.ProcessorName.Should().Be("llm-tool-idempotency");
+        (await ReservationsIn(_named.Redb, conversationId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Rows_the_named_path_wrote_before_are_still_found()
+    {
+        // What the named path has written since it moved there: an entry of the redb.Route idempotent repository with
+        // processor name llm-tool-idempotency over the named instance, and the output row beside it.
+        var conversationId = $"c-{Guid.NewGuid():N}";
+        var key = $"llm-tool:{conversationId}:tu-1";
+        var earlier = new RedbIdempotentRepository(
+            () => _fx.RouteContext.CreateRedbScope(NamedRedbFixture.Name),
+            new RedbIdempotentOptions { ProcessorName = "llm-tool-idempotency" });
+        (await earlier.Add(key)).Should().BeTrue();
+        await earlier.Confirm(key);
+        await _named.Redb.SaveAsync(new RedbObject<ToolIdempotencyProps>
+        {
+            value_string = key,
+            ValueUnique = RedbUniqueKey.Normalize(key),
+            Props = new ToolIdempotencyProps { OutputJson = """{"earlier":true}""", CreatedAtUtc = DateTimeOffset.UtcNow }
+        });
+
+        var store = new RedbToolIdempotencyStore(_fx.RouteContext, NamedRedbFixture.Name);
+        var again = await store.TryReserveAsync(conversationId, "tu-1", ExchangeNaming(null));
+
+        again.IsNew.Should().BeFalse("the earlier reservation is found under the same processor name and key");
+        again.CachedOutputJson.Should().Be("""{"earlier":true}""");
     }
 }

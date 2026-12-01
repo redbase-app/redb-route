@@ -30,6 +30,7 @@ public class CoreWrapperFormatsTests
         System.Text.Encoding.ASCII.GetString(encoded).Should().Be("aGVsbG8sIHdvcmxk");
         b64.Deserialize<string>(encoded).Should().Be("hello, world");
         b64.Deserialize<byte[]>(encoded).Should().Equal("hello, world"u8.ToArray());
+        b64.Deserialize<byte[]>("YR=="u8.ToArray()).Should().Equal(new byte[] { 0x61 }, "unused bits of the last character are read as zero on every runtime");
 
         var act = () => b64.Deserialize<string>("not base64!"u8.ToArray());
         act.Should().Throw<InvalidOperationException>().WithMessage("Base64 data format:*");

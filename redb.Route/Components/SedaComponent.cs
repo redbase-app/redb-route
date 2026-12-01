@@ -167,7 +167,7 @@ public class SedaProducer : IProducer
     {
         // Clone to ensure thread-safety: the pipeline thread and the SEDA worker
         // must not share a mutable exchange. Clone also creates a new DI scope.
-        var copy = exchange.Clone();
+        var copy = exchange.CorrelatedCopy();
         // The copy runs later on the SEDA worker, a unit of work of its own: it must not see the sending
         // .Transacted() block as its own.
         TransactedActions.DetachFromBlock(copy);
@@ -188,14 +188,14 @@ public class SedaProducer : IProducer
     /// <inheritdoc />
     public Task Start(CancellationToken ct = default)
     {
-        _logger?.LogInformation("SEDA producer started: {Name}", EndpointUri.Sanitize(_endpoint.Uri.NormalizedKey));
+        _logger?.LogInformation("SEDA producer started: {Name}", EndpointUri.ForLog(_endpoint.Uri.NormalizedKey, _logger));
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
     public Task Stop(CancellationToken ct = default)
     {
-        _logger?.LogInformation("SEDA producer stopped: {Name}", EndpointUri.Sanitize(_endpoint.Uri.NormalizedKey));
+        _logger?.LogInformation("SEDA producer stopped: {Name}", EndpointUri.ForLog(_endpoint.Uri.NormalizedKey, _logger));
         return Task.CompletedTask;
     }
 }

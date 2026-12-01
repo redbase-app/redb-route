@@ -29,6 +29,25 @@ public interface IRouteContext : IDisposable
     /// <summary>Returns a snapshot of all currently cached endpoints.</summary>
     IReadOnlyList<IEndpoint> GetEndpoints();
 
+    // ── Thread pool profiles ──
+
+    /// <summary>
+    /// Registers a named thread pool profile that a detached step (<c>WireTap</c>, asynchronous <c>OnCompletion</c>)
+    /// picks with <c>executorService</c>. A module that builds its routes in code registers its profile here before its
+    /// routes are compiled. Registering a name again with the same bounds does nothing; with other bounds it throws,
+    /// naming both, so two modules cannot silently size one pool.
+    /// </summary>
+    /// <param name="name">The profile's name.</param>
+    /// <param name="profile">Its bounds; the context keeps a copy.</param>
+    void AddThreadPoolProfile(string name, Configuration.ThreadPoolProfile profile);
+
+    /// <summary>
+    /// The profile a detached step builds its pool from: the named one, or the context's default when
+    /// <paramref name="name"/> is <c>null</c>. An unknown name throws, naming it.
+    /// </summary>
+    /// <param name="name">The profile's name, or <c>null</c> for the default profile.</param>
+    Configuration.ThreadPoolProfile GetThreadPoolProfile(string? name);
+
     // ── Component Management ──
 
     /// <summary>Registers a component for its URI scheme.</summary>

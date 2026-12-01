@@ -627,6 +627,8 @@
       <xs:attribute name="onCompleteOnly" type="xs:boolean" />
       <xs:attribute name="onFailureOnly" type="xs:boolean" />
       <xs:attribute name="modeBeforeConsumer" type="xs:boolean" />
+      <xs:attribute name="parallelProcessing" type="xs:boolean" />
+      <xs:attribute name="executorService" type="xs:string" />
       <xs:attribute name="id" type="xs:string" />
       <xs:attribute name="description" type="xs:string" />
       <xs:anyAttribute namespace="##other" processContents="lax" />
@@ -1717,6 +1719,7 @@
         <xs:any namespace="##targetNamespace" processContents="skip" />
       </xs:choice>
       <xs:attribute name="uri" type="xs:string" />
+      <xs:attribute name="executorService" type="xs:string" />
       <xs:attribute name="id" type="xs:string" />
       <xs:attribute name="description" type="xs:string" />
       <xs:anyAttribute namespace="##other" processContents="lax" />

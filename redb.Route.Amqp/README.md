@@ -16,27 +16,27 @@ dotnet add package redb.Route.Amqp
 ### Fluent DSL
 
 ```csharp
-using redb.Route.Amqp.Fluent;
+using redb.Route.Amqp;
 
 // Consume from AMQP address
-From(Amqp.Address("orders")
+From(AmqpDsl.Address("orders")
         .Host("artemis.local").Port(5672)
         .User("admin").Password("secret")
         .Credit(10)
-        .Durable())
+        .Durable(2))            // terminus durability: 0 None, 1 Configuration, 2 UnsettledState
     .Log("Received order: ${body}")
     .To("direct://process");
 
 // Produce to AMQP address
 From("direct://send")
-    .To(Amqp.Address("events")
+    .To(AmqpDsl.Address("events")
         .Host("artemis.local")
         .User("admin").Password("secret")
         .MessageDurable()
         .ContentType("application/json"));
 
 // Azure Service Bus
-From(Amqp.Address("orders")
+From(AmqpDsl.Address("orders")
         .Host("mybus.servicebus.windows.net").Port(5671)
         .User("policy-name").Password("shared-access-key")
         .Ssl()
@@ -49,9 +49,39 @@ From(Amqp.Address("orders")
 | Category | Methods |
 |----------|---------|
 | **Connection** | `.Host()`, `.Port()`, `.User()`, `.Password()`, `.ContainerId()`, `.VirtualHost()`, `.Ssl()`, `.ConnectionFactory()` |
-| **Link** | `.Durable()`, `.ExpiryPolicy()`, `.TerminusTimeout()`, `.DistributionMode()`, `.Dynamic()`, `.FilterSelector()`, `.Capabilities()`, `.SenderSettleMode()`, `.ReceiverSettleMode()` |
-| **Consumer** | `.Credit()`, `.AckMode()`, `.ConcurrentConsumers()`, `.ReceiveTimeout()` |
-| **Producer** | `.MessageDurable()`, `.MessagePriority()`, `.MessageTtl()`, `.ContentType()`, `.Subject()`, `.GroupId()`, `.ReplyTo()`, `.Timeout()`, `.Transacted()`, `.LocalTransactions()`, `.Declare()`, `.RoutingType()` |
+| **Link** | `.Durable(mode)`, `.ExpiryPolicy()`, `.TerminusTimeout()`, `.DistributionMode()`, `.Dynamic()`, `.FilterSelector()`, `.Capabilities()`, `.SenderSettleMode()`, `.ReceiverSettleMode()` |
+| **Consumer** | `.Credit()`, `.AckMode()`, `.ConcurrentConsumers()`, `.ReceiveTimeout()`, `.DisableReplyTo()`, `.Batching()`, `.MaxBatchMessages()`, `.PollTimeoutMs()`, `.BatchingIntervalMs()` |
+| **Producer** | `.MessageDurable()`, `.MessagePriority()`, `.MessageTtl()`, `.ContentType()`, `.Subject()`, `.GroupId()`, `.ReplyTo()`, `.PreserveMessageQos()`, `.Timeout()`, `.Transacted()`, `.LocalTransactions()`, `.Declare()`, `.RoutingType()` |
+
+## Batch mode
+
+`batching=true` makes the consumer hand the route one exchange per batch of deliveries, by the batch contract every
+broker of redb.Route follows. Apache Camel has no batch consumer for AMQP; the contract is redb.Route's own, the same
+as for Kafka, RabbitMQ, IBM MQ and SQS.
+
+- `maxBatchMessages` caps the batch (default and maximum: `credit`, as the broker never sends a link more unsettled
+  deliveries than its credit); `pollTimeoutMs` (default 1000) sends a batch on once no delivery came for that long,
+  restarted by every delivery; `batchingIntervalMs` sends it on once that long has passed since its first delivery.
+  A batch option without `batching=true`, a value out of range, `maxBatchMessages` above `credit` and `batching=true`
+  with `replyTo=true` fail the start.
+- The body is a `List<IMessage>`, one message per delivery with its own body, application properties and AMQP
+  properties as headers, even for a batch of one; the size is `body.Count`. `redbAmqp.Address` is set on the batch
+  message. The exchange is InOnly. `Split` over the body gives each part its delivery.
+- `concurrentConsumers` workers each own a receiver link and collect and run one batch at a time.
+- Every delivery of the batch is accepted after the route. A failed batch follows the rule of a failed delivery for
+  every delivery in it: each is released, and the broker delivers it again. With `ackMode=auto` the deliveries are
+  accepted on receipt, before the route, and a failure does not bring them back.
+- A delivery with a reply-to cannot be answered from a one-way batch: it is not put into the batch but rejected at once
+  (the AMQP `rejected` outcome; ActiveMQ Artemis moves it to the dead letter address), with an error in the log and
+  the endpoint statistics. `disableReplyTo=true` (Apache Camel's name, single mode too: no reply, the exchange is
+  InOnly) batches such deliveries and nobody replies.
+- A batch half collected when the consumer stops is not run: its deliveries are given back to the broker (released, or
+  returned on detach). The stop lets the batches in flight settle, then closes the links.
+
+## A list body
+
+This producer does not send a list: a list of `IMessage` is refused with the advice to `Split` it, and any other list
+whose text would be its type name is refused too.
 
 ## Transactions
 
@@ -84,6 +114,12 @@ driven through the protocol's own frames is answered at once.
 Exchange headers become application-properties of a sent message and of a reply, and the application-properties of
 a delivery or a reply come back as exchange headers. The standard property names (`MessageId`, `CorrelationId`,
 `Subject`...) go into the message properties instead; `redbAmqp.*` headers are exchange metadata and stay back.
+
+The reply-to of a delivery is not carried on: an ordinary (not request-reply) send leaves the `ReplyTo` and
+`ReplyToGroupId` headers out, so a message consumed with a sender's reply-to and forwarded here does not make another
+consumer answer into an address of another system, as in Apache Camel's JMS. `preserveMessageQos=true`
+(`.PreserveMessageQos()`) keeps them, for a bridge that needs them or a route that names a reply address on an
+ordinary send. The correlation id is always carried; a request-reply send (`replyTo=true`) sets its own reply-to.
 
 `headerFilterStrategy=#name` names an `IHeaderFilterStrategy` in the registry that decides which headers the
 endpoint carries, as in Apache Camel, in both directions of a request and a reply. It replaces the default,

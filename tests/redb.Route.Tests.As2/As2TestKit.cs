@@ -53,9 +53,7 @@ internal static class As2TestKit
         var rsa = RSA.Create(2048);
         var req = new CertificateRequest($"CN={cn}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certWithKey = req.CreateSelfSigned(notBefore ?? DateTimeOffset.UtcNow.AddDays(-1), notAfter ?? DateTimeOffset.UtcNow.AddYears(10));
-#pragma warning disable SYSLIB0057
-        using var publicOnly = new X509Certificate2(certWithKey.Export(X509ContentType.Cert));
-#pragma warning restore SYSLIB0057
+        using var publicOnly = X509CertificateLoader.LoadCertificate(certWithKey.Export(X509ContentType.Cert));
         return publicOnly.CopyWithPrivateKey(rsa);
     }
 
@@ -131,14 +129,18 @@ internal static class As2TestKit
     }
 }
 
-/// <summary>An HTTP listener that records every request posted to it and answers 200.</summary>
+/// <summary>
+/// An HTTP listener that records every request posted to it and answers 200, or what <c>status</c> gives for the
+/// request's number (1 for the first).
+/// </summary>
 internal sealed class As2Trap : IDisposable
 {
     private readonly HttpListener _listener = new();
     private readonly Task _loop;
 
-    public As2Trap(int port)
+    public As2Trap(int port, Func<int, int>? status = null)
     {
+        var hits = 0;
         Port = port;
         _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
         _listener.Start();
@@ -156,7 +158,7 @@ internal sealed class As2Trap : IDisposable
                 var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string key in ctx.Request.Headers) headers[key] = ctx.Request.Headers[key]!;
                 Requests.Enqueue((ctx.Request.Url!.AbsolutePath, headers, ms.ToArray()));
-                ctx.Response.StatusCode = 200;
+                ctx.Response.StatusCode = status?.Invoke(++hits) ?? 200;
                 ctx.Response.Close();
             }
         });

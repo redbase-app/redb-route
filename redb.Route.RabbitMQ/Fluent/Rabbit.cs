@@ -78,11 +78,21 @@ public sealed class RabbitBuilder
     private string? _concurrentConsumers;
     private string? _prefetchCount;
     private AckMode? _ackMode;
+    private int? _maximumRetryAttempts;
+    private int? _retryDelay;
+    private bool? _rejectAndDontRequeue;
+    private bool _disableReplyTo;
+    private bool _batching;
+    private int? _maxBatchMessages;
+    private int? _pollTimeoutMs;
+    private int? _batchingIntervalMs;
     private bool? _transacted;
     private bool? _mandatory;
     private bool _publisherConnection;
     private bool _replyTo;
+    private bool _preserveMessageQos;
     private string? _timeout;
+    private string? _confirmTimeout;
 
     // Queue limits
     private string? _maxLength;
@@ -230,6 +240,33 @@ public sealed class RabbitBuilder
     /// </summary>
     public RabbitBuilder AckMode(AckMode mode) { _ackMode = mode; return this; }
 
+    /// <summary>Attempts on a failed delivery, the first included (Apache Camel <c>maximumRetryAttempts</c>, default 5).</summary>
+    public RabbitBuilder MaximumRetryAttempts(int attempts) { _maximumRetryAttempts = attempts; return this; }
+
+    /// <summary>Milliseconds between two attempts on a failed delivery (Apache Camel <c>retryDelay</c>, default 1000).</summary>
+    public RabbitBuilder RetryDelay(int milliseconds) { _retryDelay = milliseconds; return this; }
+
+    /// <summary>
+    /// Whether a delivery that failed every attempt is rejected without requeue, to the dead letter exchange (Apache Camel
+    /// <c>rejectAndDontRequeue</c>, default <c>true</c>), or requeued.
+    /// </summary>
+    public RabbitBuilder RejectAndDontRequeue(bool value) { _rejectAndDontRequeue = value; return this; }
+
+    /// <summary>The consumer ignores a delivery's reply-to (Apache Camel <c>disableReplyTo</c>): no reply, and a batch takes it.</summary>
+    public RabbitBuilder DisableReplyTo() { _disableReplyTo = true; return this; }
+
+    /// <summary>Batch mode (<c>batching=true</c>): the route gets the deliveries as a <c>List&lt;IMessage&gt;</c>.</summary>
+    public RabbitBuilder Batching() { _batching = true; return this; }
+
+    /// <summary>Largest number of deliveries in a batch (<c>maxBatchMessages</c>, default and maximum <c>prefetchCount</c>).</summary>
+    public RabbitBuilder MaxBatchMessages(int max) { _maxBatchMessages = max; return this; }
+
+    /// <summary>Idle timeout of a batch in milliseconds (<c>pollTimeoutMs</c>, default 1000).</summary>
+    public RabbitBuilder PollTimeoutMs(int ms) { _pollTimeoutMs = ms; return this; }
+
+    /// <summary>Hard limit of a batch in milliseconds from its first delivery (<c>batchingIntervalMs</c>).</summary>
+    public RabbitBuilder BatchingIntervalMs(int ms) { _batchingIntervalMs = ms; return this; }
+
     /// <summary>Enable transacted channel.</summary>
     public RabbitBuilder Transacted() { _transacted = true; return this; }
 
@@ -251,10 +288,24 @@ public sealed class RabbitBuilder
     /// <summary>Enable request-reply with temporary reply queue.</summary>
     public RabbitBuilder ReplyTo() { _replyTo = true; return this; }
 
+    /// <summary>
+    /// Keep the <c>ReplyTo</c> header as the reply-to of an ordinary send (Apache Camel <c>preserveMessageQos</c>); without it
+    /// a forwarded sender's reply-to is not carried on.
+    /// </summary>
+    public RabbitBuilder PreserveMessageQos() { _preserveMessageQos = true; return this; }
+
     /// <summary>Consumer/producer timeout in seconds. Default 60.</summary>
     public RabbitBuilder Timeout(int seconds) { _timeout = seconds.ToString(); return this; }
     /// <summary>Timeout from an expression.</summary>
     public RabbitBuilder Timeout(IExpression seconds) { _timeout = seconds.ToTemplateString(); return this; }
+
+    /// <summary>
+    /// How long a send may take until the broker has taken it, in milliseconds. Default 5000. A send to a broker that
+    /// blocks its publishers fails with <see cref="RabbitMQPublishTimeoutException"/> when it expires.
+    /// </summary>
+    public RabbitBuilder ConfirmTimeout(int milliseconds) { _confirmTimeout = milliseconds.ToString(); return this; }
+    /// <summary>Confirm timeout from an expression.</summary>
+    public RabbitBuilder ConfirmTimeout(IExpression milliseconds) { _confirmTimeout = milliseconds.ToTemplateString(); return this; }
 
     // ── Queue limits ──────────────────────────────────────────────────
 
@@ -412,11 +463,21 @@ public sealed class RabbitBuilder
         AppendIf("concurrentConsumers", _concurrentConsumers);
         AppendIf("prefetchCount", _prefetchCount);
         AppendIf("ackMode", _ackMode?.ToString().ToLowerInvariant());
+        AppendIf("maximumRetryAttempts", _maximumRetryAttempts?.ToString());
+        AppendIf("retryDelay", _retryDelay?.ToString());
+        AppendBoolExplicit("rejectAndDontRequeue", _rejectAndDontRequeue);
+        AppendBool("disableReplyTo", _disableReplyTo);
+        AppendBool("batching", _batching);
+        AppendIf("maxBatchMessages", _maxBatchMessages?.ToString());
+        AppendIf("pollTimeoutMs", _pollTimeoutMs?.ToString());
+        AppendIf("batchingIntervalMs", _batchingIntervalMs?.ToString());
         if (_transacted is { } transacted) Append("transacted", transacted ? "true" : "false");
         AppendBoolExplicit("mandatory", _mandatory);
         AppendBool("replyTo", _replyTo);
+        AppendBool("preserveMessageQos", _preserveMessageQos);
         AppendBool("publisherConnection", _publisherConnection);
         AppendIf("timeout", _timeout);
+        AppendIf("confirmTimeout", _confirmTimeout);
 
         // Queue limits
         AppendIf("maxLength", _maxLength);

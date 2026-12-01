@@ -52,7 +52,7 @@ From(Mqtt.Subscribe("events/#")
 
 | Category | Methods |
 |----------|---------|
-| **Connection** | `.Broker(name)`, `.Server()`, `.Port()`, `.Username()`, `.Password()`, `.ClientId()`, `.UseTls()`, `.KeepAlive()`, `.CleanSession()` |
+| **Connection** | `.Broker(name)`, `.Server()`, `.Port()`, `.Username()`, `.Password()`, `.ClientId()`, `.UseTls()`, `.KeepAlive()`, `.CleanSession()`, `.SessionExpiryInterval()`, `.MaxReconnectDelay()` |
 | **QoS** | `.Qos(level)` — AtMostOnce, AtLeastOnce, ExactlyOnce |
 | **Subscribe** | `Mqtt.Subscribe(topic)`, `.SharedSubscription(group)`, `.ConcurrentConsumers(n)` |
 | **Publish** | `Mqtt.Publish(topic)`, `.Retain()`, `.MessageExpiryInterval()`, `.ContentType()`, `.ResponseTopic()` |
@@ -87,8 +87,8 @@ does not want them on the publish removes those headers first.
 ### Concurrent processing
 
 `.ConcurrentConsumers(n)` (default `1` = serial) processes up to `n` received messages in parallel on a
-worker pool. Each message is acknowledged **only after** its worker finishes (manual ack), so at-least-once
-is preserved for QoS 1/2 — a failed message is not acked and the broker redelivers. Ordering is not
+worker pool. Each message is settled **only after** its worker finishes, as in serial mode (see
+[Acknowledgement and failed messages](#acknowledgement-and-failed-messages)). Ordering is not
 preserved when `n > 1`.
 
 ```csharp
@@ -99,6 +99,39 @@ From(Mqtt.Subscribe("telemetry/#").Broker("main").Qos(1).ConcurrentConsumers(5))
 See the framework-wide **Concurrency & Parallelism** guide (`CONCURRENCY.md` in the
 [redb.Route repository](https://github.com/redbase-app/redb)) for how this compares to the `.Threads(N)`
 processing EIP.
+
+## Acknowledgement and failed messages
+
+The client speaks **MQTT 5.0** (MQTTnet's default protocol). The consumer acknowledges every QoS 1 and QoS 2 message
+itself, **after** the route, in serial and concurrent mode alike; MQTTnet does not acknowledge on receipt. MQTT has no
+negative acknowledgement: the broker sends an unacknowledged message again only when the client connects again to a
+session the broker kept, and it sends a client no more unacknowledged messages than its receive window. So a message
+the route fails on (an exception it did not handle, or `.RollbackAll()`) is settled by one rule, the one of Apache
+Camel's paho-mqtt5 consumer as corrected by CAMEL-25793:
+
+| The failed message | What the consumer does |
+|---|---|
+| QoS 0, or the session ends with the connection (`cleanSession=true`, the default, or `sessionExpiryInterval=0`) | **Acknowledges it and logs an error.** |
+| QoS 1 or QoS 2 on a kept session (`cleanSession=false` and `sessionExpiryInterval` above 0) | Leaves it unacknowledged, disconnects and connects again after a pause, so that the broker sends it again. |
+
+What this means for a route:
+
+- **Acknowledged and logged** means the broker will not send the message again: it is gone from MQTT. Holding the
+  acknowledgement back would not bring it back either, it would only fill the receive window until the consumer stops
+  getting messages. Where a failed message must be kept, the route keeps it with its own error handling: an error
+  handler with redelivery, and a dead letter channel that stores it.
+- On a kept session the message comes again after the reconnect and runs through the route again; so do the other
+  messages that were not acknowledged yet when the consumer disconnected, also ones whose route had already finished.
+  A route on a kept session must therefore tolerate a repeat, for example with an idempotent consumer.
+- The pause before the reconnect is 1 second and doubles with each failed message in a row, up to `maxReconnectDelay`
+  (default 128000 ms); a message that succeeds resets it. A message that always fails is therefore tried at that pace,
+  not in a tight loop. A failure while the consumer is stopping starts no reconnect and is not acknowledged.
+- A kept session needs a fixed `clientId`: the broker finds the session by it. The consumer does not unsubscribe on
+  stop when the session is kept, so the messages that wait in it reach the next start.
+
+```
+mqtt:orders/#?mode=Subscribe&broker=main&qos=1&clientId=orders-in&cleanSession=false&sessionExpiryInterval=3600
+```
 
 ## Part of
 

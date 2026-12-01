@@ -19,7 +19,9 @@ public sealed class IbmMqEndpointOptionsTests
         opts.DestinationType.Should().Be(IbmMqDestinationType.Queue);
         opts.ResolvedConcurrentConsumers.Should().Be(1);
         opts.WaitInterval.Should().Be(5000);
-        opts.BatchSize.Should().Be(0);
+        opts.Batching.Should().BeFalse();
+        opts.MaxBatchMessages.Should().BeNull();
+        opts.DisableReplyTo.Should().BeFalse();
         opts.Transacted.Should().BeNull("unset, a producer follows the enclosing .Transacted() block");
         opts.Persistence.Should().Be(IbmMqPersistence.AsQDef);
         opts.Priority.Should().Be(-1);
@@ -33,6 +35,7 @@ public sealed class IbmMqEndpointOptionsTests
         opts.MqmdWriteEnabled.Should().BeFalse();
         opts.MqmdReadEnabled.Should().BeTrue();
         opts.Convert.Should().BeTrue();
+        opts.TemporaryModel.Should().Be("SYSTEM.DEFAULT.MODEL.QUEUE");
     }
 
     // ── BindFromUri ─────────────────────────────────────────────────
@@ -59,14 +62,13 @@ public sealed class IbmMqEndpointOptionsTests
     public void BindFromUri_ConsumerParams_Bind()
     {
         var uri = EndpointUriParser.Parse(
-            "wmq:Q?host=localhost&concurrentConsumers=4&waitInterval=10000&batchSize=10&backoutThreshold=5&backoutQueue=DLQ&convert=false");
+            "wmq:Q?host=localhost&concurrentConsumers=4&waitInterval=10000&backoutThreshold=5&backoutQueue=DLQ&convert=false");
 
         var opts = new IbmMqEndpointOptions();
         opts.BindFromUri(uri.RawParameters);
 
         opts.ResolvedConcurrentConsumers.Should().Be(4);
         opts.WaitInterval.Should().Be(10000);
-        opts.BatchSize.Should().Be(10);
         opts.BackoutThreshold.Should().Be(5);
         opts.BackoutQueue.Should().Be("DLQ");
         opts.Convert.Should().BeFalse();
@@ -174,6 +176,25 @@ public sealed class IbmMqEndpointOptionsTests
     }
 
     [Fact]
+    public void Validate_TemporaryModel_EmptyOrLongerThan48_Throws()
+    {
+        foreach (var model in new[] { "", " ", new string('M', 49) })
+        {
+            var act = () => new IbmMqEndpointOptions { TemporaryModel = model }.Validate();
+            act.Should().Throw<ArgumentException>().WithMessage("*temporaryModel*");
+        }
+    }
+
+    [Fact]
+    public void TemporaryModel_BindsFromUri_AndReachesTheInlineConnection()
+    {
+        var uri = EndpointUriParser.Parse("wmq:Q?host=localhost&temporaryModel=DEV.APP.MODEL.QUEUE");
+        var endpoint = (IbmMqEndpoint)new IbmMqComponent().CreateEndpoint(uri);
+        endpoint.EndpointOptions.TemporaryModel.Should().Be("DEV.APP.MODEL.QUEUE");
+        endpoint.Connection.TemporaryModel.Should().Be("DEV.APP.MODEL.QUEUE");
+    }
+
+    [Fact]
     public void Validate_EmptyHost_Throws()
     {
         var opts = new IbmMqEndpointOptions { Host = "" };
@@ -219,14 +240,6 @@ public sealed class IbmMqEndpointOptionsTests
         var opts = new IbmMqEndpointOptions { WaitInterval = -1 };
         var act = () => opts.Validate();
         act.Should().Throw<ArgumentException>().WithMessage("*waitInterval*");
-    }
-
-    [Fact]
-    public void Validate_NegativeBatchSize_Throws()
-    {
-        var opts = new IbmMqEndpointOptions { BatchSize = -1 };
-        var act = () => opts.Validate();
-        act.Should().Throw<ArgumentException>().WithMessage("*batchSize*");
     }
 
     [Fact]

@@ -159,6 +159,55 @@ public class SoapSecurityTests
         SoapSignature.VerifyBody(doc, null, SoapVersion.Soap11).Should().BeFalse();
     }
 
+    /// <summary>
+    /// Sets one unused bit of the last character of a padded base64 value: the bytes .NET 10 decodes stay the same,
+    /// .NET 11 refuses the value, XML Schema base64Binary has no such spelling.
+    /// </summary>
+    private static void SetUnusedBit(System.Xml.XmlNode node)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        var text = node.InnerText.Trim();
+        text.Should().EndWith("==", "a 256-byte RSA value leaves 4 unused bits in its last character");
+        var chars = text.ToCharArray();
+        chars[^3] = alphabet[alphabet.IndexOf(chars[^3], StringComparison.Ordinal) | 0b1];
+        node.InnerText = new string(chars);
+    }
+
+    [Fact]
+    public void VerifyBody_RefusesASignatureValueWithNonZeroUnusedBits_OnEveryRuntime()
+    {
+        using var signer = SelfSigned();
+        var envelope = SoapEnvelope.Build("<Ping xmlns=\"urn:test\"/>", SoapVersion.Soap11);
+        var doc = new System.Xml.XmlDocument { PreserveWhitespace = true };
+        doc.Load(new MemoryStream(envelope));
+        SoapSignature.SignBody(doc, signer, SoapVersion.Soap11);
+
+        // SignatureValue is outside SignedInfo: .NET 10 would verify the same signature bytes, .NET 11 would throw.
+        SetUnusedBit(doc.GetElementsByTagName("SignatureValue", System.Security.Cryptography.Xml.SignedXml.XmlDsigNamespaceUrl)[0]!);
+
+        SoapSignature.VerifyBody(doc, signer, SoapVersion.Soap11).Should().BeFalse();
+        SoapSignature.VerifyBody(doc, null, SoapVersion.Soap11).Should().BeFalse();
+    }
+
+    [Fact]
+    public void DecryptBody_RefusesAnEncryptedKeyWithNonZeroUnusedBits_OnEveryRuntime()
+    {
+        using var cert = SelfSigned();
+        var envelope = SoapEnvelope.Build("<A xmlns=\"urn:t\">secret1</A>", SoapVersion.Soap11);
+        var doc = new System.Xml.XmlDocument { PreserveWhitespace = true };
+        doc.Load(new MemoryStream(envelope));
+        SoapEncryption.EncryptBody(doc, cert, SoapVersion.Soap11);
+
+        // The wrapped key is 256 bytes: .NET 10 would unwrap the same key, .NET 11 would throw FormatException.
+        var encryptedKey = (System.Xml.XmlElement)doc.GetElementsByTagName("EncryptedKey", SoapEncryption.XmlEncNs)[0]!;
+        SetUnusedBit(encryptedKey.GetElementsByTagName("CipherValue", SoapEncryption.XmlEncNs)[0]!);
+
+        var act = () => SoapEncryption.DecryptBody(doc, cert);
+
+        act.Should().Throw<CryptographicException>().WithMessage("*CipherValue*not canonical base64*");
+        doc.OuterXml.Should().NotContain("secret1");
+    }
+
     [Fact]
     public void EncryptBody_Encrypts_All_Body_Children()
     {

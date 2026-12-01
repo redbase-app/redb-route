@@ -83,7 +83,8 @@ public sealed class FirebaseStorageEndpointOptions : EndpointOptions
     public string? MoveAfterRead { get; set; }
 
     /// <summary>
-    /// Move objects whose processing FAILED to this prefix (copy + delete) — a quarantine
+    /// Move objects whose processing FAILED (an unhandled exception, or an exchange marked rollback-only) to this
+    /// prefix (copy + delete) — a quarantine
     /// pocket so the poll loop stops retrying them. When unset, a failed object stays in
     /// place and is offered again on the next poll.
     /// </summary>

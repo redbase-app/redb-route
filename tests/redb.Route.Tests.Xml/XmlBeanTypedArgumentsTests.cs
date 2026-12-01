@@ -34,7 +34,7 @@ public class ProbePrice(decimal vatRate)
 /// constructors (or factory-method overloads) accept the same values, the argument types name the
 /// one to call, and each value is converted to its parameter's type. Without it the choice is
 /// the engine's (one fitting constructor, one overload of that arity), and an ambiguous one is an
-/// error — never a guess. X509Certificate2 from a PFX on net8 is the case that asked for it: its
+/// error — never a guess. X509Certificate2 from a PFX is the case that asked for it: its
 /// (string, string) constructor is one of several two-argument ones.
 /// </summary>
 public sealed class XmlBeanTypedArgumentsTests : IAsyncLifetime
@@ -84,7 +84,6 @@ public sealed class XmlBeanTypedArgumentsTests : IAsyncLifetime
         loaded.HasPrivateKey.Should().BeTrue();
     }
 
-#if NET9_0_OR_GREATER
     [Fact]
     public void FactoryMethod_WithOptionalTrailingParameters_IsCalledLikeCSharpCallsIt()
     {
@@ -107,7 +106,6 @@ public sealed class XmlBeanTypedArgumentsTests : IAsyncLifetime
         using var loaded = _context.GetFromRegistry<X509Certificate2>("hub-cert")!;
         loaded.Subject.Should().Be("CN=redb-loader");
     }
-#endif
 
     [Fact]
     public void TypedArguments_ChooseTheConstructor_AmongOnesTheValuesAllFit()

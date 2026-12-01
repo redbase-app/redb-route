@@ -80,7 +80,10 @@ public static class Program
                    : ".so";
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
         {
+            // Public mirror layout first (redb.SQLite at the top level), then the development repository layout (redb.DB/src).
             var candidate = Path.Combine(dir.FullName, "redb.SQLite", "native", "build", "redbsqlite" + suffix);
+            if (!File.Exists(candidate))
+                candidate = Path.Combine(dir.FullName, "redb.DB", "src", "redb.SQLite", "native", "build", "redbsqlite" + suffix);
             if (File.Exists(candidate))
                 return candidate;
         }

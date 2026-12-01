@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using redb.Route.Abstractions;
 using redb.Route.Core;
@@ -53,28 +54,47 @@ public class ExceptionAndThreadSafetyTests
             throw expected;
         });
 
-        var logger = Substitute.For<ILogger>();
+        // Row 67: the quiet period runs on a FakeTimeProvider and the test waits for the error log line, which the
+        // processor writes after it has set the exception. A fixed 200 ms wait failed on a loaded release stand.
+        var time = new FakeTimeProvider();
+        var logger = new ErrorSignalLogger();
         var processor = new DebounceProcessor(
             failingNext,
             e => e.In.Headers.TryGetValue("key", out var v) ? v?.ToString() ?? "" : "",
             TimeSpan.FromMilliseconds(50),
-            logger);
+            logger,
+            time);
 
         var exchange = Exchange.Create(new Message("data"), null);
         exchange.In.Headers["key"] = "k1";
 
         await processor.Process(exchange);
+        time.Advance(TimeSpan.FromMilliseconds(50));
 
-        // Wait for the debounce timer to fire and the downstream to fail
-        await Task.Delay(200);
+        var logged = await logger.Error.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
+        logged.Should().BeSameAs(expected);
         capturedExchange.Should().NotBeNull();
         capturedExchange!.Exception.Should().BeSameAs(expected);
 
-        // Logger should have received an error call
-        logger.ReceivedCalls().Should().NotBeEmpty();
-
         await processor.DisposeAsync();
+    }
+
+    /// <summary>A logger that completes <see cref="Error"/> with the exception of the first error it is given.</summary>
+    private sealed class ErrorSignalLogger : ILogger
+    {
+        public TaskCompletionSource<Exception?> Error { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error)
+                Error.TrySetResult(exception);
+        }
     }
 
     [Fact]

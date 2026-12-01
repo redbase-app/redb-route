@@ -49,7 +49,9 @@ internal static class MdnBuilder
         if (!string.IsNullOrEmpty(originalMessageId)) machine.Fields.Add("Original-Message-ID", originalMessageId);
         machine.Fields.Add("Disposition", failure is null
             ? "automatic-action/MDN-sent-automatically; processed" + (warning is null ? "" : $"/warning: {warning}")
-            : $"automatic-action/MDN-sent-automatically; processed/error: {failure}");
+            : As2Disposition.IsFailure(failure)
+                ? $"automatic-action/MDN-sent-automatically; failed/Failure: {failure}"
+                : $"automatic-action/MDN-sent-automatically; processed/error: {failure}");
         if (receivedMic is not null)
             machine.Fields.Add("Received-Content-MIC", receivedMic.Value.ToString());
 

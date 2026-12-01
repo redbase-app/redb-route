@@ -28,4 +28,10 @@ public sealed class MqttBrokerOptions
 
     /// <summary>Clean session / clean start.</summary>
     public bool CleanSession { get; set; } = true;
+
+    /// <summary>
+    /// MQTT 5 Session Expiry Interval in seconds: how long the broker keeps the session after the connection closes.
+    /// 0 (the default) ends the session with the connection.
+    /// </summary>
+    public int SessionExpiryInterval { get; set; }
 }

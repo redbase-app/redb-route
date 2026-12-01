@@ -66,14 +66,10 @@ public sealed class AzureServiceBusDslTests
             .ConnectionString("Endpoint=sb://test")
             .ScheduleDelaySeconds(30)
             .TimeToLive("00:05:00")
-            .EnableBatch()
-            .BatchMaxMessages(50)
             .Build();
 
         uri.Should().Contain("scheduleDelaySeconds=30");
         uri.Should().Contain("timeToLive=00%3A05%3A00");
-        uri.Should().Contain("enableBatch=True");
-        uri.Should().Contain("batchMaxMessages=50");
     }
 
     [Fact]

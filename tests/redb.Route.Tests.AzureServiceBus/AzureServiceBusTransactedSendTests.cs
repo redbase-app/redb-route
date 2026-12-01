@@ -1,7 +1,3 @@
-// Integration tests run on a single TFM to avoid cross-TFM interference
-// (all TFMs share the same emulator queue and can steal each other's messages).
-#if NET9_0
-
 using System.Collections.Concurrent;
 using System.Text;
 using redb.Route.Abstractions;
@@ -143,5 +139,3 @@ public sealed class AzureServiceBusTransactedSendTests
         await endpoint.Stop();
     }
 }
-
-#endif

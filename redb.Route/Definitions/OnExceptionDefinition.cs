@@ -147,6 +147,9 @@ public class OnExceptionDefinition : RouteDefinitionBase<OnExceptionDefinition>,
         var predicate = PredicateFactory.FromString(condition);
         return OnWhen(predicate.Matches);
     }
+    /// <summary>Conditional predicate as an <see cref="IPredicate"/> (<c>Header("retryable").isEqualTo("true")</c>).</summary>
+    public OnExceptionDefinition OnWhen(IPredicate predicate)
+        => OnWhen((predicate ?? throw new ArgumentNullException(nameof(predicate))).Matches);
     private Func<IExchange, bool>? _onWhen;
     /// <summary>Optional predicate gating handler activation.</summary>
     public Func<IExchange, bool>? OnWhenPredicate => _onWhen;
@@ -165,6 +168,9 @@ public class OnExceptionDefinition : RouteDefinitionBase<OnExceptionDefinition>,
         var predicate = PredicateFactory.FromString(condition);
         return RetryWhile(predicate.Matches);
     }
+    /// <summary>Retry while the <see cref="IPredicate"/> holds.</summary>
+    public OnExceptionDefinition RetryWhile(IPredicate predicate)
+        => RetryWhile((predicate ?? throw new ArgumentNullException(nameof(predicate))).Matches);
     private Func<IExchange, bool>? _retryWhile;
     /// <summary>Optional predicate controlling retry continuation.</summary>
     public Func<IExchange, bool>? RetryWhilePredicate => _retryWhile;

@@ -162,6 +162,45 @@ public sealed record EndpointUri(
         return basePart + "?" + string.Join("&", pairs);
     }
 
+    /// <summary>The length up to which <see cref="ForLog"/> keeps a URI whole.</summary>
+    public const int LogLength = 120;
+
+    /// <summary>
+    /// The short log form of a raw endpoint URI: <see cref="Sanitize"/>d, and when longer than <see cref="LogLength"/>,
+    /// cut at the last parameter boundary (<c>?</c> or <c>&amp;</c>) that keeps at least half of it, or else at the length,
+    /// never inside a <see cref="Redacted"/> value, followed by <c>... [+N chars #hash]</c>. The hash is the first eight
+    /// hex digits of the SHA-256 of the whole sanitized URI, so two endpoints that share a long prefix still read apart.
+    /// </summary>
+    public static string ForLog(string? rawUri)
+    {
+        var full = Sanitize(rawUri);
+        if (full.Length <= LogLength) return full;
+
+        var cut = full.LastIndexOfAny(['?', '&'], LogLength);
+        if (cut < LogLength / 2) cut = LogLength;
+        // A cut inside a masked value would show part of the mask, as if the secret were cut: keep the mask whole.
+        for (var start = full.IndexOf(Redacted, StringComparison.Ordinal); start >= 0 && start < cut;
+             start = full.IndexOf(Redacted, start + 1, StringComparison.Ordinal))
+        {
+            if (start + Redacted.Length > cut)
+            {
+                cut = start + Redacted.Length;
+                break;
+            }
+        }
+
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(full)))[..8].ToLowerInvariant();
+        return $"{full[..cut]}... [+{full.Length - cut} chars #{hash}]";
+    }
+
+    /// <summary>
+    /// An endpoint URI or name for an Information line of <paramref name="logger"/>: the short form of
+    /// <see cref="ForLog(string?)"/>, or the whole <see cref="Sanitize"/>d URI on the same line when the logger has Debug
+    /// on. Start and stop lines of the engine and the connectors use it.
+    /// </summary>
+    public static string ForLog(string? rawUri, Microsoft.Extensions.Logging.ILogger? logger) =>
+        logger?.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug) == true ? Sanitize(rawUri) : ForLog(rawUri);
+
     /// <summary>
     /// Redacts <c>key=value</c> secret assignments inside arbitrary text — connection strings
     /// (<c>...;Password=p;...</c>), query fragments, and driver exception messages that may embed

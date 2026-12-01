@@ -285,8 +285,9 @@ per (transaction, database) and commits or rolls back with the block; put `.Idem
 ```
 
 Keep a transacted route to one database (a second durable connection escalates to MSDTC, unsupported on
-.NET/Linux), don't run parallel branches inside a transaction (open a transaction inside each sub-route
-instead), and note `BeginRedbTransaction()` is `[Obsolete]` — `.Transacted()` enlists `redb` on its own.
+.NET/Linux), don't do database work in parallel branches inside a transaction (open a transaction inside each
+sub-route instead; a parallel fan-out in a transaction runs each branch under a dependent clone, and one failed branch
+rolls the whole block back), and note `BeginRedbTransaction()` is `[Obsolete]` — `.Transacted()` enlists `redb` on its own.
 
 **See the full guide: [TRANSACTIONS.md](../TRANSACTIONS.md)** — placement,
 per-mode idempotency semantics, the at-most-once loss window without a transaction, parallelism, and
@@ -307,8 +308,8 @@ migration off `BeginRedbTransaction()`.
 
 // Lambda style — callback sub-routes
 .Choice(c => c
-    .When(e => e.In.GetHeader<string>("type") == "order", r => r.To("direct://orders"))
-    .When(e => e.In.GetHeader<string>("type") == "payment", r => r.To("direct://payments"))
+    .When(Header("type").isEqualTo("order"), r => r.To("direct://orders"))
+    .When(Header("type").isEqualTo("payment"), r => r.To("direct://payments"))
     .Otherwise(r => r.To("seda://unknown")))
 
 // String expression style
@@ -436,22 +437,66 @@ other reserved namespaces, never a secret's name). Nothing is set without a list
 skipped. The host's own span (ASP.NET Core) is never written. **The value is exported unfiltered** — no personal data,
 no credentials; and a business key goes on a span, not in baggage, which travels to every next service.
 
+## Batch consumers
+
+A broker consumer in batch mode follows one contract, in `redb.Route.Batching`, with Apache Camel's option names:
+`batching=true` switches it on (no other option does), `maxBatchMessages` caps the batch, `pollTimeoutMs` sends a batch
+on once no message came for that long (restarted by every message), `batchingIntervalMs` sends it on once that long has
+passed since its first message. The route gets one InOnly exchange whose body is a `List<IMessage>`, one message per
+broker message with its own body and headers, even for a batch of one; the size is `body.Count` (`${body.size}`).
+Transport headers every message agrees on (a topic, a queue) are set on the batch message. The batch is settled once,
+after the route has returned; a failed batch is settled by the connector's rule for a failed single message, applied to
+every message. A batch half collected when the consumer stops is not run: its messages go back to the broker.
+`Split` over the body gives each part its record's body and headers, the split metadata as exchange properties.
+
+A connector of your own supplies a `BatchReceive` delegate to `BatchCollector`, an `IBatchSettlement` (accept, reject,
+give back) and the message mapping to `BatchDispatcher`.
+
 ## Behaviour Guarantees
 
 A few behaviours are easy to get wrong from reading a single method, so they are stated here.
 
 - **A body a producer has no wire form for.** It is sent as its own text (`ToString()` overridden: a number, a record,
   a JSON node). A list or an object whose text would only be its type name is refused, naming the endpoint
-  (`BodyText`).
+  (`BodyText`). A list of `IMessage` is sent element by element where the connector supports it (`ListBody`).
 - **A stopped exchange.** `exchange.Stop()` stops the pipeline from running its remaining steps; it is not an
   exception. A `DoFinally()` block still runs, because it is the C# `finally` of `TryCatchProcessor`. A failure and a
   cancellation behave the same way.
+- **A stop in a route called over `direct-vm:`.** A plain `direct-vm:` call runs the called route on the caller's own
+  exchange, so a `Stop()` there ends the caller's route too, and an HTTP consumer up the chain answers with what the
+  called route left (body, `redbHttp.ResponseCode`, headers). A check after `.To`, a `DoTry` / `DoCatch` when the
+  called route marked its exception handled (nothing is thrown), and `headerFilterStrategy=#name` (the linked copy
+  hands the stop back) do not let the caller continue. `Enrich` does: it calls on a linked copy, the stop stays on the
+  copy, and the merge decides what comes back (the body, the headers and the exception of the exchange it returns).
+  Return the original from the merge:
+
+  ```csharp
+  .Enrich("direct-vm:auth.check", (original, call) =>
+  {
+      var reply = call.HasOut ? call.Out! : call.In;
+      if (reply.Headers.TryGetValue("redbHttp.ResponseCode", out var code) && Convert.ToInt32(code) >= 400)
+      {
+          original.In.Body = "{\"code\":\"parties.not_allowed\"}";
+          original.In.Headers["redbHttp.ResponseCode"] = 403;
+          original.In.Headers["redbHttp.ResponseContentType"] = "application/json";
+      }
+      else original.In.Body = reply.Body;
+      return original;
+  })
+  ```
 - **The Out → In merge.** When a step writes `exchange.Out`, the pipeline merges it into `In` before the next step:
   the body and every header of `Out` are copied over, `ContentType` is copied only when `Out` carries one, and `Out`
   is cleared. The last step's `Out` is left in place for an InOut caller.
-- **A Split branch.** It gets the part as its body, a copy of the parent's In headers plus `CamelSplitIndex`,
-  `CamelSplitSize` and `CamelSplitComplete`, and the parent's properties (the dictionary is inherited, the values are
-  shared). Writing a property on a branch does not reach the parent.
+- **A Split branch.** A part that is an `IMessage` becomes the branch's message (a copy, its own headers, none of the
+  parent's); any other part becomes the body under a copy of the parent's In headers. `CamelSplitIndex`,
+  `CamelSplitSize`, `CamelSplitComplete` and `CamelCorrelationId` are exchange properties of the branch, as in Apache
+  Camel (`${property.CamelSplitIndex}`). The branch inherits the parent's properties (the dictionary is inherited, the
+  values are shared). Writing a property on a branch does not reach the parent.
+- **EIP properties.** As Apache Camel's `ExchangePropertyKey`, the EIPs publish exchange properties, named in
+  `ExchangePropertyKeys`: `CamelToEndpoint` (interceptSendToEndpoint), `CamelLoopIndex` and `CamelLoopSize` (Loop),
+  `CamelMulticastIndex`, `CamelMulticastComplete` and `CamelCorrelationId` (Multicast), `CamelAggregatedSize`,
+  `CamelAggregatedCompletedBy` and `CamelAggregatedCorrelationKey` (Aggregate), `CamelRecipientListEndpoint`
+  (RecipientList), `CamelSlipEndpoint` (RoutingSlip), `CamelDuplicateMessage` (IdempotentConsumer).
 - **`now()` and `delay`.** `now()` returns a `DateTime` with `DateTimeKind.Utc`. `delay` accepts a `TimeSpan`, an
   `int` / `long` / `double` meaning milliseconds, a string that parses as a number of milliseconds, or a string that
   parses as `hh:mm:ss`.

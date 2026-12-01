@@ -16,7 +16,7 @@ namespace redb.Route.Tests.Sqs;
 
 /// <summary>
 /// Integration tests for the SQS/SNS connector against LocalStack.
-/// Requires: docker compose -f C:\Work\yaml\Amazon\docker-compose.yml up -d
+/// Requires: docker compose -f redb.Route/docker-compose.tests.yml --profile sqs up -d --wait
 /// Endpoint: http://localhost:4566 (community, anonymous test/test creds).
 /// </summary>
 [Trait("Category", "Integration")]
@@ -115,15 +115,18 @@ public sealed class SqsIntegrationTests
                 Interlocked.Decrement(ref current);
                 if (Interlocked.Increment(ref received) >= total) done.TrySetResult();
             }));
+
+        // Row 67: all messages are in the queue before the consumer starts, so the pool meets a full queue at once.
+        // Sent while it ran, a slow producer on a loaded stand could keep fewer than N messages waiting.
+        var producer = MakeEndpoint(Q(queue)).CreateProducer();
+        await producer.Start();
+        for (var i = 0; i < total; i++)
+            await producer.Process(new Exchange(new Message($"m{i}")));
+        await producer.Stop();
+
         await consumer.Start();
         try
         {
-            var producer = MakeEndpoint(Q(queue)).CreateProducer();
-            await producer.Start();
-            for (var i = 0; i < total; i++)
-                await producer.Process(new Exchange(new Message($"m{i}")));
-            await producer.Stop();
-
             await Task.WhenAny(done.Task, Task.Delay(30_000));
             Volatile.Read(ref received).Should().Be(total, "no message lost");
             max.Should().Be(pool, "the pool saturates to N concurrent workers");
@@ -171,28 +174,28 @@ public sealed class SqsIntegrationTests
     // ── Batch send ────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Batch_SendsEnumerableAsOneCall_AllReceived()
+    public async Task A_plain_list_is_one_message_its_JSON()
     {
-        var queue = UniqueName("batch");
+        var queue = UniqueName("plain");
         var received = new ConcurrentBag<string>();
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var consumer = MakeEndpoint(Q(queue)).CreateConsumer(Recorder(ex =>
         {
             received.Add(ex.In.Body!.ToString()!);
-            if (received.Count >= 5) done.TrySetResult();
+            done.TrySetResult();
             return Task.CompletedTask;
         }));
         await consumer.Start();
         try
         {
-            var producer = MakeEndpoint(Q(queue).EnableBatch()).CreateProducer();
+            var producer = MakeEndpoint(Q(queue)).CreateProducer();
             await producer.Start();
             await producer.Process(new Exchange(new Message(new[] { "a", "b", "c", "d", "e" })));
             await producer.Stop();
 
-            await Task.WhenAny(done.Task, Task.Delay(15_000));
-            received.Should().BeEquivalentTo(["a", "b", "c", "d", "e"]);
+            await done.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            received.Should().Equal("[\"a\",\"b\",\"c\",\"d\",\"e\"]");
         }
         finally { await consumer.Stop(); }
     }

@@ -46,7 +46,8 @@ const string ApiKey = "<your-key>";
 //   filesystem: `npx -y @modelcontextprotocol/server-filesystem /path/to/dir`
 //   github:     `npx -y @modelcontextprotocol/server-github`
 //   fetch:      `uvx mcp-server-fetch`
-const string ProjectPath = @"C:\Work\redb_code\csharp\redb";  // EDIT to your repo
+// REDB_MCP_PROJECT names the project; without it, the repository this demo runs from (the nearest folder with .git).
+var ProjectPath = Environment.GetEnvironmentVariable("REDB_MCP_PROJECT") ?? FindRepositoryRoot(AppContext.BaseDirectory);
 var serenaTransport = McpTransport.Stdio(
     command: "uvx",
     arguments:
@@ -215,3 +216,13 @@ stop.Wait();
 
 await mcpClient.DisposeAsync();
 await ctx.DisposeAsync();
+
+static string FindRepositoryRoot(string start)
+{
+    // .git is a folder in a clone and a file in a worktree.
+    for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+        if (Directory.Exists(Path.Combine(dir.FullName, ".git")) || File.Exists(Path.Combine(dir.FullName, ".git")))
+            return dir.FullName;
+    throw new InvalidOperationException(
+        $"No repository found above {start}. Set REDB_MCP_PROJECT to the folder Serena should open.");
+}

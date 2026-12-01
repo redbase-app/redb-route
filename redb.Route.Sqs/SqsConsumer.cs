@@ -20,7 +20,7 @@ namespace redb.Route.Sqs;
 /// after the visibility timeout (or reset to 0 immediately when <c>resetVisibilityOnFailure=true</c>).
 /// Inside a <c>.Transacted()</c> route the delete comes last, after the database and the deferred sends have committed.
 /// </summary>
-internal sealed class SqsConsumer : DrainableConsumer
+internal sealed partial class SqsConsumer : DrainableConsumer
 {
     private readonly SqsEndpoint _endpoint;
     private readonly SqsEndpointOptions _options;
@@ -56,7 +56,9 @@ internal sealed class SqsConsumer : DrainableConsumer
         // N competing receive loops — the SQS-native concurrency model (multiple receivers on one queue).
         var workers = new Task[_options.ResolvedConcurrentConsumers];
         for (var i = 0; i < _options.ResolvedConcurrentConsumers; i++)
-            workers[i] = Task.Run(() => WorkerLoop(pollCt, processingCt), CancellationToken.None);
+            workers[i] = _options.Batch is { } batch
+                ? Task.Run(() => BatchWorkerLoop(batch, pollCt, processingCt), CancellationToken.None)
+                : Task.Run(() => WorkerLoop(pollCt, processingCt), CancellationToken.None);
         return Task.WhenAll(workers);
     }
 
@@ -200,7 +202,23 @@ internal sealed class SqsConsumer : DrainableConsumer
 
     private IExchange CreateExchange(SqsMessage msg)
     {
-        var message = new RouteMessage { Body = msg.Body };
+        var message = new RouteMessage();
+        var exchange = Exchange.Create(message, _endpoint.ScopeFactory);
+        FillMessage(msg, message, exchange);
+        return exchange;
+    }
+
+    /// <summary>One SQS message into a batch's message, mapped as a single message's exchange message is.</summary>
+    private IMessage ToMessage(SqsMessage msg, IExchange batch)
+    {
+        var message = new RouteMessage();
+        FillMessage(msg, message, batch);
+        return message;
+    }
+
+    private void FillMessage(SqsMessage msg, RouteMessage message, IExchange exchange)
+    {
+        message.Body = msg.Body;
         var headers = message.Headers;
         headers[SqsHeaders.Queue] = _endpoint.QueueName;
         headers[SqsHeaders.MessageId] = msg.MessageId;
@@ -222,15 +240,12 @@ internal sealed class SqsConsumer : DrainableConsumer
         }
 
         // Message attributes, as the endpoint's strategy lets them in (asked with the attribute's own name)
-        var exchange = Exchange.Create(message, _endpoint.ScopeFactory);
         if (msg.MessageAttributes is not null)
             foreach (var (name, value) in msg.MessageAttributes)
             {
                 if (_headerFilter.FilterIncoming(name, value.StringValue, exchange)) continue;
                 headers[SqsHeaders.MessageAttributePrefix + name] = value.StringValue;
             }
-
-        return exchange;
     }
 
     private TransportSpan StartConsumerSpan(SqsMessage msg)

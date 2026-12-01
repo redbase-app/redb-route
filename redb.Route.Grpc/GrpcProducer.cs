@@ -81,11 +81,7 @@ public class GrpcProducer : ConnectableProducer
 
     private X509Certificate2 LoadClientCertificate()
     {
-#if NET9_0_OR_GREATER
         return X509CertificateLoader.LoadPkcs12FromFile(_options.ClientCertPath!, _options.ClientCertPassword);
-#else
-        return new X509Certificate2(_options.ClientCertPath!, _options.ClientCertPassword);
-#endif
     }
 
     /// <summary>

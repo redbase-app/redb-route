@@ -42,6 +42,15 @@ public static class SqsHeaders
     /// <summary>Prefix under which incoming message attributes are exposed as headers.</summary>
     public const string MessageAttributePrefix = Prefix + "attr.";
 
+    /// <summary>Producer, list body: the number of messages SQS took from the <c>SendMessageBatch</c> calls.</summary>
+    public const string BatchSuccessful = Prefix + "batchSuccessful";
+
+    /// <summary>Producer, list body: the number of messages SQS refused; the send does not throw for them.</summary>
+    public const string BatchFailed = Prefix + "batchFailed";
+
+    /// <summary>Producer, list body: the refused entries (<c>List&lt;string&gt;</c>, "entry id: code message"), set when there are any.</summary>
+    public const string BatchFailedEntries = Prefix + "batchFailedEntries";
+
     /// <summary>True if <paramref name="header"/> is an SQS framework/broker header (should not be re-sent as a user attribute).</summary>
     public static bool IsSqsHeader(string header) =>
         header.StartsWith(Prefix, StringComparison.Ordinal);

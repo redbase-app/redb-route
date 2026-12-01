@@ -38,14 +38,25 @@ public sealed class RedbBatchStore : IBatchStore
         _defaultRedbName = defaultRedbName;
     }
 
-    private IRedbService Resolve(IExchange? exchange)
+    /// <summary>
+    /// The service a call works on: the exchange's with one; without one a scope of its own, handed back in
+    /// <paramref name="owned"/> for the caller to dispose, so concurrent calls do not share the context's single
+    /// instance and its one connection.
+    /// </summary>
+    private IRedbService Resolve(IExchange? exchange, out RedbScope? owned)
     {
         var name = _defaultRedbName;
         if (exchange is not null
             && exchange.Properties.TryGetValue(LlmKeys.RedbName, out var raw)
             && raw is string s && s.Length > 0)
             name = s;
-        return _context.GetRedbService(name ?? string.Empty, exchange);
+        if (exchange is not null)
+        {
+            owned = null;
+            return _context.GetRedbService(name ?? string.Empty, exchange);
+        }
+        owned = _context.CreateRedbScope(name);
+        return owned.Service;
     }
 
     /// <inheritdoc />
@@ -54,7 +65,9 @@ public sealed class RedbBatchStore : IBatchStore
         ArgumentNullException.ThrowIfNull(record);
         ArgumentException.ThrowIfNullOrWhiteSpace(record.BatchId);
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         var existing = await redb.Query<LlmBatchProps>()
             .WhereRedb(o => o.ValueUnique == RedbUniqueKey.Normalize(record.BatchId))
@@ -132,7 +145,8 @@ public sealed class RedbBatchStore : IBatchStore
             .ToList();
         if (input.Count == 0) return;
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+        await using var ownedScope = owned;
         await RegisterManyCoreAsync(redb, input, retryOnRace: true, ct).ConfigureAwait(false);
     }
 
@@ -237,7 +251,9 @@ public sealed class RedbBatchStore : IBatchStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(batchId);
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         var row = await redb.Query<LlmBatchProps>()
             .WhereRedb(o => o.ValueUnique == RedbUniqueKey.Normalize(batchId))
@@ -259,7 +275,9 @@ public sealed class RedbBatchStore : IBatchStore
         ArgumentException.ThrowIfNullOrWhiteSpace(batchId);
         ArgumentException.ThrowIfNullOrWhiteSpace(status);
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         var row = await redb.Query<LlmBatchProps>()
             .WhereRedb(o => o.ValueUnique == RedbUniqueKey.Normalize(batchId))

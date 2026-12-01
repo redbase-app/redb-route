@@ -31,11 +31,22 @@ public sealed class RabbitMQEndpointOptionsTests
         opts.Transacted.Should().BeNull("unset, a producer follows the enclosing .Transacted() block");
         opts.ReplyTo.Should().BeFalse();
         opts.Timeout.Should().Be(60);
+        opts.ConfirmTimeout.Should().Be(5000, "Camel's confirmTimeout default");
         opts.MessageTtl.Should().Be(0);
         opts.Expires.Should().Be(0);
         opts.AutomaticRecovery.Should().BeTrue();
         opts.RecoveryInterval.Should().Be(5);
         opts.Heartbeat.Should().Be(60);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Validate_ANonPositiveConfirmTimeout_Throws(int confirmTimeout)
+    {
+        var opts = new RabbitMQEndpointOptions { ConfirmTimeout = confirmTimeout };
+        var act = () => opts.Validate();
+        act.Should().Throw<ArgumentOutOfRangeException>().WithMessage("*confirmTimeout*");
     }
 
     [Fact]

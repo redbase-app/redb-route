@@ -1,48 +1,78 @@
 namespace redb.Route.Kafka;
 
 /// <summary>
-/// Well-known header constants used by the Kafka component.
+/// The headers of the Kafka component, with Apache Camel's names and types (<c>KafkaConstants</c> of camel-kafka), so a
+/// route written for Camel reads and sets them unchanged. None of them goes on the wire:
+/// <see cref="KafkaHeaderFilterStrategy"/> keeps every <c>Camel*</c> header off a sent record, as Camel's does.
 /// </summary>
 public static class KafkaHeaders
 {
-    /// <summary>Common prefix for all Kafka component headers.</summary>
-    public const string Prefix = "redbKafka.";
+    // ── Set by the consumer on every record (Camel's KafkaRecordProcessor.setupExchangeMessage) ──
 
-    // ── Headers set on the In message by the consumer ────────────────
+    /// <summary>The topic of the consumed record (<c>KafkaConstants.TOPIC</c>), a <see cref="string"/>.</summary>
+    public const string Topic = "CamelKafkaTopic";
 
-    /// <summary>Kafka topic of the consumed record.</summary>
-    public const string Topic = "redbKafka.Topic";
+    /// <summary>The partition the record was stored in (<c>KafkaConstants.PARTITION</c>), an <see cref="int"/>.</summary>
+    public const string Partition = "CamelKafkaPartition";
 
-    /// <summary>Partition the record was consumed from.</summary>
-    public const string Partition = "redbKafka.Partition";
+    /// <summary>The offset of the record in its partition (<c>KafkaConstants.OFFSET</c>), a <see cref="long"/>.</summary>
+    public const string Offset = "CamelKafkaOffset";
 
-    /// <summary>Offset of the consumed record in the partition.</summary>
-    public const string Offset = "redbKafka.Offset";
+    /// <summary>
+    /// The record's timestamp (<c>KafkaConstants.TIMESTAMP</c>), a <see cref="long"/> of milliseconds since the Unix epoch,
+    /// as Kafka and Camel give it. Not set when the record carries none.
+    /// </summary>
+    public const string Timestamp = "CamelKafkaTimestamp";
 
-    /// <summary>Timestamp of the consumed record.</summary>
-    public const string Timestamp = "redbKafka.Timestamp";
+    /// <summary>
+    /// The record's headers as Kafka gave them (<c>KafkaConstants.HEADERS</c>): the <c>Confluent.Kafka.Headers</c> of the
+    /// record, with their raw bytes. The same headers, as text and as the strategy lets them in, are message headers too.
+    /// </summary>
+    public const string Headers = "CamelKafkaHeaders";
 
-    /// <summary>Key of the consumed record (if present).</summary>
-    public const string Key = "redbKafka.Key";
+    // ── Set by the consumer, read by the producer ──
 
-    /// <summary>Number of records in the batch (batch mode only).</summary>
-    public const string BatchSize = "redbKafka.BatchSize";
+    /// <summary>
+    /// The key of the record (<c>KafkaConstants.KEY</c>), a <see cref="string"/>. Consumer: the key of the consumed record,
+    /// when it has one. Producer: the key of the sent record when the endpoint's <c>key</c> option is not set, which takes
+    /// precedence, as in Camel; a route passing records on keeps their keys.
+    /// </summary>
+    public const string Key = "CamelKafkaKey";
 
-    // ── Headers set on the In message by the producer after send ─────
+    // ── Read by the producer ──
 
-    /// <summary>Kafka topic the record was sent to.</summary>
-    public const string SentTopic = "redbKafka.Sent.Topic";
+    /// <summary>
+    /// The partition a sent record goes to, per message (<c>KafkaConstants.PARTITION_KEY</c>): an integer, or a
+    /// whole-number text. The endpoint's <c>partitionKey</c> option takes precedence over it, as in Camel.
+    /// </summary>
+    public const string PartitionKey = "CamelKafkaPartitionKey";
 
-    /// <summary>Partition the record was sent to.</summary>
-    public const string SentPartition = "redbKafka.Sent.Partition";
+    /// <summary>
+    /// The topic a sent record goes to instead of the endpoint's, per message (<c>KafkaConstants.OVERRIDE_TOPIC</c>): a
+    /// <see cref="string"/>. The producer removes it from the message, so it does not travel further.
+    /// </summary>
+    public const string OverrideTopic = "CamelKafkaOverrideTopic";
 
-    /// <summary>Offset assigned to the sent record.</summary>
-    public const string SentOffset = "redbKafka.Sent.Offset";
+    /// <summary>
+    /// The timestamp of a sent record, per message (<c>KafkaConstants.OVERRIDE_TIMESTAMP</c>): milliseconds since the Unix
+    /// epoch as a <see cref="long"/> (or a whole-number text), or a <see cref="DateTimeOffset"/> or <see cref="DateTime"/>.
+    /// The producer removes it from the message.
+    /// </summary>
+    public const string OverrideTimestamp = "CamelKafkaOverrideTimestamp";
 
-    /// <summary>Timestamp of the sent record.</summary>
-    public const string SentTimestamp = "redbKafka.Sent.Timestamp";
+    // ── Set by the producer ──
 
-    /// <summary>Returns true if the header key belongs to the Kafka component.</summary>
-    public static bool IsRedbHeader(string key) =>
-        key.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// With <c>recordMetadata=true</c>, the metadata of what the producer sent (<c>KafkaConstants.KAFKA_RECORD_META</c>): a
+    /// <c>List&lt;KafkaRecordMetadata&gt;</c>, one entry per sent record (a list body gives one per element), as Camel's
+    /// list of <c>RecordMetadata</c>.
+    /// </summary>
+    public const string RecordMeta = "CamelKafkaRecordMeta";
 }
+
+/// <summary>
+/// The metadata of one sent record, the fields of Kafka's <c>RecordMetadata</c> that Camel puts in
+/// <see cref="KafkaHeaders.RecordMeta"/>: its topic, partition, offset and timestamp (milliseconds since the Unix epoch,
+/// the record's timestamp as the broker stored it).
+/// </summary>
+public sealed record KafkaRecordMetadata(string Topic, int Partition, long Offset, long Timestamp);

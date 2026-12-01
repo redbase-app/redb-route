@@ -3,7 +3,7 @@ using Npgsql;
 
 namespace redb.Route.Tests.Sql.E2E.Infrastructure;
 
-/// <summary>PostgreSQL through Npgsql. Container <c>pgdb</c> (compose in <c>C:\Work\yaml\postgres</c>).</summary>
+/// <summary>PostgreSQL through Npgsql. Container <c>pgdb</c> (profile <c>pgdb</c> of <c>docker-compose.tests.yml</c>).</summary>
 public sealed class PostgresE2EProvider : SqlE2EProvider
 {
     private const string EnvironmentVariable = "ROUTE_SQL_PG_CS";

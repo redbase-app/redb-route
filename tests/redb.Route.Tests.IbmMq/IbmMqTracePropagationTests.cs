@@ -1,6 +1,3 @@
-// Integration tests run on a single TFM: every TFM uses the same DEV queues, and a second run would take the messages.
-#if NET9_0
-
 using System.Diagnostics;
 using redb.Route.Abstractions;
 using redb.Route.Configuration;
@@ -58,7 +55,7 @@ public sealed class IbmMqTracePropagationTests
         await Task.Delay(1000);
     }
 
-    /// <summary>Sends <paramref name="body"/> through a context of its own, under <paramref name="parent"/> or none.</summary>
+    /// <summary>Sends <paramref name="body"/> through a context of its own.</summary>
     private static async Task Send(string body, string? extra = null, bool telemetry = true,
         IDictionary<string, object>? headers = null)
     {
@@ -294,5 +291,3 @@ public sealed class IbmMqTracePropagationTests
         receives.Activities.Should().ContainSingle("the context with tracing off opens no receive span");
     }
 }
-
-#endif

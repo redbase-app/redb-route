@@ -14,7 +14,7 @@ namespace redb.Route.IbmMq;
 /// with support for concurrent processing, transacted ack, backout/dead-letter,
 /// and W3C distributed tracing.
 /// </summary>
-public sealed class IbmMqConsumer : IConsumer
+public sealed partial class IbmMqConsumer : IConsumer
 {
     private readonly IbmMqEndpoint _endpoint;
     public IEndpoint Endpoint => _endpoint;
@@ -59,7 +59,11 @@ public sealed class IbmMqConsumer : IConsumer
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = endpoint.Logger;
         _headerFilter = endpoint.HeaderFilterStrategy;
+        _backoutPause = new IbmMqBackoutPause(options.BackoutDelay);
     }
+
+    /// <summary>The pause after a backout (<c>backoutDelay</c>), shared by every worker of this consumer.</summary>
+    private readonly IbmMqBackoutPause _backoutPause;
 
     private readonly IHeaderFilterStrategy _headerFilter;
 
@@ -206,6 +210,12 @@ public sealed class IbmMqConsumer : IConsumer
 
     private async Task ReceiveLoopAsync(Worker worker, CancellationToken ct)
     {
+        if (_options.Batch is { } batch)
+        {
+            await BatchReceiveLoopAsync(worker, batch, ct).ConfigureAwait(false);
+            return;
+        }
+
         // Note: MQGMO_PROPERTIES_IN_HANDLE requires gmo.MessageHandle to be set via
         // qm.CreateMessageHandle(). Without it, GetStringProperty calls in helpers can
         // misbehave on the managed .NET client. Use queue-default property handling.
@@ -230,6 +240,9 @@ public sealed class IbmMqConsumer : IConsumer
         {
             try
             {
+                // backoutDelay: after a backout no worker of this consumer starts an MQGET until the pause has passed.
+                await _backoutPause.WaitAsync(ct).ConfigureAwait(false);
+
                 var msg = new MQMessage();
                 var getSw = Stopwatch.StartNew();
                 bool gotMessage = false;
@@ -360,7 +373,7 @@ public sealed class IbmMqConsumer : IConsumer
                 exchange.HasOut, mqMsg.ReplyToQueueName?.Trim());
 
             // RPC reply: if the incoming message had ReplyTo, send the Out message back
-            if (!string.IsNullOrWhiteSpace(mqMsg.ReplyToQueueName))
+            if (!_options.DisableReplyTo && !string.IsNullOrWhiteSpace(mqMsg.ReplyToQueueName))
             {
                 await SendReplyAsync(worker, exchange, mqMsg, ct).ConfigureAwait(false);
             }
@@ -390,6 +403,9 @@ public sealed class IbmMqConsumer : IConsumer
                     // Backout is connection-scoped — roll back only THIS worker's syncpoint.
                     worker.Qm.Backout();
                     _logger?.LogDebug("IBM MQ message rolled back after processing error");
+                    // Our own stop backs the message out too, but nothing reads after it: no pause.
+                    if (!ct.IsCancellationRequested)
+                        _backoutPause.Begin();
                 }
                 catch (Exception rollbackEx)
                 {
@@ -451,7 +467,7 @@ public sealed class IbmMqConsumer : IConsumer
         IbmMqMessageHelper.CopyRfh2UserProperties(mqMsg, routeMsg, _headerFilter, exchange);
 
         // Determine exchange pattern
-        var hasReplyTo = !string.IsNullOrWhiteSpace(mqMsg.ReplyToQueueName);
+        var hasReplyTo = !_options.DisableReplyTo && !string.IsNullOrWhiteSpace(mqMsg.ReplyToQueueName);
         var isRequest = mqMsg.MessageType == MQC.MQMT_REQUEST;
         var pattern = hasReplyTo && isRequest ? ExchangePattern.InOut : ExchangePattern.InOnly;
 
@@ -559,7 +575,7 @@ public sealed class IbmMqConsumer : IConsumer
     /// </summary>
     private PoisonChain ResolvePoisonChain(MQQueueManager qm, MQQueue? queue)
     {
-        var syncpoint = _options.Transacted == true;
+        var syncpoint = _options.Transacted == true || _options.Batch is not null;
         var threshold = _options.BackoutThreshold;
         var backoutQueue = Blank(_options.BackoutQueue);
         if (queue is not null)
@@ -575,6 +591,11 @@ public sealed class IbmMqConsumer : IConsumer
                 $"IBM MQ consumer on '{_endpoint.Destination}': a backout threshold of {threshold} is in force, but there is " +
                 "neither a backout queue (backoutQueue, or the queue's BOQNAME) nor a dead letter queue on the queue " +
                 "manager (DEADQ): a poison message would have nowhere to go.");
+        if (_options.Batch is not null && backoutQueue is null && deadLetterQueue is null)
+            throw new InvalidOperationException(
+                $"IBM MQ consumer on '{_endpoint.Destination}': batch mode needs a backout queue (backoutQueue, or the " +
+                "queue's BOQNAME) or a dead letter queue on the queue manager (DEADQ): the requests a batch cannot answer " +
+                "and the poison messages of failed batches go there.");
 
         return new PoisonChain(syncpoint ? threshold : 0, backoutQueue, deadLetterQueue);
 
@@ -620,6 +641,7 @@ public sealed class IbmMqConsumer : IConsumer
             _logger?.LogError(ex, "Failed to move an IBM MQ message to {Target}; backing out", target);
             try { worker.Qm.Backout(); }
             catch (Exception backoutEx) { _logger?.LogWarning(backoutEx, "IBM MQ backout after a failed move failed"); }
+            _backoutPause.Begin();
         }
         return true;
     }

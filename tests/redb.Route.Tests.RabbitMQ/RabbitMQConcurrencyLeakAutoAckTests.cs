@@ -227,13 +227,14 @@ public sealed class RabbitMQConcurrencyLeakAutoAckTests
     [Fact]
     public async Task ManualAck_ProcessorThrows_MessageRequeued()
     {
-        // Control for the autoAck test: the default (manual ack) nack-requeues on failure, so the
+        // Control for the autoAck test: manual ack with one attempt and requeue nack-requeues on failure, so the
         // message survives a failed turn and is redelivered. Throw only on the first attempt to avoid
         // a poison loop; the second attempt succeeds.
         var queue = $"test-manual-throw-{Guid.NewGuid():N}";
         await PublishAsync(queue, new[] { "retry-me" });
 
-        var epCons = CreateEndpoint(queue);   // ackMode defaults to manual
+        // ackMode defaults to manual; one attempt and requeue: the broker delivers the failed message again.
+        var epCons = CreateEndpoint(queue, "maximumRetryAttempts=1&rejectAndDontRequeue=false");
         var attempts = 0;
         var received = new ConcurrentBag<string>();
         var tcs = new TaskCompletionSource();

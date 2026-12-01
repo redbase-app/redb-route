@@ -63,16 +63,15 @@ internal static class As4TestMessages
             System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
         request.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509SubjectKeyIdentifierExtension(request.PublicKey, critical: false));
         using var created = request.CreateSelfSigned(notBefore, notAfter);
-#pragma warning disable SYSLIB0057 // net8.0 is a target framework; X509CertificateLoader is net9+.
-        return new System.Security.Cryptography.X509Certificates.X509Certificate2(
-            created.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx), (string?)null,
+        return System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12(
+            created.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx), null,
             System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.Exportable);
     }
 
     /// <summary>The certificate of <paramref name="certificate"/> without its private key.</summary>
     public static System.Security.Cryptography.X509Certificates.X509Certificate2 PublicOnly(System.Security.Cryptography.X509Certificates.X509Certificate2 certificate) =>
-        new(certificate.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert));
-#pragma warning restore SYSLIB0057
+        System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificate(
+            certificate.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert));
 
     public static byte[] Gzip(byte[] data)
     {
@@ -88,6 +87,22 @@ internal static class As4TestMessages
         var bytes = part.ToArray();
         bytes[index] ^= 0x01;
         part.Replace(new MemoryStream(bytes, writable: false));
+    }
+
+    /// <summary>
+    /// The same base64 value with the lowest unused bit of its last character set (<c>YR==</c> for <c>YQ==</c>): .NET 10
+    /// decodes it to the same bytes, .NET 11 and XML Schema <c>base64Binary</c> refuse it. The value must end in padding.
+    /// </summary>
+    public static string WithUnusedBitsSet(string base64)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        var value = base64.Trim();
+        var last = value.TrimEnd('=').Length - 1;
+        if (last == value.Length - 1)
+            throw new ArgumentException("The value has no padding, so no unused bits.", nameof(base64));
+        var chars = value.ToCharArray();
+        chars[last] = alphabet[alphabet.IndexOf(chars[last], StringComparison.Ordinal) | 1];
+        return new string(chars);
     }
 
     public static byte[] Gunzip(byte[] data)

@@ -41,14 +41,25 @@ public sealed class RedbPromptTemplateRegistry : IPromptTemplateRegistry
         _defaultRedbName = defaultRedbName;
     }
 
-    private IRedbService Resolve(IExchange? exchange)
+    /// <summary>
+    /// The service a call works on: the exchange's with one; without one a scope of its own, handed back in
+    /// <paramref name="owned"/> for the caller to dispose, so concurrent calls do not share the context's single
+    /// instance and its one connection.
+    /// </summary>
+    private IRedbService Resolve(IExchange? exchange, out RedbScope? owned)
     {
         var name = _defaultRedbName;
         if (exchange is not null
             && exchange.Properties.TryGetValue(LlmKeys.RedbName, out var raw)
             && raw is string s && s.Length > 0)
             name = s;
-        return _context.GetRedbService(name ?? string.Empty, exchange);
+        if (exchange is not null)
+        {
+            owned = null;
+            return _context.GetRedbService(name ?? string.Empty, exchange);
+        }
+        owned = _context.CreateRedbScope(name);
+        return owned.Service;
     }
 
     /// <inheritdoc />
@@ -56,7 +67,9 @@ public sealed class RedbPromptTemplateRegistry : IPromptTemplateRegistry
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         if (version is not null)
         {
@@ -87,7 +100,9 @@ public sealed class RedbPromptTemplateRegistry : IPromptTemplateRegistry
         ArgumentException.ThrowIfNullOrWhiteSpace(template.Version);
         ArgumentException.ThrowIfNullOrWhiteSpace(template.Body);
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         var key = BuildKey(template.Name, template.Version);
         var existing = await redb.Query<PromptTemplateProps>()
@@ -146,7 +161,9 @@ public sealed class RedbPromptTemplateRegistry : IPromptTemplateRegistry
     /// <inheritdoc />
     public async Task<IReadOnlyList<PromptTemplate>> ListAsync(IExchange? exchange = null, CancellationToken ct = default)
     {
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         var rows = await redb.Query<PromptTemplateProps>()
             .OrderByDescendingRedb(o => o.DateCreate)

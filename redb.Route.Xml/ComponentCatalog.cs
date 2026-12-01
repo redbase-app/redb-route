@@ -179,21 +179,27 @@ public static class ComponentCatalog
             defaults = null; // no parameterless constructor — defaults stay unknown
         }
 
+        // The options as a URI writes them (EndpointOptions.BindableOptions): a member of an option group is listed as
+        // Group.Member (its value member as Group), with the group's role and the member's own type, default and marks.
         var options = new List<CatalogOption>();
-        foreach (var property in optionsType.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+        var groupDefaults = new Dictionary<PropertyInfo, object?>();
+        foreach (var (name, property, group) in EndpointOptions.BindableOptions(optionsType))
         {
             // Only what the connector declares: the EndpointOptions base carries machinery
             // (UnmappedParameters, …), not options.
-            if (property.DeclaringType == typeof(EndpointOptions) || !property.CanWrite)
+            if (property.DeclaringType == typeof(EndpointOptions))
                 continue;
+            object? owner = defaults;
+            if (group is not null && !groupDefaults.TryGetValue(group, out owner))
+                groupDefaults[group] = owner = defaults is null ? null : Activator.CreateInstance(group.PropertyType);
             var underlying = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
             options.Add(new CatalogOption(
-                property.Name,
+                name,
                 TypeLabel(underlying),
-                Render(defaults is null ? null : property.GetValue(defaults)),
+                Render(owner is null ? null : property.GetValue(owner)),
                 property.GetCustomAttribute<SensitiveAttribute>() is not null,
                 underlying.IsEnum ? Enum.GetNames(underlying) : null,
-                EndpointOptions.RoleOf(property),
+                EndpointOptions.RoleOf(group ?? property),
                 property.IsDefined(typeof(ConnectionParameterAttribute), inherit: true),
                 property.IsDefined(typeof(ConnectionFactoryReferenceAttribute), inherit: true))
             {

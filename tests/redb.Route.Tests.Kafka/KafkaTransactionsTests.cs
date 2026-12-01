@@ -16,6 +16,7 @@ namespace redb.Route.Tests.Kafka;
 /// in that transaction (exactly-once within Kafka), a send outside a block is a transaction of its own, and producers
 /// sharing a prefix do not fence each other.
 /// </summary>
+[Trait("Category", "Integration")]
 public sealed class KafkaTransactionsTests : IAsyncLifetime
 {
     private const string BootstrapServers = "localhost:29092,localhost:29094,localhost:29096";
@@ -244,7 +245,7 @@ public sealed class KafkaTransactionsTests : IAsyncLifetime
         typeof(KafkaProducer).GetField("_rebuild", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(producer, true);
 
         var send = new KafkaTransactionalSend(
-            new Message<string, byte[]> { Value = "late"u8.ToArray(), Headers = new Headers() },
+            new Message<string, byte[]> { Value = "late"u8.ToArray(), Headers = new Headers() }, new KafkaTarget(topic, null),
             new Exchange(new Message("late")));
         var commit = () => producer.CommitTransactionAsync([send], offsets: null, CancellationToken.None);
 
@@ -448,7 +449,7 @@ public sealed class KafkaTransactionsTests : IAsyncLifetime
         }
     }
 
-    private static int SplitIndex(IExchange exchange) => exchange.In.GetHeader<int>("CamelSplitIndex");
+    private static int SplitIndex(IExchange exchange) => exchange.GetProperty<int>(ExchangePropertyKeys.SplitIndex);
 
     private static async Task<(RouteContext Context, RouteOutcome Outcome)> StartRoute(
         string routeId, Action<redb.Route.Core.RouteBuilder> routes)
@@ -473,10 +474,9 @@ public sealed class KafkaTransactionsTests : IAsyncLifetime
 
         var (context, outcome) = await StartRoute("split-batch", r => r
             .From($"kafka://{input}?brokers={BootstrapServers}&groupId={group}&autoOffsetReset=earliest" +
-                  "&maxPollRecords=3&pollTimeoutMs=5000")
+                  "&batching=true&maxBatchMessages=3&pollTimeoutMs=5000")
             .RouteId("split-batch")
             .Split(ex => (IEnumerable<object?>)ex.In.Body!)
-                .Process(ex => ex.In.Body = ((IMessage)ex.In.Body!).Body)
                 .Process(ex => { if (SplitIndex(ex) == 1) throw new InvalidOperationException("part 1 fails"); })
                 .Transacted()
                     .To($"kafka://{output}?brokers={BootstrapServers}&transactionalIdPrefix=eos-split-batch")
@@ -505,10 +505,9 @@ public sealed class KafkaTransactionsTests : IAsyncLifetime
         long? committedWhilePartsRan = null;
         var (context, outcome) = await StartRoute("split-ok", r => r
             .From($"kafka://{input}?brokers={BootstrapServers}&groupId={group}&autoOffsetReset=earliest" +
-                  "&maxPollRecords=3&pollTimeoutMs=5000")
+                  "&batching=true&maxBatchMessages=3&pollTimeoutMs=5000")
             .RouteId("split-ok")
             .Split(ex => (IEnumerable<object?>)ex.In.Body!)
-                .Process(ex => ex.In.Body = ((IMessage)ex.In.Body!).Body)
                 .Transacted()
                     .To($"kafka://{output}?brokers={BootstrapServers}&transactionalIdPrefix=eos-split-ok")
                 .End()

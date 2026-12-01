@@ -58,6 +58,8 @@ public sealed class MqttBuilder
     private bool _useTls;
     private string? _keepAlive;
     private bool? _cleanSession;
+    private int? _sessionExpiryInterval;
+    private int? _maxReconnectDelay;
 
     // Subscribe
     private string? _qos;
@@ -126,6 +128,15 @@ public sealed class MqttBuilder
 
     /// <summary>Set clean session flag.</summary>
     public MqttBuilder CleanSession(bool clean = true) { _cleanSession = clean; return this; }
+
+    /// <summary>
+    /// MQTT 5 Session Expiry Interval in seconds: how long the broker keeps the session after the connection closes.
+    /// With <c>CleanSession(false)</c> and a value above 0 a failed message is sent again after a reconnect.
+    /// </summary>
+    public MqttBuilder SessionExpiryInterval(int seconds) { _sessionExpiryInterval = seconds; return this; }
+
+    /// <summary>Longest pause in milliseconds before the consumer reconnects after a failed message. Default 128000.</summary>
+    public MqttBuilder MaxReconnectDelay(int milliseconds) { _maxReconnectDelay = milliseconds; return this; }
 
     // ── QoS ──────────────────────────────────────────────────────────
 
@@ -219,6 +230,10 @@ public sealed class MqttBuilder
         AppendIf("keepAlive", _keepAlive);
         if (_cleanSession.HasValue)
             Append("cleanSession", _cleanSession.Value.ToString().ToLowerInvariant());
+        if (_sessionExpiryInterval.HasValue)
+            Append("sessionExpiryInterval", _sessionExpiryInterval.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (_maxReconnectDelay.HasValue)
+            Append("maxReconnectDelay", _maxReconnectDelay.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         // Subscribe/Publish common
         AppendIntOrExpression("qos", _qos);

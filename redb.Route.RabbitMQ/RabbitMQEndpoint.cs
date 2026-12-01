@@ -15,6 +15,27 @@ public sealed class RabbitMQEndpoint : EndpointBase<RabbitMQEndpointOptions>
     private readonly RabbitMQComponent _component;
     private readonly List<IChannel> _channels = new();
 
+    /// <summary>The connections this endpoint publishes over; its health follows the broker's blocking of them.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<IConnection, byte> _publishConnections = new();
+
+    /// <summary>
+    /// <see cref="EndpointHealthStatus.Critical"/> while the broker blocks a connection this endpoint publishes over
+    /// (a memory or disk alarm): its sends wait for a confirm that does not come and fail after <c>confirmTimeout</c>.
+    /// The endpoint returns to its computed status when the broker unblocks the connection.
+    /// </summary>
+    protected override (EndpointHealthStatus Status, string Reason)? TransportCondition
+    {
+        get
+        {
+            foreach (var connection in _publishConnections.Keys)
+            {
+                if (_component.BlockedReason(connection) is { } reason)
+                    return (EndpointHealthStatus.Critical, $"The broker blocks publishing on this endpoint's connection: {reason}");
+            }
+            return null;
+        }
+    }
+
     /// <summary>Queue name from the URI path (may be empty for auto-generated queues).</summary>
     public string QueueName { get; }
 
@@ -85,6 +106,12 @@ public sealed class RabbitMQEndpoint : EndpointBase<RabbitMQEndpointOptions>
         CancellationToken ct = default)
     {
         var connection = await _component.GetOrCreateConnectionAsync(this, use, ct).ConfigureAwait(false);
+        if (use == RabbitMQConnectionUse.Publish)
+        {
+            foreach (var closed in _publishConnections.Keys.Where(c => !c.IsOpen))
+                _publishConnections.TryRemove(closed, out _);
+            _publishConnections.TryAdd(connection, 0);
+        }
 
         // For confirm-tracking channels we MUST supply an explicit ThrottlingRateLimiter sized
         // to MaxOutstandingConfirms. RabbitMQ.Client 7.x defaults to a tiny built-in limiter
@@ -341,7 +368,7 @@ public sealed class RabbitMQEndpoint : EndpointBase<RabbitMQEndpointOptions>
             catch (Exception ex) { Logger?.LogDebug(ex, "Error disposing RabbitMQ channel"); }
         }
 
-        Logger?.LogInformation("RabbitMQ endpoint stopped: {Uri}", Uri);
+        Logger?.LogInformation("RabbitMQ endpoint stopped: {Uri}", EndpointUri.ForLog(Uri.ToString(), Logger));
     }
 }
 

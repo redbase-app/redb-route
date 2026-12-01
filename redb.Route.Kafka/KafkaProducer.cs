@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
@@ -114,7 +115,31 @@ public sealed class KafkaProducer : ConnectableProducer
             "messaging.system", "kafka", _endpoint.Uri.NormalizedKey,
             destination: _endpoint.TopicName, operation: "publish");
 
+        // recordMetadata: a fresh CamelKafkaRecordMeta list per call, as Camel sets one per send (filled as records go).
+        if (_options.RecordMetadata)
+            exchange.In.Headers[KafkaHeaders.RecordMeta] = new List<KafkaRecordMetadata>();
+
+        // A list is sent element by element, each its own record (camel-kafka, useIterator): a list of IMessage with
+        // each element's own body, headers and key, a plain list with each value as the body under the exchange's
+        // headers and key.
+        var body = exchange.In.Body;
+        IEnumerable? elements = (IEnumerable?)ListBody.Messages(body) ?? (ListBody.IsPlainList(body) ? (IEnumerable)body! : null);
+        if (elements is not null)
+        {
+            try
+            {
+                await SendListAsync(exchange, elements, activity, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                activity.RecordFailure(ex);
+                throw;
+            }
+            return;
+        }
+
         var message = PrepareMessage(exchange);
+        var target = ResolveTarget(exchange, message);
 
         // The context of this send, over a traceparent copied from a consumed record's headers: that one names the
         // previous hop.
@@ -122,7 +147,7 @@ public sealed class KafkaProducer : ConnectableProducer
 
         try
         {
-            await SendAsync(exchange, message, ct).ConfigureAwait(false);
+            await SendAsync(exchange, message, target, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -148,11 +173,60 @@ public sealed class KafkaProducer : ConnectableProducer
         headers.Add(name, Encoding.UTF8.GetBytes(value));
     };
 
-    private async Task SendAsync(IExchange exchange, Message<string, byte[]> message, CancellationToken ct)
+    /// <summary>
+    /// Sends every element of a list body as its own record, in order, through the single-record send of
+    /// <paramref name="exchange"/>: inside a <c>.Transacted()</c> block they join its Kafka transaction (with the consumed
+    /// offsets), outside one each is sent at once. A failure stops the list; the records already sent stay, as in
+    /// camel-kafka. With <c>recordMetadata=true</c> the exchange's <see cref="KafkaHeaders.RecordMeta"/> gets one entry
+    /// per record.
+    /// </summary>
+    /// <remarks>
+    /// The topic and timestamp follow camel-kafka's <c>createRecordIterable</c>: the exchange's
+    /// <see cref="KafkaHeaders.OverrideTopic"/> is read and removed once, before the first element, and is the topic of
+    /// every element that does not name its own; an <see cref="IMessage"/> element's own override topic and timestamp win
+    /// and are removed from that element. The exchange's <see cref="KafkaHeaders.OverrideTimestamp"/> is not read for a
+    /// list, as in Camel, and stays on the exchange.
+    /// </remarks>
+    private async Task SendListAsync(IExchange exchange, IEnumerable elements, Activity? activity, CancellationToken ct)
+    {
+        var listTopic = TakeOverrideTopic(exchange.In) ?? _endpoint.TopicName;
+        var count = 0;
+        foreach (var element in elements)
+        {
+            string? ownTopic = null;
+            long? ownTimestamp = null;
+            if (element is IMessage own)
+            {
+                ownTopic = TakeOverrideTopic(own);
+                if (own.Headers.Remove(KafkaHeaders.OverrideTimestamp, out var stamp) && stamp is not null)
+                    ownTimestamp = KafkaPartitions.TimestampFromHeader(stamp);
+            }
+            var source = ListBody.ElementExchange(exchange, element);
+            try
+            {
+                // Each element's own partition: an IMessage element's header, a plain value the exchange's (ElementExchange).
+                var message = PrepareMessage(source);
+                if (ownTimestamp is { } ms)
+                    message.Timestamp = new Timestamp(ms, TimestampType.CreateTime);
+                var target = new KafkaTarget(ownTopic ?? listTopic, ResolvePartition(source));
+                RouteTelemetryExtensions.InjectTraceContext(activity, message.Headers, WriteTraceHeader);
+                await SendAsync(exchange, message, target, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (source is IAsyncDisposable disposable)
+                    await disposable.DisposeAsync().ConfigureAwait(false);
+            }
+            count++;
+        }
+        activity?.SetTag("messaging.batch.message_count", count);
+    }
+
+    private async Task SendAsync(IExchange exchange, Message<string, byte[]> message, KafkaTarget target, CancellationToken ct)
     {
         if (_transactionalId is not null)
         {
-            var send = new KafkaTransactionalSend(KafkaSendAction.CloneMessage(message), exchange);
+            var send = new KafkaTransactionalSend(KafkaSendAction.CloneMessage(message), target, exchange);
             if (TransactedActions.Defers(exchange, _options.Transacted))
             {
                 // The block's sends through this producer commit as one Kafka transaction when the block commits,
@@ -174,7 +248,7 @@ public sealed class KafkaProducer : ConnectableProducer
         {
             // Deferred transactional send — actual publish happens on commit
             var action = new KafkaSendAction(_producer, _endpoint, message,
-                _options.PartitionNumber, _options.RecordMetadata, exchange, Logger);
+                target, _options.RecordMetadata, exchange, Logger);
             TransactedActions.Register(exchange, $"kafka-send-{Guid.NewGuid():N}", action, ProducerName);
         }
         else
@@ -184,20 +258,12 @@ public sealed class KafkaProducer : ConnectableProducer
 
             try
             {
-                if (_options.PartitionNumber.HasValue)
-                {
-                    var tp = new TopicPartition(_endpoint.TopicName, new Partition(_options.PartitionNumber.Value));
-                    result = await _producer.ProduceAsync(tp, message, ct).ConfigureAwait(false);
-                }
-                else
-                {
-                    result = await _producer.ProduceAsync(_endpoint.TopicName, message, ct).ConfigureAwait(false);
-                }
+                result = await ProduceAsync(_producer!, message, target, ct).ConfigureAwait(false);
             }
             catch (ProduceException<string, byte[]> ex)
             {
                 Logger?.LogError(ex, "Kafka produce failed: topic={Topic}, partition={Partition}, error={Error}",
-                    _endpoint.TopicName, _options.PartitionNumber, ex.Error.Reason);
+                    target.Topic, target.Partition, ex.Error.Reason);
                 throw;
             }
 
@@ -240,7 +306,7 @@ public sealed class KafkaProducer : ConnectableProducer
             {
                 producer.BeginTransaction();
                 for (var i = 0; i < sends.Count; i++)
-                    delivered[i] = await ProduceAsync(producer, sends[i].Message, ct).ConfigureAwait(false);
+                    delivered[i] = await ProduceAsync(producer, sends[i].Message, sends[i].Target, ct).ConfigureAwait(false);
                 if (claimed)
                     producer.SendOffsetsToTransaction(offsets!.Offsets, offsets.GroupMetadata, TransactionTimeout);
             }
@@ -361,10 +427,50 @@ public sealed class KafkaProducer : ConnectableProducer
     }
 
     private Task<DeliveryResult<string, byte[]>> ProduceAsync(
-        IProducer<string, byte[]> producer, Message<string, byte[]> message, CancellationToken ct) =>
-        _options.PartitionNumber is { } partition
-            ? producer.ProduceAsync(new TopicPartition(_endpoint.TopicName, new Partition(partition)), message, ct)
-            : producer.ProduceAsync(_endpoint.TopicName, message, ct);
+        IProducer<string, byte[]> producer, Message<string, byte[]> message, KafkaTarget target, CancellationToken ct) =>
+        KafkaPartitions.ProduceAsync(producer, target.Topic, message, target.Partition, ct);
+
+    /// <summary>
+    /// The partition of one record, Apache Camel's precedence: the endpoint's <c>partitionKey</c>, else the
+    /// <see cref="KafkaHeaders.PartitionKey"/> header of <paramref name="source"/>, else none (Kafka's partitioner places the
+    /// record by its key). A header value that is not a partition number is refused before anything is sent.
+    /// </summary>
+    internal int? ResolvePartition(IExchange source)
+        => _options.PartitionKey ?? (source.In.Headers.TryGetValue(KafkaHeaders.PartitionKey, out var value)
+            ? KafkaPartitions.FromHeader(value)
+            : null);
+
+    /// <summary>
+    /// Where one record goes, and its timestamp, as camel-kafka's <c>createRecord</c> reads them from
+    /// <paramref name="source"/>: <see cref="KafkaHeaders.OverrideTopic"/> wins over the endpoint's topic and
+    /// <see cref="KafkaHeaders.OverrideTimestamp"/> sets the record's timestamp; both are removed from the message, so they
+    /// do not travel further. The partition is <see cref="ResolvePartition"/>'s. A bad value is refused before the send.
+    /// </summary>
+    internal KafkaTarget ResolveTarget(IExchange source, Message<string, byte[]> message)
+    {
+        var topic = TakeOverrideTopic(source.In) ?? _endpoint.TopicName;
+        ApplyOverrideTimestamp(source.In, message);
+        return new KafkaTarget(topic, ResolvePartition(source));
+    }
+
+    /// <summary>
+    /// Removes <see cref="KafkaHeaders.OverrideTopic"/> from <paramref name="message"/> and returns the topic it names, or
+    /// <see langword="null"/> when it is absent. A value that is not a topic name is refused.
+    /// </summary>
+    internal static string? TakeOverrideTopic(IMessage message)
+        => message.Headers.Remove(KafkaHeaders.OverrideTopic, out var value) && value is not null
+            ? KafkaPartitions.TopicFromHeader(value)
+            : null;
+
+    /// <summary>
+    /// Removes <see cref="KafkaHeaders.OverrideTimestamp"/> from <paramref name="source"/> and, when it is there, makes it
+    /// the timestamp of <paramref name="record"/>. A value that is not a timestamp is refused.
+    /// </summary>
+    internal static void ApplyOverrideTimestamp(IMessage source, Message<string, byte[]> record)
+    {
+        if (source.Headers.Remove(KafkaHeaders.OverrideTimestamp, out var value) && value is not null)
+            record.Timestamp = new Timestamp(KafkaPartitions.TimestampFromHeader(value), TimestampType.CreateTime);
+    }
 
     private void CommitWithRetries(IProducer<string, byte[]> producer)
     {
@@ -422,8 +528,6 @@ public sealed class KafkaProducer : ConnectableProducer
             byte[] bytes => bytes,
             string str   => Encoding.UTF8.GetBytes(str),
             null         => Array.Empty<byte>(),
-            // A list has no wire form here (4.8.0 sends its elements one by one): refused, never sent as its type name.
-            System.Collections.IEnumerable list when !BodyText.HasOwnText(list) => Encoding.UTF8.GetBytes(BodyText.Of(list)),
             _            => Encoding.UTF8.GetBytes(body.ToString() ?? string.Empty)
         };
 
@@ -466,10 +570,7 @@ public sealed class KafkaProducer : ConnectableProducer
 
     private string? DetermineKey(IExchange exchange)
     {
-        // Explicit partition → no key (partitioner is bypassed)
-        if (_options.PartitionNumber.HasValue)
-            return null;
-
+        // The key goes with the record whatever its partition, as in Camel: it still serves compaction and readers.
         // Key from options — supports ${...} expressions (resolved per message)
         if (!string.IsNullOrWhiteSpace(_options.Key))
         {
@@ -478,21 +579,30 @@ public sealed class KafkaProducer : ConnectableProducer
                 return resolved;
         }
 
-        // The consumed record's key, when the route passes the record on.
-        if (_options.KeyFromHeader && exchange.In.Headers.TryGetValue(KafkaHeaders.Key, out var header)
-                                   && header?.ToString() is { Length: > 0 } consumedKey)
-            return consumedKey;
+        // Else the CamelKafkaKey header, as in Camel: the consumed record's key when the route passes the record on.
+        if (exchange.In.Headers.TryGetValue(KafkaHeaders.Key, out var header) && header?.ToString() is { Length: > 0 } key)
+            return key;
 
         return null;
     }
 
-    private static void AddDeliveryMetadata(IExchange exchange, DeliveryResult<string, byte[]> result)
+    /// <summary>
+    /// Adds one sent record to <see cref="KafkaHeaders.RecordMeta"/>, Camel's list of <c>RecordMetadata</c>: a fresh list
+    /// per call of this producer (set in <see cref="Process"/>), one entry per sent record.
+    /// </summary>
+    internal static void AddDeliveryMetadata(IExchange exchange, DeliveryResult<string, byte[]> result)
     {
-        exchange.In.Headers[KafkaHeaders.SentTopic] = result.Topic;
-        exchange.In.Headers[KafkaHeaders.SentPartition] = result.Partition.Value;
-        exchange.In.Headers[KafkaHeaders.SentOffset] = result.Offset.Value;
-        exchange.In.Headers[KafkaHeaders.SentTimestamp] = DateTimeOffset.UtcNow;
+        if (exchange.In.Headers.TryGetValue(KafkaHeaders.RecordMeta, out var value) && value is List<KafkaRecordMetadata> list)
+        {
+            lock (list)
+                list.Add(Metadata(result));
+            return;
+        }
+        exchange.In.Headers[KafkaHeaders.RecordMeta] = new List<KafkaRecordMetadata> { Metadata(result) };
     }
+
+    private static KafkaRecordMetadata Metadata(DeliveryResult<string, byte[]> result)
+        => new(result.Topic, result.Partition.Value, result.Offset.Value, result.Timestamp.UnixTimestampMs);
 
 }
 
@@ -505,8 +615,8 @@ internal sealed class KafkaSendAction : ITransactedAction
     private readonly IProducer<string, byte[]> _producer;
     private readonly KafkaEndpoint _endpoint;
     private readonly string _topicName;
-    private readonly Message<string, byte[]> _message;
     private readonly int? _partition;
+    private readonly Message<string, byte[]> _message;
     private readonly bool _recordMetadata;
     private readonly IExchange _exchange;
     private readonly ILogger? _logger;
@@ -515,16 +625,16 @@ internal sealed class KafkaSendAction : ITransactedAction
         IProducer<string, byte[]> producer,
         KafkaEndpoint endpoint,
         Message<string, byte[]> message,
-        int? partition,
+        KafkaTarget target,
         bool recordMetadata,
         IExchange exchange,
         ILogger? logger)
     {
         _producer = producer;
         _endpoint = endpoint;
-        _topicName = endpoint.TopicName;
+        _topicName = target.Topic;
         _message = CloneMessage(message);
-        _partition = partition;
+        _partition = target.Partition;
         _recordMetadata = recordMetadata;
         _exchange = exchange;
         _logger = logger;
@@ -532,17 +642,7 @@ internal sealed class KafkaSendAction : ITransactedAction
 
     public async Task Commit(CancellationToken ct = default)
     {
-        DeliveryResult<string, byte[]> result;
-
-        if (_partition.HasValue)
-        {
-            var tp = new TopicPartition(_topicName, new Partition(_partition.Value));
-            result = await _producer.ProduceAsync(tp, _message, ct).ConfigureAwait(false);
-        }
-        else
-        {
-            result = await _producer.ProduceAsync(_topicName, _message, ct).ConfigureAwait(false);
-        }
+        var result = await KafkaPartitions.ProduceAsync(_producer, _topicName, _message, _partition, ct).ConfigureAwait(false);
 
         _logger?.LogDebug("Kafka transactional send committed: topic={Topic}, partition={Partition}, offset={Offset}",
             result.Topic, result.Partition.Value, result.Offset.Value);
@@ -550,12 +650,7 @@ internal sealed class KafkaSendAction : ITransactedAction
         _endpoint.RecordBytesOut(_message.Value.Length);
 
         if (_recordMetadata)
-        {
-            _exchange.In.Headers[KafkaHeaders.SentTopic] = result.Topic;
-            _exchange.In.Headers[KafkaHeaders.SentPartition] = result.Partition.Value;
-            _exchange.In.Headers[KafkaHeaders.SentOffset] = result.Offset.Value;
-            _exchange.In.Headers[KafkaHeaders.SentTimestamp] = DateTimeOffset.UtcNow;
-        }
+            KafkaProducer.AddDeliveryMetadata(_exchange, result);
     }
 
     public Task Rollback(CancellationToken ct = default)
@@ -570,6 +665,7 @@ internal sealed class KafkaSendAction : ITransactedAction
         {
             Key = source.Key,
             Value = source.Value,
+            Timestamp = source.Timestamp,
             Headers = new Headers()
         };
 
@@ -589,7 +685,10 @@ internal sealed class KafkaSendAction : ITransactedAction
 }
 
 /// <summary>One send of a Kafka-transactional producer: the message, and the exchange its delivery metadata goes to.</summary>
-internal sealed record KafkaTransactionalSend(Message<string, byte[]> Message, IExchange Exchange);
+internal sealed record KafkaTransactionalSend(Message<string, byte[]> Message, KafkaTarget Target, IExchange Exchange);
+
+/// <summary>Where one record goes: its topic (the endpoint's, or CamelKafkaOverrideTopic) and its partition, if any.</summary>
+internal readonly record struct KafkaTarget(string Topic, int? Partition);
 
 /// <summary>
 /// The sends a Kafka-transactional producer deferred in one <c>.Transacted()</c> block, committed as one Kafka transaction

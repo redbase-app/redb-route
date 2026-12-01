@@ -31,7 +31,7 @@ public sealed class FirebaseIntegrationTests : IAsyncLifetime
     private const string FirestoreHost = "localhost:8086";
     private const string GcsEndpoint = "http://localhost:4443/storage/v1/";
 
-    // Bucket per TFM: three test assemblies (net8/9/10) run in parallel against the same
+    // Bucket per TFM: the test assemblies of each target framework run in parallel against the same
     // fake-gcs, and one assembly's cleanup must not delete another's freshly seeded objects.
     private static readonly string TestBucket = $"integration-test-bucket-net{Environment.Version.Major}";
 

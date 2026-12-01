@@ -37,10 +37,10 @@ public abstract class EndpointOptions
     {
         if (!_sensitiveScanned.TryAdd(type, Scanned)) return;
 
-        var names = type
-            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.IsDefined(typeof(SensitiveAttribute), inherit: true))
-            .Select(p => p.Name)
+        // A member of an option group is written group.member: that is the key to mask.
+        var names = BindableOptions(type)
+            .Where(o => o.Member.IsDefined(typeof(SensitiveAttribute), inherit: true))
+            .Select(o => o.Name)
             .ToArray();
 
         if (names.Length > 0)
@@ -53,13 +53,61 @@ public abstract class EndpointOptions
     /// be masked by value.
     /// </summary>
     internal IEnumerable<string> SensitiveValues() =>
-        GetType()
-            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.PropertyType == typeof(string) && p.GetIndexParameters().Length == 0
-                        && p.IsDefined(typeof(SensitiveAttribute), inherit: true))
-            .Select(p => p.GetValue(this) as string)
+        BindableOptions(GetType())
+            .Where(o => o.Member.PropertyType == typeof(string) && o.Member.GetIndexParameters().Length == 0
+                        && o.Member.IsDefined(typeof(SensitiveAttribute), inherit: true))
+            .Select(o => (o.Group is null ? this : o.Group.GetValue(this)) is { } owner ? o.Member.GetValue(owner) as string : null)
             .OfType<string>()
             .Where(v => v.Length > 0);
+
+    /// <summary>
+    /// One option as a URI writes it: <see cref="Name"/> is the parameter name (the property's name, or
+    /// <c>Group.Member</c> for a member of an <see cref="OptionGroupAttribute">option group</see>, or <c>Group</c> for its
+    /// <see cref="OptionGroupValueAttribute">value member</see>); <see cref="Member"/> is the property the value goes
+    /// into; <see cref="Group"/> is the group property that holds it, <c>null</c> for an option of the endpoint itself.
+    /// </summary>
+    public sealed record BindableOption(string Name, PropertyInfo Member, PropertyInfo? Group);
+
+    // Weak per options type, as _sensitiveScanned.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Type, IReadOnlyList<BindableOption>> _bindable = new();
+
+    /// <summary>
+    /// The options a URI can set on <paramref name="optionsType"/>, by the parameter name it writes: each settable
+    /// property, and for an <see cref="OptionGroupAttribute">option group</see> each of its members as
+    /// <c>Group.Member</c> (and its value member as <c>Group</c>). The binder, the masking of [Sensitive] options and the
+    /// Route-XML catalog all read this one list. Read by reflection, without an endpoint.
+    /// </summary>
+    public static IReadOnlyList<BindableOption> BindableOptions(Type optionsType)
+    {
+        ArgumentNullException.ThrowIfNull(optionsType);
+        return _bindable.GetValue(optionsType, static type =>
+        {
+            var options = new List<BindableOption>();
+            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanWrite))
+            {
+                if (!property.IsDefined(typeof(OptionGroupAttribute), inherit: true))
+                {
+                    options.Add(new BindableOption(property.Name, property, null));
+                    continue;
+                }
+
+                var groupType = property.PropertyType;
+                if (!groupType.IsClass || groupType == typeof(string) || groupType.GetConstructor(Type.EmptyTypes) is null)
+                    throw new InvalidOperationException(
+                        $"{type.Name}.{property.Name} is an [OptionGroup]: its type must be a class with a public " +
+                        "parameterless constructor.");
+                var members = groupType.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanWrite).ToArray();
+                var values = members.Where(m => m.IsDefined(typeof(OptionGroupValueAttribute), inherit: true)).ToArray();
+                if (values.Length > 1)
+                    throw new InvalidOperationException(
+                        $"{groupType.Name} marks {values.Length} members [OptionGroupValue]; the bare {property.Name}= binds one.");
+                foreach (var member in members)
+                    options.Add(new BindableOption(
+                        member == values.FirstOrDefault() ? property.Name : $"{property.Name}.{member.Name}", member, property));
+            }
+            return options;
+        });
+    }
 
     /// <summary>Parameters from URI that were not mapped to typed properties.</summary>
     public IReadOnlyDictionary<string, string> UnmappedParameters =>
@@ -87,21 +135,28 @@ public abstract class EndpointOptions
 
         _unmapped = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var props = GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        var options = BindableOptions(GetType());
 
         foreach (var (key, rawValue) in parameters)
         {
-            var prop = Array.Find(props, p => p.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
-            if (prop == null || !prop.CanWrite)
+            var option = options.FirstOrDefault(o => o.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (option is null)
             {
+                if (GroupOf(options, key) is { } group)
+                    throw UnknownGroupMember(options, group, key);
+                if (options.Any(o => o.Group is { } g && g.Name.Equals(key, StringComparison.OrdinalIgnoreCase)))
+                    throw BareGroup(options, key);
                 _unmapped[key] = rawValue;
                 continue;
             }
 
+            var prop = option.Member;
+            var target = option.Group is { } groupProperty ? GroupInstance(groupProperty) : this;
             var propType = prop.PropertyType;
 
             if (IsDynamicValueType(propType, out var innerType))
             {
-                if (!BindDynamicValue(prop, rawValue, innerType!))
+                if (!BindDynamicValue(prop, target, rawValue, innerType!))
                     throw Unconvertible(prop, key, rawValue, innerType!, acceptsExpressions: true);
             }
             else
@@ -109,7 +164,7 @@ public abstract class EndpointOptions
                 var converted = ConvertValue(rawValue, propType);
                 if (converted == null)
                     throw Unconvertible(prop, key, rawValue, propType, acceptsExpressions: false);
-                prop.SetValue(this, converted);
+                prop.SetValue(target, converted);
             }
         }
 
@@ -215,9 +270,10 @@ public abstract class EndpointOptions
     {
         ArgumentNullException.ThrowIfNull(optionsType);
         ArgumentNullException.ThrowIfNull(uri);
-        var otherSide = optionsType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => RoleOf(p) is { } role && role != creating)
-            .Select(p => p.Name)
+        // A member of an option group belongs to the side its group belongs to.
+        var otherSide = BindableOptions(optionsType)
+            .Where(o => RoleOf(o.Group ?? o.Member) is { } role && role != creating)
+            .Select(o => o.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         return uri.RawParameters.Keys.Where(otherSide.Contains).ToList();
     }
@@ -360,7 +416,49 @@ public abstract class EndpointOptions
     }
 
     /// <summary>Binds a dynamic option; <c>false</c> when a plain value does not convert.</summary>
-    private bool BindDynamicValue(PropertyInfo prop, string rawValue, Type innerType)
+    /// <summary>The option group a <c>group.member</c> key names by its prefix; <c>null</c> when the key names none.</summary>
+    private static PropertyInfo? GroupOf(IReadOnlyList<BindableOption> options, string key)
+    {
+        var dot = key.IndexOf('.');
+        if (dot <= 0) return null;
+        var prefix = key[..dot];
+        return options.Select(o => o.Group).FirstOrDefault(g => g is not null && g.Name.Equals(prefix, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The group object of <paramref name="group"/> on this instance, created on first use.</summary>
+    private object GroupInstance(PropertyInfo group)
+    {
+        if (group.GetValue(this) is { } existing) return existing;
+        var created = Activator.CreateInstance(group.PropertyType)!;
+        group.SetValue(this, created);
+        return created;
+    }
+
+    // The name as a URI writes it: each segment camelCase (searchTerm.fromSentDate).
+    private static string OptionName(string name)
+        => string.Join('.', name.Split('.').Select(part => part.Length == 0 ? part : char.ToLowerInvariant(part[0]) + part[1..]));
+
+    private static string MembersOf(IReadOnlyList<BindableOption> options, PropertyInfo group) =>
+        string.Join(", ", options.Where(o => o.Group == group).Select(o => OptionName(o.Name)));
+
+    private ArgumentException UnknownGroupMember(IReadOnlyList<BindableOption> options, PropertyInfo group, string key)
+    {
+        // By name only: the value may be a secret.
+        var text = $"'{key}' is not an option of the {EndpointName(GetType())} endpoint: the group {OptionName(group.Name)} " +
+                   $"takes {MembersOf(options, group)}.";
+        var names = options.Where(o => o.Group == group).Select(o => OptionName(o.Name)).ToArray();
+        return new ArgumentException(Nearest(key, names) is { } nearest ? $"{text} Did you mean '{nearest}'?" : text, key);
+    }
+
+    private ArgumentException BareGroup(IReadOnlyList<BindableOption> options, string key)
+    {
+        var group = options.First(o => o.Group is { } g && g.Name.Equals(key, StringComparison.OrdinalIgnoreCase)).Group!;
+        return new ArgumentException(
+            $"'{key}' is a group of options of the {EndpointName(GetType())} endpoint, written {OptionName(group.Name)}.member: " +
+            $"{MembersOf(options, group)}.", key);
+    }
+
+    private static bool BindDynamicValue(PropertyInfo prop, object target, string rawValue, Type innerType)
     {
         var dvType = typeof(DynamicValue<>).MakeGenericType(innerType);
 
@@ -370,7 +468,7 @@ public abstract class EndpointOptions
             var expression = new StringExpression(rawValue);
             var fromExpr = dvType.GetMethod("FromExpression", [typeof(Abstractions.IExpression)])!;
             var dv = fromExpr.Invoke(null, [expression]);
-            prop.SetValue(this, dv);
+            prop.SetValue(target, dv);
             return true;
         }
 
@@ -380,7 +478,7 @@ public abstract class EndpointOptions
 
         var fromStatic = dvType.GetMethod("FromStatic")!;
         var dv2 = fromStatic.Invoke(null, [converted]);
-        prop.SetValue(this, dv2);
+        prop.SetValue(target, dv2);
         return true;
     }
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using redb.Core;
 using redb.Core.Exceptions;
 using redb.Core.Models.Entities;
@@ -6,13 +7,16 @@ using redb.Route.Llm.Engine.Storage;
 using redb.Route.Llm.Storage.Redb.Schemas;
 using redb.Route.RedbCore;
 using redb.Route.RedbCore.Extensions;
+using redb.Route.RedbCore.Repositories;
 
 namespace redb.Route.Llm.Storage.Redb;
 
 /// <summary>
-/// REDB-backed <see cref="IToolIdempotencyStore"/>. Reservations are tracked
-/// via the supplied <see cref="IIdempotentRepository"/> (the
-/// <c>RedbIdempotentRepository</c> in production); idempotent tool outputs
+/// REDB-backed <see cref="IToolIdempotencyStore"/>. Reservations are tracked by a
+/// <see cref="RedbIdempotentRepository"/> (processor name <c>llm-tool-idempotency</c>) over the same redb the tool
+/// outputs go to: the instance the endpoint's <c>?redb=</c> names, else the constructor's default name, else the
+/// context's default redb. One rule for every case, so a reservation never sits in another database than the output it
+/// guards. The scope of that redb is opened per operation, on first use. Idempotent tool outputs
 /// are persisted in a <see cref="ToolIdempotencyProps"/> row whose composite
 /// key <c>"llm-tool:{conv}:{toolUseId}"</c> lives in <c>_objects.value_string</c>
 /// (partial index on PostgreSQL/SQLite; MSSQL cannot index NVARCHAR(MAX)) and,
@@ -33,36 +37,85 @@ namespace redb.Route.Llm.Storage.Redb;
 /// </summary>
 public sealed class RedbToolIdempotencyStore : IToolIdempotencyStore
 {
-    private readonly IIdempotentRepository _repository;
     private readonly IRouteContext _context;
     private readonly string? _defaultRedbName;
+    // Keyed by the redb name; the empty key is the context's default redb.
+    private readonly ConcurrentDictionary<string, IIdempotentRepository> _reservations = new(StringComparer.Ordinal);
 
-    /// <summary>Creates the store. <paramref name="repository"/> handles dedup; redb stores cached outputs.</summary>
-    public RedbToolIdempotencyStore(IIdempotentRepository repository, IRouteContext context, string? defaultRedbName = null)
+    /// <summary>The processor name of the reservations.</summary>
+    private const string ReservationProcessorName = "llm-tool-idempotency";
+
+    /// <summary>
+    /// Creates the store over <paramref name="context"/>'s redb: the instance <paramref name="defaultRedbName"/> names
+    /// (an endpoint's <c>?redb=</c> overrides it per exchange), else the context's default redb. Reservations and cached
+    /// outputs are kept there together.
+    /// </summary>
+    public RedbToolIdempotencyStore(IRouteContext context, string? defaultRedbName = null)
     {
-        _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _defaultRedbName = defaultRedbName;
     }
 
-    private IRedbService Resolve(IExchange? exchange)
+    private string? RedbNameOf(IExchange? exchange)
     {
-        var name = _defaultRedbName;
         if (exchange is not null
             && exchange.Properties.TryGetValue(LlmKeys.RedbName, out var raw)
             && raw is string s && s.Length > 0)
-            name = s;
-        return _context.GetRedbService(name ?? string.Empty, exchange);
+            return s;
+        return string.IsNullOrEmpty(_defaultRedbName) ? null : _defaultRedbName;
+    }
+
+    /// <summary>
+    /// The service the output row is read and written on. With an exchange it is the exchange's service. Without one
+    /// the call opens a scope of its own and hands it back in <paramref name="owned"/> for the caller to dispose, as
+    /// the reservation does: the context's single instance would put concurrent calls on one connection.
+    /// </summary>
+    private IRedbService Resolve(IExchange? exchange, out RedbScope? owned)
+    {
+        var name = RedbNameOf(exchange);
+        if (exchange is not null)
+        {
+            owned = null;
+            return _context.GetRedbService(name ?? string.Empty, exchange);
+        }
+        owned = OpenScope(name ?? string.Empty);
+        return owned.Service;
+    }
+
+    private IIdempotentRepository ReservationsOf(IExchange? exchange)
+        => _reservations.GetOrAdd(RedbNameOf(exchange) ?? string.Empty, name => new RedbIdempotentRepository(
+            () => OpenScope(name),
+            new RedbIdempotentOptions { ProcessorName = ReservationProcessorName }));
+
+    private RedbScope OpenScope(string name)
+    {
+        try
+        {
+            return _context.CreateRedbScope(name.Length == 0 ? null : name);
+        }
+        catch (InvalidOperationException ex)
+        {
+            var where = name.Length == 0
+                ? "the route context's default redb"
+                : $"the redb instance '{name}'";
+            throw new InvalidOperationException(
+                $"AddRedbLlmStorage: the tool idempotency reservation is kept in {where}, but the route context cannot " +
+                $"open a redb scope for it: {ex.Message} Register redb in the context's container (services.AddRedb... " +
+                "or AddRedbPro), or name an instance the context has (AddRedbLlmStorage(\"name\") or ?redb= on the endpoint).",
+                ex);
+        }
     }
 
     /// <inheritdoc />
     public async Task<ToolIdempotencyReservation> TryReserveAsync(string conversationId, string toolUseId, IExchange? exchange = null, CancellationToken ct = default)
     {
         var key = BuildKey(conversationId, toolUseId);
-        var fresh = await _repository.Add(key, ct).ConfigureAwait(false);
+        var fresh = await ReservationsOf(exchange).Add(key, ct).ConfigureAwait(false);
         if (fresh) return ToolIdempotencyReservation.NewReservation;
 
-        var cached = await LoadCachedOutputAsync(Resolve(exchange), key).ConfigureAwait(false);
+        var redb = Resolve(exchange, out var owned);
+        await using var scope = owned;
+        var cached = await LoadCachedOutputAsync(redb, key).ConfigureAwait(false);
         return ToolIdempotencyReservation.Hit(cached ?? "{}");
     }
 
@@ -70,7 +123,8 @@ public sealed class RedbToolIdempotencyStore : IToolIdempotencyStore
     public async Task CompleteAsync(string conversationId, string toolUseId, string outputJson, IExchange? exchange = null, CancellationToken ct = default)
     {
         var key = BuildKey(conversationId, toolUseId);
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+        await using var scope = owned;
 
         var row = await redb.Query<ToolIdempotencyProps>()
             .WhereRedb(x => x.ValueUnique == RedbUniqueKey.Normalize(key))
@@ -118,16 +172,17 @@ public sealed class RedbToolIdempotencyStore : IToolIdempotencyStore
             row.date_modify = DateTimeOffset.UtcNow;
             await redb.SaveAsync(row).ConfigureAwait(false);
         }
-        await _repository.Confirm(key, ct).ConfigureAwait(false);
+        await ReservationsOf(exchange).Confirm(key, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task ReleaseAsync(string conversationId, string toolUseId, IExchange? exchange = null, CancellationToken ct = default)
     {
         var key = BuildKey(conversationId, toolUseId);
-        await _repository.Remove(key, ct).ConfigureAwait(false);
+        await ReservationsOf(exchange).Remove(key, ct).ConfigureAwait(false);
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+        await using var scope = owned;
         var row = await redb.Query<ToolIdempotencyProps>()
             .WhereRedb(x => x.ValueUnique == RedbUniqueKey.Normalize(key))
             .FirstOrDefaultAsync()

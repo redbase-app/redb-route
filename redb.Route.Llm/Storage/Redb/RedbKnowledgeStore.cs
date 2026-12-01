@@ -56,14 +56,25 @@ public sealed class RedbKnowledgeStore : IKnowledgeStore
         _defaultRedbName = defaultRedbName;
     }
 
-    private IRedbService Resolve(IExchange? exchange)
+    /// <summary>
+    /// The service a call works on: the exchange's with one; without one a scope of its own, handed back in
+    /// <paramref name="owned"/> for the caller to dispose, so concurrent calls do not share the context's single
+    /// instance and its one connection.
+    /// </summary>
+    private IRedbService Resolve(IExchange? exchange, out RedbScope? owned)
     {
         var name = _defaultRedbName;
         if (exchange is not null
             && exchange.Properties.TryGetValue(LlmKeys.RedbName, out var raw)
             && raw is string s && s.Length > 0)
             name = s;
-        return _context.GetRedbService(name ?? string.Empty, exchange);
+        if (exchange is not null)
+        {
+            owned = null;
+            return _context.GetRedbService(name ?? string.Empty, exchange);
+        }
+        owned = _context.CreateRedbScope(name);
+        return owned.Service;
     }
 
     /// <inheritdoc />
@@ -73,7 +84,9 @@ public sealed class RedbKnowledgeStore : IKnowledgeStore
         ArgumentException.ThrowIfNullOrWhiteSpace(chunk.Id);
         ArgumentException.ThrowIfNullOrWhiteSpace(chunk.Text);
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         var existing = await redb.Query<KnowledgeChunkProps>()
             .WhereRedb(o => o.ValueUnique == RedbUniqueKey.Normalize(chunk.Id))
@@ -129,7 +142,8 @@ public sealed class RedbKnowledgeStore : IKnowledgeStore
             .ToList();
         if (input.Count == 0) return;
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+        await using var ownedScope = owned;
         await UpsertManyCoreAsync(redb, input, retryOnRace: true, ct).ConfigureAwait(false);
     }
 
@@ -208,7 +222,8 @@ public sealed class RedbKnowledgeStore : IKnowledgeStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(chunkId);
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+        await using var ownedScope = owned;
         var row = await redb.Query<KnowledgeChunkProps>()
             .WhereRedb(o => o.ValueUnique == RedbUniqueKey.Normalize(chunkId))
             .FirstOrDefaultAsync()
@@ -227,7 +242,9 @@ public sealed class RedbKnowledgeStore : IKnowledgeStore
     {
         if (queryEmbedding.Length == 0) return [];
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         // Pre-filter by collection on the indexed _objects.name column at the
         // SQL layer; the cosine pass is in-process.
@@ -265,7 +282,9 @@ public sealed class RedbKnowledgeStore : IKnowledgeStore
     {
         if (string.IsNullOrWhiteSpace(query)) return [];
 
-        var redb = Resolve(exchange);
+        var redb = Resolve(exchange, out var owned);
+
+        await using var ownedScope = owned;
 
         // Push the substring filter to SQL (LIKE) on the indexed _objects.note
         // column — which holds the {text,meta} envelope. Only matching rows come

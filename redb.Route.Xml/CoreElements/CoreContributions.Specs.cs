@@ -56,7 +56,7 @@ internal static partial class CoreContributions
             // attribute is a bean: option (a bean property), as on the structured child.
             ["bean"] = ElementSpec.Leaf("bean", R("ref"), T("beanType"), S("method")) with { OpenAttributes = true },
             ["toD"] = AddressLeaf("toD"),
-            ["wireTap"] = AddressLeaf("wireTap"),
+            ["wireTap"] = AddressLeaf("wireTap", S("executorService")),
             ["enrich"] = AddressLeaf("enrich", S("strategy")),
             ["pollEnrich"] = AddressLeaf("pollEnrich", S("strategy"), D("timeout")),
             ["setHeader"] = ElementSpec.Leaf("setHeader", S("name", required: true), S("value"), E("expr")),
@@ -190,7 +190,8 @@ internal static partial class CoreContributions
             ["interceptSendToEndpoint"] = new("interceptSendToEndpoint", XmlElementKind.Scope,
                 [U("uri", required: true), B("skipSendToOriginalEndpoint")], [WhenCondition], AllowsSteps: true),
             ["onCompletion"] = new("onCompletion", XmlElementKind.Scope,
-                [B("onCompleteOnly"), B("onFailureOnly"), B("modeBeforeConsumer")], [WhenCondition], AllowsSteps: true),
+                [B("onCompleteOnly"), B("onFailureOnly"), B("modeBeforeConsumer"), B("parallelProcessing"), S("executorService")],
+                [WhenCondition], AllowsSteps: true),
             ["scatterGather"] = new("scatterGather", XmlElementKind.Step,
                 [D("timeout"), B("parallel"), I("maxDop"), B("stopOnException"), S("strategy")],
                 [ElementSpec.Child("recipient", false, U("uri", required: true))]),

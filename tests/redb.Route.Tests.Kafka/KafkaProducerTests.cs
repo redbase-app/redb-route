@@ -68,7 +68,7 @@ public sealed class KafkaProducerTests
         (bool)typeof(KafkaProducer).GetField("_rebuild", Private)!.GetValue(producer)!;
 
     private static KafkaTransactionalSend Send() => new(
-        new Confluent.Kafka.Message<string, byte[]> { Value = [1], Headers = new Confluent.Kafka.Headers() },
+        new Confluent.Kafka.Message<string, byte[]> { Value = [1], Headers = new Confluent.Kafka.Headers() }, new KafkaTarget("t", null),
         new Exchange(new Message("x")));
 
     [Fact]

@@ -418,6 +418,13 @@ public class As4ProducerTests
     }
 
     [Fact]
+    public void Options_Validate_NonPositiveInFlightClaimTimeout_Throws()
+    {
+        var act = () => new As4EndpointOptions { ConnectionFactory = "node", InFlightClaimTimeout = 0 }.Validate();
+        act.Should().Throw<ArgumentOutOfRangeException>().WithMessage("*inFlightClaimTimeout*");
+    }
+
+    [Fact]
     public async Task Send_ReceiptEchoesOtherDigests_IsInvalidReceipt()
     {
         await using var fake = new FakePartner(Answer.WrongDigest);

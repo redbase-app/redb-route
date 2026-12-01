@@ -147,7 +147,7 @@ public sealed class ScatterGatherProcessor : IProcessor, IAsyncDisposable
             foreach (var uri in recipients)
             {
                 ct.ThrowIfCancellationRequested();
-                var clone = exchange.CloneLinked();
+                var clone = exchange.CorrelatedCopyLinked();
                 clones.Add(clone);
 
                 try
@@ -206,10 +206,12 @@ public sealed class ScatterGatherProcessor : IProcessor, IAsyncDisposable
                 await semaphore.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    var clone = exchange.Clone();
+                    var clone = exchange.CorrelatedCopy();
                     clones[index] = clone;
                     var producer = GetOrCreateProducer(recipients[index]);
-                    await producer.Process(clone, ct).ConfigureAwait(false);
+                    // Concurrent branches never share one Transaction.Current: each runs under a dependent clone of the
+                    // route's transaction, as a parallel Multicast or Split does (see DependentTransactionBranch).
+                    await Transactions.DependentTransactionBranch.RunAsync(() => producer.Process(clone, ct)).ConfigureAwait(false);
 
                     _logger?.LogDebug("Scatter-gather: received response from {Endpoint}", EndpointUri.Sanitize(recipients[index]));
                     return clone;
@@ -253,7 +255,7 @@ public sealed class ScatterGatherProcessor : IProcessor, IAsyncDisposable
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
-                        var clone = clones[index] ?? exchange.Clone();
+                        var clone = clones[index] ?? exchange.CorrelatedCopy();
                         clones[index] = clone;
                         clone.Exception = ex;
                         _logger?.LogWarning(ex, "Scatter-gather: endpoint {Endpoint} failed", EndpointUri.Sanitize(recipients[index]));
@@ -293,7 +295,8 @@ public sealed class ScatterGatherProcessor : IProcessor, IAsyncDisposable
         {
             // The clone's own bookkeeping (cached DI scopes, registered resources) stays with the clone, which
             // releases it right after this merge; copying it here would leave the original a disposed scope.
-            if (ExchangeResources.IsOwnedByExchange(prop.Key))
+            // The branch's correlation id points at the original; the original keeps its own, as in Camel.
+            if (ExchangeResources.IsOwnedByExchange(prop.Key) || prop.Key == ExchangePropertyKeys.CorrelationId)
                 continue;
             original.Properties[prop.Key] = prop.Value;
         }

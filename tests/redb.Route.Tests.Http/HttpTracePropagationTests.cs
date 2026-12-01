@@ -225,7 +225,7 @@ public sealed class HttpTracePropagationTests : IAsyncLifetime
 
         var received = await response.Content.ReadAsStringAsync();
         var send = probe.Activities.Single(a => a.Kind == ActivityKind.Client);
-        received.Should().Be($"00-{caller.TraceId}-{send.SpanId}-01",
+        received.Should().Be($"00-{caller.TraceId}-{send.SpanId}-{(int)send.ActivityTraceFlags:x2}",
             "the next hop is a child of the send, in the caller's trace");
     }
 

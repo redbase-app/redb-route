@@ -73,14 +73,60 @@ Raw URIs work too: `sqs://orders?waitTimeSeconds=20&concurrentConsumers=4`,
   (`TRANSACTIONS.md` in the [redb.Route repository](https://github.com/redbase-app/redb)).
 - **Ordering** is preserved only per FIFO message group and only with `concurrentConsumers=1`.
 
+## Batch mode
+
+`batching=true` hands the route one InOnly exchange per batch, its body a `List<IMessage>` with one message per SQS
+message (its body, its `redbSqs.*` headers and attributes, as a single message gets them), on the batch contract every
+broker of redb.Route shares, with Apache Camel's option names:
+
+- `maxBatchMessages` (default 10): the largest batch, collected over receives of up to 10 (the SQS limit per receive);
+- `pollTimeoutMs` (default 1000): the batch goes on once no message came for that long; every receive that brings one
+  restarts it. SQS long-polls in whole seconds, so one receive waits at least a second;
+- `batchingIntervalMs`: the batch goes on at the latest this long after its first message.
+
+`maxNumberOfMessages`, `waitTimeSeconds` and `delay` are not used in batch mode. The batch message carries
+`redbSqs.queue`.
+
+Settlement, once after the route, by the rule of a single message applied to every message of the batch:
+
+- the route succeeded: the batch is deleted (`DeleteMessageBatch`, 10 per call); an entry SQS refuses is logged and
+  comes back after its visibility timeout;
+- the route failed: the messages stay invisible until the visibility timeout and come back (with
+  `resetVisibilityOnFailure=true` at once); the queue's redrive policy moves a message to its dead letter queue after
+  `maxReceiveCount` receives;
+- the consumer stops while a batch is collected or routed: its messages are made visible again at once. A receive
+  in flight is not abandoned (an abandoned long poll stays open at the queue and would take those messages again):
+  the stop waits for it, at most `pollTimeoutMs` rounded up to whole seconds and never over 20 s, and gives its
+  messages back with the rest;
+- `ackMode=auto` deletes the batch on receipt, before the route.
+
+A batch's messages stay invisible while it is collected and routed: give the queue (or `visibilityTimeout`) a timeout
+longer than both. `extendMessageVisibility` is refused with `batching=true`. Each of `concurrentConsumers` workers
+collects and routes its own batches.
+
+Verified against LocalStack 3.8.1 (community, the emulator of the test stand), not against AWS. What an
+emulator does not show: duplicate deliveries on a standard queue (at-least-once: a batch may hold a message delivered
+before), throttling of the batch calls, IAM permissions (`sqs:DeleteMessageBatch`, `sqs:ChangeMessageVisibilityBatch`
+besides the single-message ones), and the real timing of long polls.
+
+## Sending a list
+
+A body that is a list of `IMessage` goes out one SQS message per element, in `SendMessageBatch` calls of up to 10: each
+element with its own body and attributes (the parent's headers are not copied), and on a FIFO queue its own
+`redbSqs.messageGroupId` and `redbSqs.messageDeduplicationId` headers, else the endpoint's options. As in Apache Camel,
+entries SQS refuses do not fail the send: `redbSqs.batchSuccessful` and `redbSqs.batchFailed` count them,
+`redbSqs.batchFailedEntries` lists the refused ones, and the endpoint records an error. Any other list goes out as one
+message, its JSON.
+
 ## Key options
 
 | Option | Applies to | Notes |
 |---|---|---|
 | `region`, `serviceUrl`, `accessKey`/`secretKey`, `sessionToken`, `profileName`, `useDefaultCredentialsProvider` | both | `serviceUrl` targets LocalStack/ElasticMQ |
-| `waitTimeSeconds` (0–20), `maxNumberOfMessages` (1–10), `visibilityTimeout` | SQS consumer | long-poll + batch + hide time |
+| `waitTimeSeconds` (0–20), `maxNumberOfMessages` (1–10), `visibilityTimeout` | SQS consumer | long-poll + messages per receive + hide time |
 | `concurrentConsumers`, `extendMessageVisibility`, `ackMode`, `resetVisibilityOnFailure` | SQS consumer | concurrency + ack |
-| `delaySeconds`, `messageGroupId`, `messageDeduplicationId`, `enableBatch` | SQS producer | FIFO + batch send |
+| `batching`, `maxBatchMessages`, `pollTimeoutMs`, `batchingIntervalMs` | SQS consumer | batch mode |
+| `delaySeconds`, `messageGroupId`, `messageDeduplicationId` | SQS producer | FIFO; a list of `IMessage` goes out by `SendMessageBatch` |
 | `transacted` | SQS and SNS producer | unset follows an enclosing `.Transacted()` block, `false` sends at once, `true` requires a block |
 | `autoCreateQueue` / `autoCreateTopic`, `topicArn`, `subject`, `messageStructure` | both | topology + SNS payload |
 | `subscribeSnsToSqs` + `subscribeQueueArn` | SNS | subscribe a queue to the topic on start |
@@ -151,9 +197,11 @@ On the `redb.Route` activity source (`AddSource("redb.Route")`). The W3C context
 - **SQS consumer.** One `Consumer` span per message, `{queue} receive`, over the whole unit of work. Its parent is the
   sender's `traceparent`; without one it is a root, never a child of the activity the receive loop inherited from
   whoever started the routes. The sender's baggage is back on it, the route's spans are its children. A failed route,
-  a timeout inside it included, marks it an error; the consumer's own stop does not.
+  a timeout inside it included, marks it an error; the consumer's own stop does not. In batch mode one span per
+  batch, a root linked to the `traceparent` of every message that has one, with `messaging.batch.message_count`.
 - **SQS and SNS producers.** One `Producer` span per send or publish; an error when it fails, unless our own token
   cancelled it. The message carries the context of this span: a `traceparent` copied from a received message is
   replaced. A message may carry at most 10 attributes: when the headers and the trace context together exceed that,
-  the send fails naming both counts, and nothing is dropped to make it fit.
+  the send fails naming both counts, and nothing is dropped to make it fit. A list of `IMessage` is one span with
+  `messaging.batch.message_count`; every element carries its context.
 - `RouteEngineOptions.EnableTelemetry = false` opens none of these spans. A context that came in still goes out.

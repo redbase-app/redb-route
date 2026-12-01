@@ -55,6 +55,39 @@ public static class ProcessorMetrics
     public static readonly Counter<long> WireTapFailed =
         RouteMetrics.Meter.CreateCounter<long>("redb.route.wiretap.failed", "exchanges", "Wire-tap branches that failed in background. Never affects the main pipeline.");
 
+    // ── OnCompletion ────────────────────────────────────────────
+    /// <summary>OnCompletion blocks that failed; logged, never the route's outcome.</summary>
+    public static readonly Counter<long> OnCompletionFailed =
+        RouteMetrics.Meter.CreateCounter<long>("redb.route.oncompletion.failed", "blocks", "OnCompletion blocks that failed. Never changes the route's outcome.");
+
+    // ── Detached pools (WireTap, asynchronous OnCompletion) ─────
+    // Tagged with the profile ("default" or the executorService name), the step ("wireTap", "onCompletion") and the
+    // route, so an operator sees which pool fills up and when request threads start paying for a tap.
+
+    /// <summary>Branches running on a detached step's pool.</summary>
+    public static readonly UpDownCounter<long> PoolActive =
+        RouteMetrics.Meter.CreateUpDownCounter<long>("redb.route.pool.active", "branches", "Branches running on a detached step's pool.");
+
+    /// <summary>Branches waiting in a detached step's pool queue.</summary>
+    public static readonly UpDownCounter<long> PoolQueued =
+        RouteMetrics.Meter.CreateUpDownCounter<long>("redb.route.pool.queued", "branches", "Branches waiting in a detached step's pool queue.");
+
+    /// <summary>Branches the caller ran itself because the pool and its queue were full (CallerRuns).</summary>
+    public static readonly Counter<long> PoolCallerRuns =
+        RouteMetrics.Meter.CreateCounter<long>("redb.route.pool.caller_runs", "branches", "Branches the caller ran itself because the pool and its queue were full.");
+
+    /// <summary>Branches dropped or refused because the pool and its queue were full (Discard, Abort).</summary>
+    public static readonly Counter<long> PoolRejected =
+        RouteMetrics.Meter.CreateCounter<long>("redb.route.pool.rejected", "branches", "Branches dropped or refused because the pool and its queue were full.");
+
+    /// <summary>Branches that failed on a detached step's pool.</summary>
+    public static readonly Counter<long> PoolFailed =
+        RouteMetrics.Meter.CreateCounter<long>("redb.route.pool.failed", "branches", "Branches that failed on a detached step's pool.");
+
+    /// <summary>Branches still running or waiting when the context's shutdown timeout ran out.</summary>
+    public static readonly Counter<long> PoolNotDrained =
+        RouteMetrics.Meter.CreateCounter<long>("redb.route.pool.not_drained", "branches", "Branches still running or waiting when the shutdown timeout ran out.");
+
     // ── Multicast ───────────────────────────────────────────────
     /// <summary>Number of branches dispatched per multicast invocation (histogram).</summary>
     public static readonly Histogram<long> MulticastBranches =

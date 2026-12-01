@@ -46,6 +46,10 @@ public sealed class AgentEngine : IAgentEngine
     private readonly IToolCacheStore? _toolCache;
     private readonly ICostCalculator _costCalculator;
 
+    // The route and connection factory pairs already warned about in-memory stores inside a transaction: the
+    // warning is said once per step for the life of the engine, not on every exchange.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _inMemoryInTransactionWarned = new();
+
     /// <summary>
     /// Backwards-compatible constructor — wires every dependency to its no-op
     /// implementation. Use the DI-driven constructor for production wiring.
@@ -162,6 +166,37 @@ public sealed class AgentEngine : IAgentEngine
     /// provider. <see cref="IRouteContext.GetService{T}"/> deliberately looks only at the locator, so
     /// asking one place would miss everything a container registered.
     /// </summary>
+    /// <summary>
+    /// Inside an ambient transaction (a route's <c>.Transacted()</c>) the in-memory conversation and tool
+    /// idempotency stores this package ships do not take part in it: after a rollback the transcript still holds the
+    /// rolled-back run's tool calls and results, and a tool call id seen before is answered from memory, so a
+    /// redelivered message may not call the tool again. The run goes on; one warning per route and connection
+    /// factory says so. Only the stores the run uses count (the conversation store with a conversation, the
+    /// idempotency store with tools), and a host's own store implementations are not judged.
+    /// </summary>
+    private void WarnInMemoryStoresInTransaction(AgentRequest request)
+    {
+        if (_logger is null || System.Transactions.Transaction.Current is null) return;
+
+        var stores = new List<string>(2);
+        if (_conversation is InMemoryConversationStore && request.ConversationId is not null)
+            stores.Add(nameof(InMemoryConversationStore));
+        if (_idempotency is InMemoryToolIdempotencyStore && request.Tools.Count > 0)
+            stores.Add(nameof(InMemoryToolIdempotencyStore));
+        if (stores.Count == 0) return;
+
+        var route = request.Exchange.RouteId ?? "(no route)";
+        if (!_inMemoryInTransactionWarned.TryAdd($"{route}\n{request.Factory.Name}", 0)) return;
+
+        _logger.LogWarning(
+            "The llm:{Factory} step of route '{Route}' runs inside an ambient transaction, but {Stores} keep state in memory "
+            + "and do not take part in the transaction. If it rolls back, the conversation keeps the rolled-back run's tool "
+            + "calls and their results, and a tool call id seen before is answered from memory, so a redelivered message "
+            + "may not call the tool again. Register the redb stores with AddRedbLlmStorage(), or move the llm: step out "
+            + "of .Transacted(). Said once per route and connection factory.",
+            request.Factory.Name, route, string.Join(" and ", stores));
+    }
+
     private static T? Resolve<T>(IRouteContext context) where T : class
         => context.GetService<T>()
            ?? context.GetServiceProvider()?.GetService(typeof(T)) as T;
@@ -181,6 +216,8 @@ public sealed class AgentEngine : IAgentEngine
                 + $"ICostCalculator cannot price model '{request.Factory.ModelId}'. Register a calculator that "
                 + "knows the model's rates, or drop the cost ceiling.");
         }
+
+        WarnInMemoryStoresInTransaction(request);
 
         var provider = request.Factory.Build();
         var capabilities = ProjectCapabilities(request.Tools);

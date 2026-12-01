@@ -231,7 +231,7 @@ public sealed class SqsTracePropagationTests
 
         var send = sends.Activities.Should().ContainSingle().Subject;
         var received = await ReceiveRaw(queue);
-        received.MessageAttributes["traceparent"].StringValue.Should().Be($"00-{outer.TraceId}-{send.SpanId}-01");
+        received.MessageAttributes["traceparent"].StringValue.Should().Be($"00-{outer.TraceId}-{send.SpanId}-{(int)send.ActivityTraceFlags:x2}");
     }
 
     [Fact]

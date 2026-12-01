@@ -65,6 +65,18 @@ public sealed class AzureServiceBusBuilder
     /// <summary>Handler parallelism as a string: a number or "auto" (= max(CPU, 2)).</summary>
     public AzureServiceBusBuilder MaxConcurrentCalls(string n) => Set("maxConcurrentCalls", n);
 
+    /// <summary>Batch mode (<c>batching=true</c>): the route gets the messages as a <c>List&lt;IMessage&gt;</c>.</summary>
+    public AzureServiceBusBuilder Batching(bool v = true) => Set("batching", v);
+
+    /// <summary>Largest number of messages in a batch (<c>maxBatchMessages</c>, default 100).</summary>
+    public AzureServiceBusBuilder MaxBatchMessages(int n) => Set("maxBatchMessages", n);
+
+    /// <summary>Batch mode: the idle timeout in milliseconds, restarted by every message (<c>pollTimeoutMs</c>, default 1000).</summary>
+    public AzureServiceBusBuilder PollTimeoutMs(int ms) => Set("pollTimeoutMs", ms);
+
+    /// <summary>Batch mode: the hard limit in milliseconds since a batch's first message (<c>batchingIntervalMs</c>).</summary>
+    public AzureServiceBusBuilder BatchingIntervalMs(int ms) => Set("batchingIntervalMs", ms);
+
     /// <summary>Sets message pre-fetch count.</summary>
     public AzureServiceBusBuilder PrefetchCount(int n) => Set("prefetchCount", n);
 
@@ -119,12 +131,6 @@ public sealed class AzureServiceBusBuilder
 
     /// <summary>Sets message TTL as TimeSpan string (e.g. "00:05:00").</summary>
     public AzureServiceBusBuilder TimeToLive(string ttl) => Set("timeToLive", ttl);
-
-    /// <summary>Enables batch send mode.</summary>
-    public AzureServiceBusBuilder EnableBatch(bool v = true) => Set("enableBatch", v);
-
-    /// <summary>Sets maximum messages per batch.</summary>
-    public AzureServiceBusBuilder BatchMaxMessages(int n) => Set("batchMaxMessages", n);
 
     /// <summary>Sets maximum batch size in bytes.</summary>
     public AzureServiceBusBuilder BatchMaxSizeBytes(long bytes) => Set("batchMaxSizeBytes", bytes);

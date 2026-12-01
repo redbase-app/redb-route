@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using redb.Core;
 using redb.Core.Models.Contracts;
 using redb.Core.Models.Entities;
+using redb.Route.Abstractions;
 using redb.Route.RedbCore.Models;
 using redb.Route.RedbCore.Repositories;
 
@@ -335,5 +336,224 @@ public abstract class RedbIdempotentRepositoryIntegrationTests : IAsyncLifetime
         (await repo.Contains("k1")).Should().BeTrue();
         (await repo.Contains("k2")).Should().BeFalse();
         (await repo.Contains("k3")).Should().BeTrue();
+    }
+
+    // ─── Claim ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task Claim_TellsAClaimInFlightFromAConfirmedOne()
+    {
+        var repo = CreateRepository("claim-proc");
+
+        (await repo.Claim("c1", TimeSpan.FromMinutes(10))).Should().Be(IdempotentClaim.Claimed);
+        (await repo.Claim("c1", TimeSpan.FromMinutes(10))).Should().Be(IdempotentClaim.InFlight);
+        await repo.Confirm("c1");
+        (await repo.Claim("c1", TimeSpan.FromMinutes(10))).Should().Be(IdempotentClaim.Confirmed);
+        await repo.Remove("c1");
+        (await repo.Claim("c1", TimeSpan.FromMinutes(10))).Should().Be(IdempotentClaim.Claimed);
+    }
+
+    [Fact]
+    public async Task Claim_AnAbandonedClaim_IsTakenOver_AConfirmedOneNever()
+    {
+        var repo = CreateRepository("takeover-proc");
+        await repo.Add("orphan");
+        await repo.Add("done");
+        await repo.Confirm("done");
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+
+        (await repo.Claim("orphan", TimeSpan.FromSeconds(1))).Should().Be(IdempotentClaim.TakenOver);
+        (await repo.Claim("orphan", TimeSpan.FromSeconds(1))).Should().Be(IdempotentClaim.InFlight, "the takeover is a fresh claim");
+        (await repo.Claim("done", TimeSpan.FromSeconds(1))).Should().Be(IdempotentClaim.Confirmed);
+    }
+
+    [Fact]
+    public async Task Claim_TwoNodesTakingOverOneAbandonedClaim_OneWins_OneEntryStays()
+    {
+        // Two repositories over one database, as two nodes are: both read the same stale entry. It is written long
+        // abandoned and the timeout is a minute, so however long the callers wait on each other's locks, the winner's fresh
+        // claim stays inside it.
+        var nodeA = CreateRepository("race-proc");
+        var nodeB = CreateRepository("race-proc");
+        await SeedAbandonedAsync(nodeA, "race-proc", "stale");
+
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 8).Select(i =>
+            Task.Run(() => (i % 2 == 0 ? nodeA : nodeB).Claim("stale", TimeSpan.FromMinutes(1)))));
+
+        // One caller holds the claim: the one that took the stale entry over, or one that found it gone and claimed it anew.
+        outcomes.Count(o => o is IdempotentClaim.TakenOver or IdempotentClaim.Claimed).Should().Be(1);
+        outcomes.Count(o => o == IdempotentClaim.InFlight).Should().Be(outcomes.Length - 1);
+        var procName = P("race-proc");
+        var entries = await _redb.Query<IdempotentEntryProps>()
+            .Where(e => e.MessageKey == "stale" && e.ProcessorName == procName)
+            .ToListAsync();
+        entries.Should().ContainSingle().Which.Props.Confirmed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Claim_AnInsertThatWaitedPastTheTimeout_BecomesVisibleAsAFreshClaim()
+    {
+        // Another session holds the entry's unique key (under another name, so node A's lookup by name does not wait on
+        // it): node A's insert waits for longer than the timeout. The claim it then commits is new, and node B must find it
+        // in flight, not abandoned.
+        var nodeA = CreateRepository("slow-insert");
+        var nodeB = CreateRepository("slow-insert");
+        await nodeA.Contains("slow");   // syncs the scheme
+        using var scope = _scopeFactory.CreateScope();
+        var blocker = scope.ServiceProvider.GetRequiredService<IRedbService>();
+        var hold = await blocker.Context.BeginTransactionAsync();
+        await blocker.SaveAsync(new RedbObject<IdempotentEntryProps>
+        {
+            name = $"blocker-{_id}",
+            ValueUnique = RedbIdempotentRepository.ComposeEntryName(P("slow-insert"), "slow"),
+            Props = new IdempotentEntryProps { ProcessorName = P("blocker"), MessageKey = "slow", CreatedAt = DateTimeOffset.UtcNow },
+        });
+
+        var claimA = Task.Run(() => nodeA.Claim("slow", TimeSpan.FromSeconds(1)));
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        claimA.IsCompleted.Should().BeFalse("node A's insert waits on the key the other session holds");
+        await hold.RollbackAsync();
+        await hold.DisposeAsync();
+
+        (await claimA).Should().Be(IdempotentClaim.Claimed);
+        (await nodeB.Claim("slow", TimeSpan.FromSeconds(1))).Should().Be(IdempotentClaim.InFlight,
+            "node A's claim became visible a moment ago, however long its insert waited");
+    }
+
+    [ClaimRaceLoopFact]
+    public async Task Claim_TwoNodesTakingOverOneAbandonedClaim_200Times_OneWinsEachTime()
+    {
+        for (var iteration = 0; iteration < 200; iteration++)
+        {
+            var proc = $"race-loop-{iteration}";
+            var nodeA = CreateRepository(proc);
+            var nodeB = CreateRepository(proc);
+            await SeedAbandonedAsync(nodeA, proc, "stale");
+
+            var outcomes = await Task.WhenAll(Enumerable.Range(0, 8).Select(i =>
+                Task.Run(() => (i % 2 == 0 ? nodeA : nodeB).Claim("stale", TimeSpan.FromMinutes(1)))));
+
+            outcomes.Count(o => o is IdempotentClaim.TakenOver or IdempotentClaim.Claimed)
+                .Should().Be(1, $"iteration {iteration}: {string.Join(",", outcomes)}");
+        }
+    }
+
+    // ─── Lease: the claim id ───────────────────────────────
+
+    [Fact]
+    public async Task Lease_StaleHolderAfterATakeover_ConfirmsNothing_TheNewHolderConfirms()
+    {
+        var nodeA = CreateRepository("lease-confirm");
+        var nodeB = CreateRepository("lease-confirm");
+
+        var first = await nodeA.Lease("m1", TimeSpan.FromMinutes(1));
+        first.Outcome.Should().Be(IdempotentClaim.Claimed);
+        first.Token.Should().NotBeNullOrEmpty();
+        await AgeAsync("lease-confirm", "m1");
+
+        var second = await nodeB.Lease("m1", TimeSpan.FromMinutes(1));
+        second.Outcome.Should().Be(IdempotentClaim.TakenOver);
+        second.Token.Should().NotBe(first.Token);
+
+        (await nodeA.Confirm("m1", first.Token, default)).Should().BeFalse("node A's claim was taken over");
+        (await nodeA.Lease("m1", null)).Outcome.Should().Be(IdempotentClaim.InFlight, "node B's claim is still unconfirmed");
+        (await nodeB.Confirm("m1", second.Token, default)).Should().BeTrue();
+        (await nodeA.Lease("m1", null)).Outcome.Should().Be(IdempotentClaim.Confirmed);
+    }
+
+    [Fact]
+    public async Task Lease_StaleHolderAfterATakeover_ReleasesNothing_TheNewHolderReleases()
+    {
+        var nodeA = CreateRepository("lease-release");
+        var nodeB = CreateRepository("lease-release");
+
+        var first = await nodeA.Lease("m2", TimeSpan.FromMinutes(1));
+        await AgeAsync("lease-release", "m2");
+        var second = await nodeB.Lease("m2", TimeSpan.FromMinutes(1));
+        second.Outcome.Should().Be(IdempotentClaim.TakenOver);
+
+        (await nodeA.Release("m2", first.Token, default)).Should().BeFalse("node A's claim was taken over");
+        (await EntryAsync("lease-release", "m2"))!.Props.ClaimId.Should().Be(second.Token, "node B's claim stays");
+        (await nodeB.Release("m2", second.Token, default)).Should().BeTrue();
+        (await nodeA.Contains("m2")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Lease_EntryWithoutClaimId_IsClaimedAsBefore_AndNoTokenSettlesIt()
+    {
+        // An entry as a 4.7 node, or Add, writes it: no claim id.
+        var repo = CreateRepository("lease-legacy");
+        (await repo.Add("legacy")).Should().BeTrue();
+
+        (await repo.Lease("legacy", TimeSpan.FromMinutes(1))).Should().Be(new IdempotentLease(IdempotentClaim.InFlight, null));
+        (await repo.Confirm("legacy", Guid.NewGuid().ToString("N"), default)).Should().BeFalse();
+        (await repo.Release("legacy", Guid.NewGuid().ToString("N"), default)).Should().BeFalse();
+        (await repo.Contains("legacy")).Should().BeTrue();
+
+        await AgeAsync("lease-legacy", "legacy");
+        var takeover = await repo.Lease("legacy", TimeSpan.FromMinutes(1));
+        takeover.Outcome.Should().Be(IdempotentClaim.TakenOver, "an abandoned entry without a claim id is taken over as before");
+        (await EntryAsync("lease-legacy", "legacy"))!.Props.ClaimId.Should().Be(takeover.Token);
+    }
+
+    [Fact]
+    public async Task Lease_OldNode_UnconditionalConfirmAndRemove_StillWorkOnAClaimWithAnId()
+    {
+        // The rolling upgrade: a 4.8 node holds a claim with an id; a 4.7 node settles the key with the calls it has.
+        var newNode = CreateRepository("lease-rolling");
+        var oldNode = CreateRepository("lease-rolling");
+
+        var held = await newNode.Lease("r1", TimeSpan.FromMinutes(1));
+        await oldNode.Confirm("r1");
+        (await newNode.Lease("r1", TimeSpan.FromMinutes(1))).Outcome.Should().Be(IdempotentClaim.Confirmed);
+        (await newNode.Confirm("r1", held.Token, default)).Should().BeTrue("the entry still carries node A's claim id");
+
+        var again = await newNode.Lease("r2", TimeSpan.FromMinutes(1));
+        await oldNode.Remove("r2");
+        (await newNode.Release("r2", again.Token, default)).Should().BeFalse("the old node removed it already");
+    }
+
+    /// <summary>Makes the entry of <paramref name="key"/> look abandoned: its stamp moves an hour back.</summary>
+    private async Task AgeAsync(string processor, string key)
+    {
+        var entry = await EntryAsync(processor, key);
+        entry.Should().NotBeNull();
+        entry!.Props.CreatedAt = DateTimeOffset.UtcNow.AddHours(-1);
+        await _redb.SaveAsync(entry);
+    }
+
+    private async Task<RedbObject<IdempotentEntryProps>?> EntryAsync(string processor, string key)
+    {
+        var procName = P(processor);
+        var entries = await _redb.Query<IdempotentEntryProps>()
+            .Where(e => e.MessageKey == key && e.ProcessorName == procName)
+            .ToListAsync();
+        return entries.SingleOrDefault();
+    }
+
+    /// <summary>A claim of <paramref name="key"/> left unconfirmed an hour ago, as a stopped node leaves it.</summary>
+    private async Task SeedAbandonedAsync(RedbIdempotentRepository repository, string processor, string key)
+    {
+        await repository.Contains(key);   // syncs the scheme
+        var name = RedbIdempotentRepository.ComposeEntryName(P(processor), key);
+        await _redb.SaveAsync(new RedbObject<IdempotentEntryProps>
+        {
+            name = name,
+            ValueUnique = name,
+            Props = new IdempotentEntryProps { ProcessorName = P(processor), MessageKey = key, CreatedAt = DateTimeOffset.UtcNow.AddHours(-1) },
+        });
+    }
+}
+
+/// <summary>
+/// The claim race in a loop of 200: minutes per database, so it runs only with <c>REDB_CLAIM_RACE_LOOP=1</c> and is
+/// skipped, visibly, otherwise.
+/// </summary>
+public sealed class ClaimRaceLoopFactAttribute : FactAttribute
+{
+    public ClaimRaceLoopFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("REDB_CLAIM_RACE_LOOP") != "1")
+            Skip = "The 200-iteration claim race runs with REDB_CLAIM_RACE_LOOP=1.";
     }
 }

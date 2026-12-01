@@ -48,7 +48,7 @@ public abstract class ConnectableProducer : IProducer
         {
             await ConnectAsync(ct).ConfigureAwait(false);
             Volatile.Write(ref _started, 1); // observable as started ONLY now that resources are ready
-            Logger?.LogInformation("{Producer} started.", ProducerName);
+            Logger?.LogInformation("{Producer} started.", EndpointUri.ForLog(ProducerName, Logger));
         }
         catch
         {
@@ -74,7 +74,7 @@ public abstract class ConnectableProducer : IProducer
 
         if (Interlocked.CompareExchange(ref _started, 0, 1) != 1) return;
         await DisconnectAsync(ct).ConfigureAwait(false);
-        Logger?.LogInformation("{Producer} stopped.", ProducerName);
+        Logger?.LogInformation("{Producer} stopped.", EndpointUri.ForLog(ProducerName, Logger));
     }
 
     // ── Abstract / virtual hooks ──

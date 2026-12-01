@@ -56,6 +56,7 @@ public sealed partial class KafkaComponent : ComponentBase
         }
 
         options.Validate();
+        options.ResolveBatch(EndpointUri.Sanitize(uri.BaseKey));
 
         return new KafkaEndpoint(uri, this, options, factory);
     }

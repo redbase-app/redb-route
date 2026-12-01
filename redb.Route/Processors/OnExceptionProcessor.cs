@@ -12,7 +12,9 @@ namespace redb.Route.Processors;
 /// The handler is chosen as Apache Camel's <c>DefaultExceptionPolicyStrategy</c> chooses it: the failure is walked
 /// from its innermost cause up to the exception that was thrown; a handler of exactly that type wins at once;
 /// otherwise the handler whose type is the nearest ancestor does, the earlier exception of the walk and the earlier
-/// declared handler winning a tie. A handler whose <c>OnWhen</c> is false is passed over. A later handler of the same
+/// declared handler winning a tie. The smallest distance over the whole chain wins, as in Camel's source: a cause
+/// whose nearest handler is further away loses to the thrown exception's nearer one, even a catch-all. A handler
+/// whose <c>OnWhen</c> is false is passed over. A later handler of the same
 /// type without <c>OnWhen</c> replaces the earlier one.
 /// </para>
 /// <para>

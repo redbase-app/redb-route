@@ -7,7 +7,7 @@ namespace redb.Route.Tests.Kafka;
 /// <summary>
 /// <c>headerFilterStrategy=#name</c> on Kafka endpoints: on a producer it decides which exchange headers go into the
 /// record, on a consumer which record headers come into the exchange; the record's content type and the consumer's
-/// redbKafka.* metadata are set whatever the strategy says.
+/// CamelKafka* metadata are set whatever the strategy says.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class KafkaHeaderFilterStrategyTests

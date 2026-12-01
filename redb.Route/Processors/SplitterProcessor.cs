@@ -113,7 +113,7 @@ public class SplitterProcessor : IProcessor
                 ct.ThrowIfCancellationRequested();
                 if (exchange.IsStopped) break;
 
-                var splitExchange = CreateSplitExchange(exchange, parts[i], i, parts.Length, linked: true);
+                var splitExchange = CreateSplitExchange(exchange, parts[i], i, parts.Length, i == parts.Length - 1, linked: true);
                 splitExchanges.Add(splitExchange);
 
                 try
@@ -192,7 +192,7 @@ public class SplitterProcessor : IProcessor
                 {
                     if (Volatile.Read(ref shouldStop) == 1) return;
 
-                    var splitExchange = CreateSplitExchange(exchange, parts[idx], idx, parts.Length);
+                    var splitExchange = CreateSplitExchange(exchange, parts[idx], idx, parts.Length, idx == parts.Length - 1, linked: false);
                     splitExchanges[idx] = splitExchange;
 
                     var succeeded = false;
@@ -293,22 +293,39 @@ public class SplitterProcessor : IProcessor
         }
     }
 
-    private static IExchange CreateSplitExchange(IExchange original, object? part, int index, int total, bool linked = false)
+    /// <summary>
+    /// Builds the exchange of one part, as Camel's Splitter: an <see cref="IMessage"/> element becomes the part's message
+    /// (a copy, so the parent's collection stays as it was) without the parent's headers; any other element becomes the
+    /// body under the parent's headers and attachments. Index, size and completion are exchange properties of the part,
+    /// and the part's correlation id is the parent's exchange id. <c>total</c> is <c>null</c> when a streaming split does not
+    /// know it yet.
+    /// </summary>
+    internal static IExchange CreateSplitExchange(
+        IExchange original, object? part, int index, int? total, bool complete, bool linked)
     {
-        var splitMessage = new Message(part);
+        IMessage splitMessage;
+        if (part is IMessage element)
+        {
+            splitMessage = element.Clone();
+        }
+        else
+        {
+            splitMessage = new Message(part);
+            foreach (var header in original.In.Headers)
+                splitMessage.Headers[header.Key] = header.Value;
+            // and the attachments, as Camel's split copies the exchange: every part carries them, content shared.
+            MessageAttachments.CopyInto(original.In, splitMessage);
+        }
 
-        // Copy headers from original
-        foreach (var header in original.In.Headers)
-            splitMessage.Headers[header.Key] = header.Value;
-        // and the attachments, as Camel's split copies the exchange: every part carries them, content shared.
-        MessageAttachments.CopyInto(original.In, splitMessage);
-
-        // Set split metadata headers
-        splitMessage.Headers["CamelSplitIndex"] = index;
-        splitMessage.Headers["CamelSplitSize"] = total;
-        splitMessage.Headers["CamelSplitComplete"] = index == total - 1;
-
-        return linked ? original.CreateLinkedChild(splitMessage) : original.CreateChild(splitMessage);
+        var splitExchange = linked ? original.CreateLinkedChild(splitMessage) : original.CreateChild(splitMessage);
+        splitExchange.Properties[ExchangePropertyKeys.SplitIndex] = index;
+        if (total is { } size)
+            splitExchange.Properties[ExchangePropertyKeys.SplitSize] = size;
+        else
+            splitExchange.Properties.Remove(ExchangePropertyKeys.SplitSize); // an enclosing split's size is not ours
+        splitExchange.Properties[ExchangePropertyKeys.SplitComplete] = complete;
+        splitExchange.Properties[ExchangePropertyKeys.CorrelationId] = original.ExchangeId;
+        return splitExchange;
     }
 
     private static void ApplyAggregation(IExchange original, IExchange? aggregated)
@@ -326,7 +343,8 @@ public class SplitterProcessor : IProcessor
         {
             // The clone's own bookkeeping (cached DI scopes, registered resources) stays with the clone, which
             // releases it right after this merge; copying it here would leave the original a disposed scope.
-            if (ExchangeResources.IsOwnedByExchange(prop.Key))
+            // The part's correlation id points at the original; the original keeps its own, as in Camel.
+            if (ExchangeResources.IsOwnedByExchange(prop.Key) || prop.Key == ExchangePropertyKeys.CorrelationId)
                 continue;
             original.Properties[prop.Key] = prop.Value;
         }

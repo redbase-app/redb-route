@@ -246,7 +246,6 @@ public sealed class TelegramConsumer : DrainableConsumer
         using var span = StartReceiveSpan($"telegram.{updateType} receive", updateType.ToString());
         if (span.Activity is { IsAllDataRequested: true } activity)
         {
-            activity.SetTag("messaging.telegram.chat.id", msg.Chat.Id);
             activity.SetTag("messaging.telegram.chat.type", msg.Chat.Type.ToString());
             activity.SetTag("messaging.telegram.message.id", msg.MessageId);
         }
@@ -305,7 +304,6 @@ public sealed class TelegramConsumer : DrainableConsumer
                 activity.SetTag("messaging.telegram.callback_query.id", cb.Id);
                 if (cb.Message?.Chat is { } chat)
                 {
-                    activity.SetTag("messaging.telegram.chat.id", chat.Id);
                     activity.SetTag("messaging.telegram.chat.type", chat.Type.ToString());
                 }
             }

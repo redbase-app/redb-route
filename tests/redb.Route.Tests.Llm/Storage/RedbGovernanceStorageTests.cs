@@ -226,8 +226,7 @@ public sealed class RedbGovernanceStorageTests
     }
 
     /// <summary>
-    /// The third skip reason, audited. The idempotency store itself is a double here (the redb-backed one
-    /// needs an <c>IIdempotentRepository</c> the fixture does not register), but the row under test — the
+    /// The third skip reason, audited. The idempotency store itself is a double here (the test drives a replay through it), but the row under test — the
     /// one the audit observer writes — is real.
     /// </summary>
     [Fact]

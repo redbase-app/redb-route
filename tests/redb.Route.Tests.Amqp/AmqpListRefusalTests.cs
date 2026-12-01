@@ -1,34 +1,49 @@
 using redb.Route.Abstractions;
-using redb.Route.Core;
 using redb.Route.Amqp;
+using redb.Route.Core;
 
 namespace redb.Route.Tests.Amqp;
 
 /// <summary>
-/// A list body at the AMQP 1.0 producer is refused at the send, never sent as its type name. On this line a list has no wire
-/// form here; 4.8.0 sends a list of IMessage element by element. Expects the broker of the test stand.
+/// A list body at the AMQP 1.0 producer: it sends no list, so a list of IMessage is refused with the advice to Split it
+/// and a plain list is refused; neither goes out as the type name. Expects ActiveMQ Artemis at localhost:5673.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class AmqpListRefusalTests
 {
-    public static TheoryData<object> Lists => new()
-    {
-        new List<IMessage> { new Message("a"), new Message("b") },
-        new List<int> { 1, 2 },
-    };
+    private const string Connection = "host=localhost&port=5673&user=admin&password=admin";
 
-    [Theory]
-    [MemberData(nameof(Lists))]
-    public async Task A_list_body_is_refused_not_sent_as_its_type_name(object list)
+    private static async Task<AmqpProducer> StartProducer(string address)
     {
-        var endpoint = new AmqpComponent().CreateEndpoint(EndpointUriParser.Parse($"amqp://list-refusal-{Guid.NewGuid():N}?host=localhost&port=5673&user=admin&password=admin"));
-        var producer = endpoint.CreateProducer();
+        var uri = EndpointUriParser.Parse($"amqp://{address}?{Connection}");
+        var producer = (AmqpProducer)((AmqpEndpoint)new AmqpComponent().CreateEndpoint(uri)).CreateProducer();
         await producer.Start();
+        return producer;
+    }
+
+    [Fact]
+    public async Task A_list_of_messages_is_refused_with_the_advice_to_split_it()
+    {
+        var producer = await StartProducer($"list.{Guid.NewGuid():N}");
         try
         {
-            var act = () => producer.Process(new Exchange(new Message(list)));
+            var act = () => producer.Process(new Exchange(new Message(new List<IMessage> { new Message("a") })));
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Split the list*");
+        }
+        finally
+        {
+            await producer.Stop();
+        }
+    }
 
-            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*a list has no wire form here*");
+    [Fact]
+    public async Task A_plain_list_is_refused()
+    {
+        var producer = await StartProducer($"list.{Guid.NewGuid():N}");
+        try
+        {
+            var act = () => producer.Process(new Exchange(new Message(new List<int> { 1 })));
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*List*IMessage*");
         }
         finally
         {

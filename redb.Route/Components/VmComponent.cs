@@ -155,7 +155,7 @@ public class VmProducer : IProducer
     /// <inheritdoc />
     public async Task Process(IExchange exchange, CancellationToken ct = default)
     {
-        var copy = exchange.Clone();
+        var copy = exchange.CorrelatedCopy();
         if (_headerFilter is not null)
         {
             foreach (var (name, value) in copy.In.Headers.ToList())

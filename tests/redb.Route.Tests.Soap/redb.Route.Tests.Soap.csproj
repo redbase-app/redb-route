@@ -13,5 +13,8 @@
     <Compile Include="../Shared/TestPorts.cs" Link="Shared/TestPorts.cs" />
     <Compile Include="../redb.Route.Tests/Telemetry/RouteTelemetryProbe.cs" Link="Shared/RouteTelemetryProbe.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/TestStand.cs" Link="Shared/TestStand.cs" />
+  </ItemGroup>
 </Project>
 

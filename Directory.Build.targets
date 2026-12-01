@@ -55,9 +55,8 @@
       ASP.NET Core packages follow the line of the framework they talk to (the SignalR client must match the hub's
       framework line): each .NET line gets its own patch.
     -->
-    <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '8'">8.0.34</RedbSecAspNetCoreVersion>
-    <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '9'">9.0.23</RedbSecAspNetCoreVersion>
     <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '10'">10.0.15</RedbSecAspNetCoreVersion>
+    <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '11'">11.0.0</RedbSecAspNetCoreVersion>
 
     <!--
       The same line for the packages that only run on top of the ASP.NET Core shared framework of the target and are
@@ -66,17 +65,18 @@
     <RedbAspNetCoreLineVersion>$(RedbSecAspNetCoreVersion)</RedbAspNetCoreLineVersion>
 
     <!--
-      System.Security.Cryptography.Xml and .Pkcs: one version for every line. MimeKit 4.18 requires Pkcs 10.0 or later
-      on every framework, net8.0 included (NU1109 with 9.0.x), and the 10.0 packages run on net8.0 and net9.0;
-      Microsoft.AspNetCore.DataProtection 9.x (redb.Identity) accepts 10.0 too.
+      System.Security.Cryptography.Xml and .Pkcs follow the line of the target framework, like ASP.NET Core:
+      Microsoft.AspNetCore.DataProtection of a line asks for the Xml package of the same patch or later, so one
+      version for every line cannot hold. MimeKit 4.18 requires Pkcs 10.0 or later.
     -->
-    <RedbSecCryptoVersion>10.0.13</RedbSecCryptoVersion>
+    <RedbSecCryptoVersion Condition="'$(_RedbNetMajor)' == '10'">10.0.15</RedbSecCryptoVersion>
+    <RedbSecCryptoVersion Condition="'$(_RedbNetMajor)' == '11'">11.0.0</RedbSecCryptoVersion>
 
     <!--
-      System.Formats.Cbor: transitive (the WebAuthn library of redb.Identity asks for 9.0.0 or later on every line), so
-      one 9.0.x version for every line; an 8.0.x pin would be a downgrade on net8.0 (NU1109).
+      System.Formats.Cbor: transitive through the WebAuthn library of redb.Identity (it asks for 9.0.0 or later);
+      pinned on the 10.0 servicing line for every framework.
     -->
-    <RedbSecCborVersion>9.0.24</RedbSecCborVersion>
+    <RedbSecCborVersion>10.0.15</RedbSecCborVersion>
   </PropertyGroup>
 
   <!-- ============ Central package management: the guarded versions live here ============ -->
@@ -131,13 +131,23 @@
     each target framework takes the package of its own line (RELEASE_ARTIFACTS.md, E28). A module file cannot say
     that: its PackageVersion is one version for every target, and a multi-targeted package then builds for one line
     only. Same two branches as above; a module file that lists one of these again fails the build (NU1506).
+    Every Microsoft.AspNetCore.* package of the ASP.NET Core release train that a multi-targeted redb project
+    references belongs here, not in a module file.
   -->
   <ItemGroup Condition="'$(_RedbCentral)' == 'true' and '$(RedbAspNetCoreLineVersion)' != ''">
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="$(RedbAspNetCoreLineVersion)" />
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection" Version="$(RedbAspNetCoreLineVersion)" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(RedbAspNetCoreLineVersion)" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="$(RedbAspNetCoreLineVersion)" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(RedbAspNetCoreLineVersion)" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(RedbAspNetCoreLineVersion)' != '' and '$(_RedbCentral)' != 'true'">
     <PackageReference Update="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="$(RedbAspNetCoreLineVersion)" />
+    <PackageReference Update="Microsoft.AspNetCore.DataProtection" Version="$(RedbAspNetCoreLineVersion)" />
+    <PackageReference Update="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(RedbAspNetCoreLineVersion)" />
+    <PackageReference Update="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="$(RedbAspNetCoreLineVersion)" />
+    <PackageReference Update="Microsoft.AspNetCore.Mvc.Testing" Version="$(RedbAspNetCoreLineVersion)" />
   </ItemGroup>
 
   <!--

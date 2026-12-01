@@ -496,8 +496,6 @@ public class As4PkiPathTests
         return Reload(withKey);
     }
 
-#pragma warning disable SYSLIB0057 // net8.0 is a target framework; X509CertificateLoader is net9+.
     private static X509Certificate2 Reload(X509Certificate2 certificate) =>
-        new(certificate.Export(X509ContentType.Pfx), (string?)null, X509KeyStorageFlags.Exportable);
-#pragma warning restore SYSLIB0057
+        X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.Exportable);
 }

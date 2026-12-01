@@ -18,5 +18,5 @@ public sealed class Base64MessageSerializer : BinaryWrapperSerializer
     protected override byte[] Encode(byte[] payload) => Encoding.ASCII.GetBytes(Convert.ToBase64String(payload));
 
     /// <inheritdoc />
-    protected override byte[] Decode(byte[] data) => Convert.FromBase64String(Encoding.ASCII.GetString(data).Trim());
+    protected override byte[] Decode(byte[] data) => Base64Text.Decode(Encoding.ASCII.GetString(data).Trim());
 }

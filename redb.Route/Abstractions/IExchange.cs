@@ -132,6 +132,23 @@ public interface IExchange : IAsyncDisposable
     IExchange CloneLinked() => Clone();
 
     /// <summary>
+    /// A copy that goes on as an exchange of its own, as Apache Camel's <c>ExchangeHelper.createCorrelatedCopy</c>
+    /// makes one for seda, multicast, recipient list, enrich and on-completion: everything <see cref="Clone"/> copies, a
+    /// new <see cref="ExchangeId"/>, and the <c>CamelCorrelationId</c> property
+    /// (<see cref="ExchangePropertyKeys.CorrelationId"/>) set to this exchange's id, the immediate parent's, as in Camel.
+    /// A fresh DI scope, as <see cref="Clone"/>.
+    /// </summary>
+    IExchange CorrelatedCopy() => throw new NotSupportedException(
+        $"{GetType().Name} does not implement CorrelatedCopy: an exchange that crosses to another unit of work needs a new id.");
+
+    /// <summary>
+    /// <see cref="CorrelatedCopy"/> sharing this exchange's DI scope, as <see cref="CloneLinked"/>: for a copy processed
+    /// in sequence within the caller's unit of work (a sequential multicast or recipient list).
+    /// </summary>
+    IExchange CorrelatedCopyLinked() => throw new NotSupportedException(
+        $"{GetType().Name} does not implement CorrelatedCopyLinked: an exchange that crosses to another unit of work needs a new id.");
+
+    /// <summary>
     /// Releases DI scopes (main scope + named __redb_scope:* entries) and the resources registered with
     /// <see cref="ExchangeResources.ReleaseWithExchange"/>, without disposing the exchange body or headers. For an exchange
     /// no route owns (a Split or Multicast branch) it also ends the unit of work, running the completions registered with

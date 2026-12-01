@@ -1,7 +1,3 @@
-// Integration tests run on a single TFM to avoid cross-TFM interference
-// (all TFMs share the same emulator queue and can steal each other's messages).
-#if NET9_0
-
 using System.Collections.Concurrent;
 using System.Text;
 using redb.Route.Abstractions;
@@ -15,7 +11,7 @@ namespace redb.Route.Tests.AzureServiceBus;
 /// <summary>
 /// <c>batchCommit=true</c>: the sends a producer defers in a <c>.Transacted()</c> block leave as one Service Bus batch —
 /// the entity takes it whole or not at all — and a block whose messages do not fit in one batch sends nothing. The batch
-/// body mode (<c>enableBatch</c>) no longer drops the items over its limits without a word.
+/// body no longer drops the items over its limits without a word.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection(AsbEmulatorQueue.Name)]
@@ -103,26 +99,10 @@ public sealed class AzureServiceBusBatchCommitTests
     }
 
     [Fact]
-    public async Task A_batch_body_over_batchMaxMessages_fails_instead_of_dropping_the_rest()
+    public async Task A_list_body_over_batchMaxSizeBytes_fails_instead_of_dropping_the_rest()
     {
         var tag = Tag();
-        var endpoint = CreateEndpoint("enableBatch=true&batchMaxMessages=2");
-        var producer = endpoint.CreateProducer();
-        await producer.Start();
-
-        var send = () => producer.Process(new Exchange(new Message(new[] { $"{tag}-1", $"{tag}-2", $"{tag}-3" })));
-        await send.Should().ThrowAsync<InvalidOperationException>().WithMessage("*batchMaxMessages=2*");
-        await producer.Stop();
-        await endpoint.Stop();
-
-        (await ReceiveFor(TimeSpan.FromSeconds(3))).Where(b => b.Contains(tag)).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_batch_body_over_batchMaxSizeBytes_fails_instead_of_dropping_the_rest()
-    {
-        var tag = Tag();
-        var endpoint = CreateEndpoint("enableBatch=true&batchMaxSizeBytes=2048");
+        var endpoint = CreateEndpoint("batchMaxSizeBytes=2048");
         var producer = endpoint.CreateProducer();
         await producer.Start();
 
@@ -143,4 +123,3 @@ public sealed class AzureServiceBusBatchCommitTests
         act.Should().Throw<ArgumentException>().WithMessage("*batchCommit*transacted=false*");
     }
 }
-#endif

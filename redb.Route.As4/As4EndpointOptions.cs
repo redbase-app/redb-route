@@ -111,6 +111,16 @@ public sealed class As4EndpointOptions : EndpointOptions
     public string? IdempotentRepository { get; set; }
 
     /// <summary>
+    /// Receive side: milliseconds after which a claim of a message id that was never confirmed is taken to be left by a
+    /// stopped node and taken over, so its message is processed. A younger one means the message is still in a route: a
+    /// copy that arrives meanwhile is refused with <see cref="RejectStatusCode"/> and <see cref="RetryAfterSeconds"/> and no
+    /// ebMS signal, not answered with a receipt, and the sender resends it. Takes effect with a repository that keeps the
+    /// confirmed state (the redb, SQL and in-memory ones do). Default 600000 (10 minutes).
+    /// </summary>
+    [EndpointRole(EndpointRole.Consumer)]
+    public int InFlightClaimTimeout { get; set; } = 600_000;
+
+    /// <summary>
     /// If true, the consumer sets the exchange body of a single-payload message to a <c>Stream</c> instead of a byte
     /// array, as <c>streamBody</c> does for the File, SFTP and S3 consumers. The stream is closed by
     /// <c>Exchange.DisposeAsync()</c>. Either way the connector itself spools a large request and its payloads to a
@@ -209,6 +219,8 @@ public sealed class As4EndpointOptions : EndpointOptions
                 "and cannot be deferred to the end of a transaction.");
         if (ClientCertificateMode != As4ClientCertificateMode.NoCertificate && !UseTls)
             throw new ArgumentException("AS4 clientCertificateMode needs TLS: a client certificate is presented in the TLS handshake. Use the as4s scheme.");
+        if (InFlightClaimTimeout < 1)
+            throw new ArgumentOutOfRangeException(nameof(InFlightClaimTimeout), InFlightClaimTimeout, "AS4 inFlightClaimTimeout must be positive.");
         ConcurrencyLimitOptions.ValidateShape(MaxConcurrentRequests, RequestQueueLimit, RejectStatusCode, RetryAfterSeconds);
     }
 }

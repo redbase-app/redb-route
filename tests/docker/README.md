@@ -101,7 +101,7 @@ failure).
 | 5672 | rabbitmq | | 6379 | redis |
 
 The tests also open listeners of their own on the host, which the containers reach as `host.docker.internal`:
-15081 and 15082 (AS2 MDN), 18110-18159 (gRPC), 18160-18199 (SOAP). Keep them free.
+15081 and 15082 (AS2 MDN), 15083-15086 (AS2 MIC profiles), 18110-18159 (gRPC), 18160-18199 (SOAP). Keep them free.
 
 ## Test credentials
 

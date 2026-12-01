@@ -251,10 +251,6 @@ public static class IbmMqMessageHelper
                 break;
             case null:
                 break;
-            // A list has no wire form here (4.8.0 sends a list of IMessage element by element): refused, never its type name.
-            case System.Collections.IEnumerable list when !redb.Route.Core.BodyText.HasOwnText(list):
-                msg.WriteString(redb.Route.Core.BodyText.Of(list));
-                break;
             default:
                 msg.WriteString(body.ToString() ?? string.Empty);
                 break;
@@ -284,7 +280,7 @@ public static class IbmMqMessageHelper
         // Standard, JMS-equivalent MQMD fields forward from headers BY DEFAULT (header wins over
         // option/expression) — mirrors what a WMQ JMS client maps from JMSCorrelationID/JMSPriority/
         // JMSExpiration/JMSDeliveryMode/JMSReplyTo, so a naive consume→produce round-trip preserves them.
-        ApplyStandardMqmdFromHeaders(msg, exchange);
+        ApplyStandardMqmdFromHeaders(msg, exchange, options.PreserveMessageQos);
 
         // Advanced / raw MQMD fields (message type, format, grouping) only when explicitly enabled —
         // mirrors IBM MQ JMS's WMQ_MQMD_WRITE_ENABLED, since these can alter message semantics.
@@ -298,7 +294,7 @@ public static class IbmMqMessageHelper
     /// Applies the standard, JMS-equivalent MQMD fields from exchange headers (header wins).
     /// Always active: these are the fields a WMQ JMS client forwards by default.
     /// </summary>
-    private static void ApplyStandardMqmdFromHeaders(MQMessage msg, IExchange exchange)
+    private static void ApplyStandardMqmdFromHeaders(MQMessage msg, IExchange exchange, bool preserveReplyTo)
     {
         var headers = exchange.In.Headers;
 
@@ -313,6 +309,11 @@ public static class IbmMqMessageHelper
 
         if (headers.TryGetValue(IbmMqHeaders.Persistence, out var pers) && pers is int persInt)
             msg.Persistence = persInt;
+
+        // The reply-to only with preserveMessageQos, as Camel's JMS: a sender's reply-to forwarded here must not make another
+        // consumer answer into it. A request-reply put sets its own reply queue after this.
+        if (!preserveReplyTo)
+            return;
 
         if (headers.TryGetValue(IbmMqHeaders.ReplyToQueue, out var rtq) && rtq is string rtqStr)
             msg.ReplyToQueueName = rtqStr;

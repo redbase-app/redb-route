@@ -147,7 +147,37 @@ public sealed class RabbitMQProducer : ConnectableProducer
     {
         EnsureStarted();
 
-        await EnsureChannelAsync(ct).ConfigureAwait(false);
+        // A list of IMessage is sent element by element, each element its own message with its own body, headers and
+        // routing: the send of each is this producer's single send on an exchange of its own, as a Split part's. A
+        // plain list has no wire form here, and one request cannot wait for many replies: both are refused.
+        var inBody = exchange.In.Body;
+        if (ListBody.Messages(inBody) is { } messages)
+        {
+            if (_options.ReplyTo)
+                throw ListBody.RequestReplyRefusal(EndpointUri.Sanitize(_endpoint.Uri.BaseKey), messages.Count);
+            foreach (var message in messages)
+            {
+                var element = ListBody.ElementExchange(exchange, message);
+                try
+                {
+                    await Process(element, ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (element is IAsyncDisposable disposable)
+                        await disposable.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+            return;
+        }
+        if (ListBody.IsPlainList(inBody))
+            throw ListBody.PlainListRefusal(EndpointUri.Sanitize(_endpoint.Uri.BaseKey), inBody!);
+
+        // The confirm timeout bounds the send from here until the broker has taken it: a broker that blocks its
+        // publishers sends no confirm, and the send would otherwise wait for as long as the alarm lasts.
+        var confirmTimeout = TimeSpan.FromMilliseconds(_options.ConfirmTimeout);
+        using var deadline = new CancellationTokenSource(confirmTimeout);
+        using var publish = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
 
         // The send span through the core's transport contract: it names its endpoint and honours EnableTelemetry.
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
@@ -168,9 +198,11 @@ public sealed class RabbitMQProducer : ConnectableProducer
 
         try
         {
+            await EnsureChannelAsync(publish.Token).ConfigureAwait(false);
+
             if (_options.ReplyTo)
             {
-                await ProcessRpcAsync(exchange, properties, body, ct).ConfigureAwait(false);
+                await ProcessRpcAsync(exchange, properties, body, publish.Token, ct).ConfigureAwait(false);
             }
             else if (TransactedActions.Defers(exchange, _options.Transacted))
             {
@@ -178,8 +210,18 @@ public sealed class RabbitMQProducer : ConnectableProducer
             }
             else
             {
-                await ProcessImmediateAsync(exchange, properties, body, ct).ConfigureAwait(false);
+                await ProcessImmediateAsync(exchange, properties, body, publish.Token).ConfigureAwait(false);
             }
+        }
+        catch (OperationCanceledException canceled) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            var timedOut = new RabbitMQPublishTimeoutException(
+                _options.ResolveOption(_options.Exchange, exchange) ?? _options.Exchange,
+                _options.ResolveOption(_options.RoutingKey, exchange) ?? _options.RoutingKey,
+                confirmTimeout, canceled);
+            activity.RecordFailure(timedOut);
+            Logger?.LogWarning("{Message}", timedOut.Message);
+            throw timedOut;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -244,7 +286,7 @@ public sealed class RabbitMQProducer : ConnectableProducer
         var capturedProperties = CloneProperties(properties);
 
         var batch = TransactedActions.JoinBatch(exchange, _batchKey,
-            () => new RabbitMQSendBatch(TransactedChannelAsync, _commitLock, Logger), ProducerName);
+            () => new RabbitMQSendBatch(TransactedChannelAsync, _commitLock, TimeSpan.FromMilliseconds(_options.ConfirmTimeout), Logger), ProducerName);
         batch.Add(new RabbitMQDeferredPublish(
             capturedExchange, capturedRoutingKey, capturedMandatory, capturedProperties, capturedBody));
     }
@@ -260,6 +302,11 @@ public sealed class RabbitMQProducer : ConnectableProducer
 
         _txChannel?.Dispose();
         var channel = await _endpoint.CreateChannelAsync(RabbitMQConnectionUse.Publish, publisherConfirms: false, ct: ct).ConfigureAwait(false);
+
+        // RabbitMQ.Client waits for a method's reply (tx.commit-ok, channel.close-ok) until the channel's continuation
+        // timeout and does not stop for a cancelled token, so the confirm timeout is set as that timeout: a blocked
+        // broker's missing commit-ok then fails the commit in time, and the client itself drops the pending reply.
+        channel.ContinuationTimeout = TimeSpan.FromMilliseconds(_options.ConfirmTimeout);
         await channel.TxSelectAsync(ct).ConfigureAwait(false);
         _txChannel = channel;
         return channel;
@@ -267,10 +314,13 @@ public sealed class RabbitMQProducer : ConnectableProducer
 
     // ── RPC (request/reply) ──
 
-    private async Task ProcessRpcAsync(IExchange exchange, BasicProperties properties, byte[] body, CancellationToken ct)
+    /// <param name="publishCt">Bounds the request's publish: the confirm timeout and the caller's token.</param>
+    /// <param name="ct">The caller's token; with <c>Timeout</c> it bounds the wait for the reply.</param>
+    private async Task ProcessRpcAsync(
+        IExchange exchange, BasicProperties properties, byte[] body, CancellationToken publishCt, CancellationToken ct)
     {
         if (!_rpcSetup)
-            await SetupResponseQueueAsync(ct).ConfigureAwait(false);
+            await SetupResponseQueueAsync(publishCt).ConfigureAwait(false);
 
         // First attempt; if the publish fails because the underlying channel/reply-queue is gone
         // (cluster failover, broker-side queue eviction, channel exception), recreate the reply
@@ -278,7 +328,7 @@ public sealed class RabbitMQProducer : ConnectableProducer
         // the full RPC timeout (default 60s) before the caller learns of the failure.
         try
         {
-            await PublishRpcOnceAsync(exchange, properties, body, ct).ConfigureAwait(false);
+            await PublishRpcOnceAsync(exchange, properties, body, publishCt, ct).ConfigureAwait(false);
             return;
         }
         catch (global::RabbitMQ.Client.Exceptions.PublishReturnException returned)
@@ -291,14 +341,14 @@ public sealed class RabbitMQProducer : ConnectableProducer
             Logger?.LogWarning(ex,
                 "RabbitMQ RPC publish failed on first attempt \u2014 recreating reply queue and retrying");
 
-            await RecreateResponseQueueAsync(ct).ConfigureAwait(false);
+            await RecreateResponseQueueAsync(publishCt).ConfigureAwait(false);
 
             // Properties.ReplyTo was set to the OLD queue inside PublishRpcOnceAsync; clear so
             // the second attempt picks up the NEW _replyQueueName.
             properties.ReplyTo = null;
             try
             {
-                await PublishRpcOnceAsync(exchange, properties, body, ct).ConfigureAwait(false);
+                await PublishRpcOnceAsync(exchange, properties, body, publishCt, ct).ConfigureAwait(false);
             }
             catch (global::RabbitMQ.Client.Exceptions.PublishReturnException returned)
             {
@@ -319,7 +369,8 @@ public sealed class RabbitMQProducer : ConnectableProducer
            or global::RabbitMQ.Client.Exceptions.ChannelAllocationException
            or global::RabbitMQ.Client.Exceptions.PublishException;
 
-    private async Task PublishRpcOnceAsync(IExchange exchange, BasicProperties properties, byte[] body, CancellationToken ct)
+    private async Task PublishRpcOnceAsync(
+        IExchange exchange, BasicProperties properties, byte[] body, CancellationToken publishCt, CancellationToken ct)
     {
         var correlationId = Guid.NewGuid().ToString();
         properties.CorrelationId = correlationId;
@@ -330,7 +381,7 @@ public sealed class RabbitMQProducer : ConnectableProducer
 
         try
         {
-            await _publishLock.WaitAsync(ct).ConfigureAwait(false);
+            await _publishLock.WaitAsync(publishCt).ConfigureAwait(false);
             try
             {
                 await _channel!.BasicPublishAsync(
@@ -339,7 +390,7 @@ public sealed class RabbitMQProducer : ConnectableProducer
                     mandatory: true,
                     basicProperties: properties,
                     body: body,
-                    cancellationToken: ct).ConfigureAwait(false);
+                    cancellationToken: publishCt).ConfigureAwait(false);
             }
             finally { _publishLock.Release(); }
 
@@ -529,8 +580,6 @@ public sealed class RabbitMQProducer : ConnectableProducer
             byte[] bytes => bytes,
             string str   => Encoding.UTF8.GetBytes(str),
             null         => Array.Empty<byte>(),
-            // A list has no wire form here (4.8.0 sends a list of IMessage element by element): refused, never its type name.
-            System.Collections.IEnumerable list when !BodyText.HasOwnText(list) => Encoding.UTF8.GetBytes(BodyText.Of(list)),
             var other    => Encoding.UTF8.GetBytes(other.ToString() ?? string.Empty)
         };
 
@@ -563,9 +612,13 @@ public sealed class RabbitMQProducer : ConnectableProducer
         // Forward AMQP basic properties from headers, mapped by name (the well-known bare names —
         // "ReplyTo", "Priority", "MessageId", "Expiration"/TTL, "Type", "AppId", "UserId", …). Simple
         // string/byte properties go through cached reflection; a `redbRmq.X` prefixed name is also
-        // accepted for the consume→produce round-trip. Header wins over any default.
+        // accepted for the consume→produce round-trip. Header wins over any default. The reply-to only with
+        // preserveMessageQos, as Camel's JMS: a sender's reply-to forwarded here must not make another consumer answer into
+        // it; a request-reply send sets its own reply queue after this.
         foreach (var prop in _forwardableProps)
         {
+            if (prop.Name == nameof(BasicProperties.ReplyTo) && !_options.PreserveMessageQos)
+                continue;
             if (!TryGetHeaderValue(exchange, RmqHeaders.Prefix + prop.Name, prop.Name, out var raw))
                 continue;
             try
@@ -757,6 +810,7 @@ internal sealed class RabbitMQSendBatch : ITransactedAction
     private readonly ConcurrentQueue<RabbitMQDeferredPublish> _publishes = new();
     private readonly Func<CancellationToken, Task<IChannel>> _transactedChannel;
     private readonly SemaphoreSlim _commitLock;
+    private readonly TimeSpan _confirmTimeout;
     private readonly ILogger? _logger;
 
     /// <param name="transactedChannel">The producer's channel in tx mode, opened again when the last one was closed.</param>
@@ -764,10 +818,16 @@ internal sealed class RabbitMQSendBatch : ITransactedAction
     /// The producer's lock: a channel transaction belongs to the channel, so one batch at a time publishes and commits on
     /// it. Another batch's tx.commit would otherwise commit half of this one.
     /// </param>
-    public RabbitMQSendBatch(Func<CancellationToken, Task<IChannel>> transactedChannel, SemaphoreSlim commitLock, ILogger? logger)
+    /// <param name="confirmTimeout">
+    /// The endpoint's confirm timeout: it bounds the whole commit, from the wait for the channel to <c>commit-ok</c>.
+    /// </param>
+    /// <param name="logger">The producer's logger.</param>
+    public RabbitMQSendBatch(
+        Func<CancellationToken, Task<IChannel>> transactedChannel, SemaphoreSlim commitLock, TimeSpan confirmTimeout, ILogger? logger)
     {
         _transactedChannel = transactedChannel;
         _commitLock = commitLock;
+        _confirmTimeout = confirmTimeout;
         _logger = logger;
     }
 
@@ -775,6 +835,30 @@ internal sealed class RabbitMQSendBatch : ITransactedAction
     public void Add(RabbitMQDeferredPublish publish) => _publishes.Enqueue(publish);
 
     public async Task Commit(CancellationToken ct = default)
+    {
+        // A broker that blocks its publishers answers no tx.commit, so the commit is bounded as a confirm is.
+        using var deadline = new CancellationTokenSource(_confirmTimeout);
+        using var commit = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        try
+        {
+            await CommitWithinAsync(commit.Token).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is OperationCanceledException or TimeoutException
+                                        && failure is not RabbitMQPublishTimeoutException
+                                        && !ct.IsCancellationRequested)
+        {
+            // Either this deadline fired, or the client's own continuation timeout (set to the same value on the
+            // transacted channel) gave up on the commit-ok.
+            var first = _publishes.FirstOrDefault();
+            var timedOut = new RabbitMQPublishTimeoutException(
+                first?.Exchange ?? string.Empty, first?.RoutingKey ?? string.Empty, _confirmTimeout, failure);
+            _logger?.LogWarning("{Message} Transactional batch of {Count} message(s); its channel is closed.",
+                timedOut.Message, _publishes.Count);
+            throw timedOut;
+        }
+    }
+
+    private async Task CommitWithinAsync(CancellationToken ct)
     {
         await _commitLock.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -851,6 +935,7 @@ internal sealed class RabbitMQSendBatch : ITransactedAction
 
     private async Task CloseAsync(IChannel channel)
     {
+        // The wait for close-ok is bounded by the channel's continuation timeout, the confirm timeout.
         try
         {
             await channel.CloseAsync(CancellationToken.None).ConfigureAwait(false);

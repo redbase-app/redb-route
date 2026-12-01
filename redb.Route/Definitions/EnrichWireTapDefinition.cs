@@ -14,27 +14,37 @@ public sealed class WireTapDefinition : ProcessorDefinition
     private readonly string _uri;
     private readonly Action<IExchange>? _onPrepare;
     private readonly Func<IExchange, object?>? _newBodyFactory;
+    private readonly string? _executorService;
 
     /// <summary>Creates a wire tap definition.</summary>
     /// <param name="uri">URI of the tap endpoint.</param>
     /// <param name="onPrepare">Optional action to prepare the tapped exchange copy.</param>
     /// <param name="newBodyFactory">Optional factory to set a different body on the copy.</param>
+    /// <param name="executorService">
+    /// The thread pool profile the tap builds its pool from; the context's default profile when <c>null</c>.
+    /// </param>
     public WireTapDefinition(
         string uri,
         Action<IExchange>? onPrepare = null,
-        Func<IExchange, object?>? newBodyFactory = null)
+        Func<IExchange, object?>? newBodyFactory = null,
+        string? executorService = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(uri);
         _uri = uri;
         _onPrepare = onPrepare;
         _newBodyFactory = newBodyFactory;
+        _executorService = executorService;
     }
+
+    /// <summary>The named thread pool profile, or <c>null</c> for the default one.</summary>
+    public string? ExecutorService => _executorService;
 
     /// <inheritdoc />
     public override IProcessor CreateProcessor(IRouteContext context)
     {
         var logger = context.GetService<ILoggerFactory>()?.CreateLogger<WireTapProcessor>();
-        return new WireTapProcessor(new ToProcessor(_uri, context), _onPrepare, _newBodyFactory, logger);
+        return new WireTapProcessor(new ToProcessor(_uri, context), _onPrepare, _newBodyFactory, logger,
+            context.GetThreadPoolProfile(_executorService), _executorService, (context as RouteContext)?.CompilingRouteId);
     }
 }
 
@@ -102,24 +112,37 @@ public sealed class WireTapDynamicDefinition : ProcessorDefinition
     private readonly Func<IExchange, string> _uriFactory;
     private readonly Action<IExchange>? _onPrepare;
     private readonly Func<IExchange, object?>? _newBodyFactory;
+    private readonly string? _executorService;
 
     /// <summary>Creates a dynamic-URI wire-tap definition.</summary>
+    /// <param name="uriFactory">Computes the tap endpoint's URI per message.</param>
+    /// <param name="onPrepare">Optional action to prepare the tapped exchange copy.</param>
+    /// <param name="newBodyFactory">Optional factory to set a different body on the copy.</param>
+    /// <param name="executorService">
+    /// The thread pool profile the tap builds its pool from; the context's default profile when <c>null</c>.
+    /// </param>
     public WireTapDynamicDefinition(
         Func<IExchange, string> uriFactory,
         Action<IExchange>? onPrepare = null,
-        Func<IExchange, object?>? newBodyFactory = null)
+        Func<IExchange, object?>? newBodyFactory = null,
+        string? executorService = null)
     {
         _uriFactory = uriFactory ?? throw new ArgumentNullException(nameof(uriFactory));
         _onPrepare = onPrepare;
         _newBodyFactory = newBodyFactory;
+        _executorService = executorService;
     }
+
+    /// <summary>The named thread pool profile, or <c>null</c> for the default one.</summary>
+    public string? ExecutorService => _executorService;
 
     /// <inheritdoc />
     public override IProcessor CreateProcessor(IRouteContext context)
     {
         var logger = context.GetService<ILoggerFactory>()?.CreateLogger<WireTapProcessor>();
         var resolver = new DynamicEndpointResolver(context, _uriFactory);
-        return new WireTapProcessor(new ToDynamicProcessor(resolver), _onPrepare, _newBodyFactory, logger);
+        return new WireTapProcessor(new ToDynamicProcessor(resolver), _onPrepare, _newBodyFactory, logger,
+            context.GetThreadPoolProfile(_executorService), _executorService, (context as RouteContext)?.CompilingRouteId);
     }
 }
 

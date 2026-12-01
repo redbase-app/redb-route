@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Cross-broker suite: a batch consumed from one broker and sent to another. Needs the stand profiles kafka,
+       rabbitmq and ibmmq at once. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\redb.Route\redb.Route.csproj" />
+    <ProjectReference Include="..\..\redb.Route.Kafka\redb.Route.Kafka.csproj" />
+    <ProjectReference Include="..\..\redb.Route.RabbitMQ\redb.Route.RabbitMQ.csproj" />
+    <ProjectReference Include="..\..\redb.Route.IbmMq\redb.Route.IbmMq.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../redb.Route.Tests.Kafka/KafkaReadiness.cs" Link="Shared/KafkaReadiness.cs" />
+  </ItemGroup>
+</Project>
+

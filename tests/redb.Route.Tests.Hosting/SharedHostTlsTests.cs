@@ -185,7 +185,5 @@ public sealed class SharedHostTlsTests : IAsyncLifetime
         return path;
     }
 
-#pragma warning disable SYSLIB0057 // net8.0 is a target framework; X509CertificateLoader is net9+.
-    private static X509Certificate2 LoadPfx(string path) => new(path);
-#pragma warning restore SYSLIB0057
+    private static X509Certificate2 LoadPfx(string path) => X509CertificateLoader.LoadPkcs12FromFile(path, null);
 }

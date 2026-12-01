@@ -13,11 +13,7 @@ internal static class TestCertificates
     {
         // Through PFX so the private key is usable on every platform (ephemeral keys are not on Windows TLS).
         var pfx = PfxBytes(notBefore, notAfter);
-#if NET9_0_OR_GREATER
         return X509CertificateLoader.LoadPkcs12(pfx, Passphrase);
-#else
-        return new X509Certificate2(pfx, Passphrase);
-#endif
     }
 
     /// <summary>The same, written to a temporary PFX file that is deleted on dispose.</summary>

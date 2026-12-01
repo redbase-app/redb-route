@@ -68,4 +68,22 @@ public sealed class RouteEngineOptions
 
     /// <summary>Message attachment options (<c>RedbRoute:Attachments</c>).</summary>
     public AttachmentOptions Attachments { get; set; } = new();
+
+    /// <summary>
+    /// Retry of a consumer that failed to start with the context (<c>RedbRoute:ConsumerStartRetry</c>). On by default.
+    /// </summary>
+    public ConsumerStartRetryOptions ConsumerStartRetry { get; set; } = new();
+
+    /// <summary>
+    /// The profile every detached step (<c>WireTap</c>, asynchronous <c>OnCompletion</c>) builds its own pool from when
+    /// it names none (<c>RedbRoute:DefaultThreadPoolProfile</c>): 20 at a time, 1000 waiting, the caller runs a branch
+    /// that finds both full. Apache Camel's default thread pool profile.
+    /// </summary>
+    public ThreadPoolProfile DefaultThreadPoolProfile { get; set; } = new();
+
+    /// <summary>
+    /// Named profiles a step picks with <c>executorService</c> (<c>RedbRoute:ThreadPoolProfiles:&lt;name&gt;</c>). A module
+    /// that builds its routes in code can add its own with <see cref="Abstractions.IRouteContext.AddThreadPoolProfile"/>.
+    /// </summary>
+    public Dictionary<string, ThreadPoolProfile> ThreadPoolProfiles { get; set; } = new(StringComparer.Ordinal);
 }

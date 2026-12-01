@@ -122,9 +122,19 @@ public class MailEndpointOptions : EndpointOptions
     [EndpointRole(EndpointRole.Consumer)]
     public int InitialDelay { get; set; }
 
-    /// <summary>Message filter for fetch (Unseen, All, Recent, Flagged, etc.).</summary>
+    /// <summary>
+    /// Message filter for fetch (Unseen, All, Recent, Flagged, etc.), IMAP. A set <see cref="SearchTerm"/> selects the mails
+    /// instead, so the two are not set together.
+    /// </summary>
     [EndpointRole(EndpointRole.Consumer)]
-    public MailFetchFilter FetchFilter { get; set; } = MailFetchFilter.Unseen;
+    public MailFetchFilter FetchFilter
+    {
+        get => _fetchFilter;
+        set { _fetchFilter = value; _fetchFilterSet = true; }
+    }
+
+    private MailFetchFilter _fetchFilter = MailFetchFilter.Unseen;
+    private bool _fetchFilterSet;
 
     /// <summary>Maximum number of messages to fetch per poll cycle.</summary>
     [EndpointRole(EndpointRole.Consumer)]
@@ -244,11 +254,14 @@ public class MailEndpointOptions : EndpointOptions
     public bool IdempotentRepositoryRemoveOnCommit { get; set; } = true;
 
     /// <summary>
-    /// Not applied: the consumer selects mails by <see cref="FetchFilter"/> and the client-side filters, and does not
-    /// read a raw IMAP SEARCH string. Kept so that URIs which set it still bind.
+    /// Apache Camel's <c>searchTerm</c>: which mails the consumer takes, as an option group
+    /// (<c>searchTerm.subject=invoice&amp;searchTerm.fromSentDate=now-24h</c>) or a MailKit search query from the registry
+    /// (<c>searchTerm=#name</c>, IMAP only). A set search term replaces <see cref="FetchFilter"/>; see
+    /// <see cref="MailSearchTerm"/>.
     /// </summary>
     [EndpointRole(EndpointRole.Consumer)]
-    public string SearchQuery { get; set; } = "";
+    [OptionGroup]
+    public MailSearchTerm? SearchTerm { get; set; }
 
     /// <summary>Minimum message age in milliseconds (skip messages newer than this).</summary>
     [EndpointRole(EndpointRole.Consumer)]
@@ -281,9 +294,14 @@ public class MailEndpointOptions : EndpointOptions
 
     /// <inheritdoc />
     protected override string? UnknownParameterHint(string name)
-        => name.Equals("skipCertificateValidation", StringComparison.OrdinalIgnoreCase)
-            ? "'skipCertificateValidation' is renamed 'trustAllCertificates', the name every other connector uses."
-            : null;
+    {
+        if (name.Equals("skipCertificateValidation", StringComparison.OrdinalIgnoreCase))
+            return "'skipCertificateValidation' is renamed 'trustAllCertificates', the name every other connector uses.";
+        if (name.Equals("searchQuery", StringComparison.OrdinalIgnoreCase))
+            return "'searchQuery' is gone (it was never applied): write Apache Camel's searchTerm, as options "
+                   + "(searchTerm.subject=..., searchTerm.from=..., searchTerm.fromSentDate=now-24h) or searchTerm=#name.";
+        return null;
+    }
 
     /// <inheritdoc />
     public override void Validate() => Validate(side: null);
@@ -306,6 +324,14 @@ public class MailEndpointOptions : EndpointOptions
             throw new ArgumentOutOfRangeException(nameof(Delay), "Delay must be non-negative.");
         if (MaxMessages < 0)
             throw new ArgumentOutOfRangeException(nameof(MaxMessages), "MaxMessages must be non-negative.");
+        if (SearchTerm is not null)
+        {
+            if (_fetchFilterSet)
+                throw new InvalidOperationException(
+                    "searchTerm selects the mails, as fetchFilter does; set only one of them (searchTerm.unseen=false takes the "
+                    + "seen mails too).");
+            SearchTerm.Validate();
+        }
         if (_deleteSet && _postProcessSet)
         {
             if (_delete && _postProcess != PostProcessAction.Delete)

@@ -53,8 +53,6 @@ in full - key material included:
 </bean>
 ```
 
-`X509CertificateLoader` exists from .NET 9; this demo targets .NET 10. On .NET 8 use the `X509Certificate2` constructor form shown in the redb.Route.Xml README.
-
 ## Build and deploy
 
     dotnet build -p:PackRouteOnBuild=true -p:Version=1.0.0

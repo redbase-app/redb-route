@@ -46,7 +46,7 @@ public sealed class KafkaComponentTests
     public void CreateEndpoint_WithAllConsumerOptions_ParsesCorrectly()
     {
         var uri = EndpointUriParser.Parse(
-            "kafka://events?brokers=b1:9092,b2:9092&groupId=g1&autoOffsetReset=Earliest&maxPollRecords=50&pollTimeoutMs=2000&breakOnFirstError=true&seekTo=beginning&topicIsPattern=true");
+            "kafka://events?brokers=b1:9092,b2:9092&groupId=g1&autoOffsetReset=Earliest&batching=true&maxBatchMessages=50&pollTimeoutMs=2000&breakOnFirstError=true&seekTo=beginning&topicIsPattern=true");
 
         var endpoint = (KafkaEndpoint)_sut.CreateEndpoint(uri);
 
@@ -71,5 +71,35 @@ public sealed class KafkaComponentTests
 
         var endpoint = (KafkaEndpoint)_sut.CreateEndpoint(uri);
         endpoint.TopicName.Should().Be("secure-topic");
+    }
+
+    [Theory]
+    [InlineData("maxBatchMessages=10", "maxBatchMessages")]
+    [InlineData("batchingIntervalMs=1000", "batchingIntervalMs")]
+    public void A_batch_option_without_batching_fails_the_start(string option, string named)
+    {
+        var act = () => _sut.CreateEndpoint(EndpointUriParser.Parse($"kafka://orders?brokers=localhost:9092&{option}"));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*kafka://orders*{named}*batching=true*");
+    }
+
+    [Theory]
+    [InlineData("maxBatchMessages=0", "maxBatchMessages")]
+    [InlineData("pollTimeoutMs=0", "pollTimeoutMs")]
+    [InlineData("batchingIntervalMs=0", "batchingIntervalMs")]
+    public void A_batch_value_out_of_range_fails_the_start(string option, string named)
+    {
+        var act = () => _sut.CreateEndpoint(
+            EndpointUriParser.Parse($"kafka://orders?brokers=localhost:9092&batching=true&{option}"));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*kafka://orders*{named}*");
+    }
+
+    [Fact]
+    public void MaxPollRecords_is_refused_naming_its_replacement()
+    {
+        var act = () => _sut.CreateEndpoint(EndpointUriParser.Parse("kafka://orders?brokers=localhost:9092&maxPollRecords=10"));
+
+        act.Should().Throw<Exception>().WithMessage("*maxPollRecords*maxBatchMessages*batching=true*");
     }
 }

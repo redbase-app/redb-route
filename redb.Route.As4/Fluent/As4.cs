@@ -84,6 +84,12 @@ public sealed class As4Builder
     /// <summary>Named IIdempotentRepository that remembers received message ids (receive only, required).</summary>
     public As4Builder IdempotentRepository(string name) => Set("idempotentRepository", name);
 
+    /// <summary>
+    /// Receive endpoint: milliseconds after which an unconfirmed claim of a message id is taken over (default 600000); a
+    /// copy arriving while a younger claim is in flight is refused as busy.
+    /// </summary>
+    public As4Builder InFlightClaimTimeout(int milliseconds) => Set("inFlightClaimTimeout", milliseconds.ToString(CultureInfo.InvariantCulture));
+
     /// <summary>Hand a single payload to the route as a <c>Stream</c> instead of <c>byte[]</c> (receive only).</summary>
     public As4Builder StreamBody() => Set("streamBody", "true");
 

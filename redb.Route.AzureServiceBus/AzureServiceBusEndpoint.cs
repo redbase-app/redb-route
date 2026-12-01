@@ -12,6 +12,12 @@ namespace redb.Route.AzureServiceBus;
 internal sealed class AzureServiceBusEndpoint : EndpointBase<AzureServiceBusEndpointOptions>
 {
     private ServiceBusClient? _client;
+
+    /// <summary>
+    /// Creates the client instead of the connection factory or the URI options when set: a test sets a fake here to
+    /// drive a processor that fails to start without a namespace.
+    /// </summary>
+    internal Func<ServiceBusClient>? ClientSource { get; set; }
     private readonly SemaphoreSlim _clientLock = new(1, 1);
 
     internal AzureServiceBusEndpoint(EndpointUri uri, AzureServiceBusComponent component,
@@ -49,6 +55,12 @@ internal sealed class AzureServiceBusEndpoint : EndpointBase<AzureServiceBusEndp
         {
             if (_client is not null) return _client;
 
+            if (ClientSource is { } source)
+            {
+                _client = source();
+                return _client;
+            }
+
             if (!string.IsNullOrWhiteSpace(Options.ConnectionFactory))
             {
                 // A set-but-unknown name fails loud — a typo must never silently
@@ -76,6 +88,8 @@ internal sealed class AzureServiceBusEndpoint : EndpointBase<AzureServiceBusEndp
     /// <inheritdoc />
     public override IConsumer CreateConsumer(IProcessor processor)
     {
+        if (Options.Batch is { } batch)
+            return new AzureServiceBusBatchConsumer(this, processor, Options, batch);
         if (Options.EnableSessions)
             return new AzureServiceBusSessionConsumer(this, processor, Options);
         return new AzureServiceBusConsumer(this, processor, Options);

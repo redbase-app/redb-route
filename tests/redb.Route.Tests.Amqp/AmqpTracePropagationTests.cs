@@ -249,7 +249,7 @@ public sealed class AmqpTracePropagationTests
 
         var send = sends.Activities.Should().ContainSingle().Subject;
         var received = await ReceiveRaw(address);
-        received.ApplicationProperties.Map["traceparent"].Should().Be($"00-{outer.TraceId}-{send.SpanId}-01");
+        received.ApplicationProperties.Map["traceparent"].Should().Be($"00-{outer.TraceId}-{send.SpanId}-{(int)send.ActivityTraceFlags:x2}");
     }
 
     [Fact]

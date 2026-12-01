@@ -21,8 +21,8 @@ public abstract class MySqlFamilyE2EProvider : SqlE2EProvider
         Environment.GetEnvironmentVariable(EnvironmentVariable)?.Trim() is { Length: > 0 } cs ? cs : DefaultConnectionString;
 
     public override string StartHint =>
-        $"Tier 2, temporary: 'docker compose -f C:\\Work\\yaml\\{Name}\\docker-compose.yml up -d' (container route-{Name}), " +
-        $"and 'down -v' after the run; override the connection with {EnvironmentVariable}.";
+        $"Tier 2, temporary: '{(global::redb.Route.Tests.Shared.TestStand.Up(Name))}' (container route-{Name}), " +
+        $"and 'docker compose -f redb.Route/docker-compose.tests.yml --profile {Name} down -v' after the run; override the connection with {EnvironmentVariable}.";
 
     // Strict sql_mode (the default of both servers) turns a text that is not a number into error 1366 instead of a warning.
     public override string TransactionKillingLiteral(string table) =>

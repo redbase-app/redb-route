@@ -119,8 +119,6 @@ public sealed class TelegramProducer : ConnectableProducer
             else
             {
                 var chatId = ResolveChatId(exchange);
-                activity?.SetTag("messaging.destination.name", chatId.ToString());
-                activity?.SetTag("messaging.telegram.chat.id", chatId.ToString());
 
                 switch (_endpoint.Mode)
                 {

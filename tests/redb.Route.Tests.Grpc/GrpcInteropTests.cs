@@ -10,7 +10,7 @@ namespace redb.Route.Tests.Grpc;
 
 /// <summary>
 /// Live interop against an independent gRPC stack — <c>@grpc/grpc-js</c>, which shares no code with this
-/// connector (see <c>C:\Work\yaml\grpc</c>). This is what loopback e2e cannot prove: that a foreign
+/// connector (profile <c>grpc</c> of <c>docker-compose.tests.yml</c>). This is what loopback e2e cannot prove: that a foreign
 /// implementation accepts our hand-written framing, trailers, statuses, mTLS handshake and gzip, and that
 /// we accept its. It is also the only cross-process coverage — the client runs inside the container.
 /// <para>
@@ -20,8 +20,8 @@ namespace redb.Route.Tests.Grpc;
 /// </para>
 /// <para>
 /// GATED: every test no-ops unless the container answers on 127.0.0.1:18100, so the normal suite stays
-/// green without it. Run with <c>--filter Category=Interop</c> after <c>docker compose up -d</c> in
-/// <c>C:\Work\yaml\grpc</c>.
+/// green without it. Run with <c>--filter Category=Interop</c> once the <c>grpc</c> profile is up:
+/// <c>docker compose -f redb.Route/docker-compose.tests.yml --profile grpc up -d --wait</c>.
 /// </para>
 /// </summary>
 [Trait("Category", "Interop")]
@@ -31,10 +31,11 @@ public class GrpcInteropTests
     private const int ServerPort = 18100;                  // @grpc/grpc-js echo server (compose mapping)
     // The mTLS material from redb.Route/tests/docker/gen-certs.sh (.generated/grpc).
     private static string CertDir =>
-        Environment.GetEnvironmentVariable("REDB_GRPC_CERTS") ?? @"C:\Work\yaml\grpc\certs";
+        Environment.GetEnvironmentVariable("REDB_GRPC_CERTS")
+        ?? global::redb.Route.Tests.Shared.TestStand.Generated("grpc");
 
     // Our consumers; the container reaches them via host-gateway. Offset by runtime major so the parallel
-    // multi-TFM test hosts (net8/net9/net10) never contend for the same port.
+    // multi-TFM test hosts never contend for the same port.
     private static readonly int PlainPort = 18110 + Environment.Version.Major;
     private static readonly int TlsPort = 18120 + Environment.Version.Major;
     private static readonly int StreamPort = 18130 + Environment.Version.Major;
@@ -45,7 +46,7 @@ public class GrpcInteropTests
     [Fact]
     public async Task Redb_producer_to_grpcjs_server_echoes()
     {
-        if (!IsReachable(Host, ServerPort)) return;        // gated: see C:\Work\yaml\grpc
+        if (!IsReachable(Host, ServerPort)) return;        // gated: profile grpc of docker-compose.tests.yml
 
         await using var ctx = NewContext();
         ctx.AddRoutes(r => r.From("direct://call")

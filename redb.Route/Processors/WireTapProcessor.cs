@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging;
 using redb.Route.Abstractions;
+using redb.Route.Configuration;
+using redb.Route.Core;
 using redb.Route.Telemetry;
 using redb.Route.Transactions;
 
@@ -13,34 +15,48 @@ namespace redb.Route.Processors;
 /// Errors in the tap are logged (if logger available) but never propagated
 /// to the main pipeline — this is by-design for fire-and-forget semantics.
 /// </summary>
-public class WireTapProcessor : IProcessor
+public class WireTapProcessor : IProcessor, IAsyncDisposable, IStopAwareProcessor
 {
     private readonly IProcessor _tap;
     private readonly Action<IExchange>? _onPrepare;
     private readonly Func<IExchange, object?>? _newBodyFactory;
     private readonly ILogger? _logger;
+    private readonly DetachedExecutor _executor;
 
     /// <summary>Creates a wire-tap that sends clones to the specified processor.</summary>
     /// <param name="tap">The processor to receive exchange clones.</param>
     /// <param name="onPrepare">Optional callback to modify the cloned exchange before tapping.</param>
     /// <param name="newBodyFactory">Optional factory to replace the body on the tapped clone.</param>
     /// <param name="logger">Optional logger for tap errors.</param>
+    /// <param name="profile">The bounds of the tap's own pool; the default profile when <c>null</c>.</param>
+    /// <param name="profileName">The profile's name for metrics and logs.</param>
+    /// <param name="routeId">The route the tap is in, for metrics and logs.</param>
     public WireTapProcessor(
         IProcessor tap,
         Action<IExchange>? onPrepare = null,
         Func<IExchange, object?>? newBodyFactory = null,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        ThreadPoolProfile? profile = null,
+        string? profileName = null,
+        string? routeId = null)
     {
         _tap = tap ?? throw new ArgumentNullException(nameof(tap));
         _onPrepare = onPrepare;
         _newBodyFactory = newBodyFactory;
         _logger = logger;
+        _executor = new DetachedExecutor(profileName ?? "default", profile ?? new ThreadPoolProfile(), "wireTap", routeId, logger);
     }
+
+    /// <summary>The tap's pool, for tests.</summary>
+    internal DetachedExecutor Executor => _executor;
 
     /// <inheritdoc />
     public async Task Process(IExchange exchange, CancellationToken ct = default)
     {
-        var clone = exchange.Clone();
+        // As Camel's WireTapProcessor.configureCopyExchange: a correlated copy (an id of its own), and then no
+        // correlation id at all, since a tap is fire-and-forget and not a part of the exchange it copies.
+        var clone = exchange.CorrelatedCopy();
+        clone.Properties.Remove(ExchangePropertyKeys.CorrelationId);
 
         // Ownership of the clone transfers to the tap task once it is dispatched; until then this
         // method owns it. If preparation (user onPrepare / newBodyFactory) throws before dispatch,
@@ -65,15 +81,14 @@ public class WireTapProcessor : IProcessor
             // Capture ambient trace + transaction state on the ORIGINATING thread, before dispatch.
             var origin = DetachedDispatch.Capture();
 
-            // Fire-and-forget: do not await, but catch and log errors.
-            // The tap branch must NOT inherit the caller's CancellationToken — otherwise
-            // cancelling the main pipeline (e.g. an HTTP request being aborted) would
-            // kill an in-flight audit/notification mid-write. WireTap semantics per EIP
-            // are "InOnly, detached": the side branch lives on its own lifecycle.
-            _ = Task.Run(async () =>
+            // The branch runs on the step's bounded pool; the caller does not wait for it, unless the pool and its
+            // queue are full and the profile has the caller run it. Either way it runs in a detached frame: the
+            // caller's transaction suppressed, the trace re-rooted. The branch must NOT inherit the caller's
+            // CancellationToken — cancelling the main pipeline (an aborted HTTP request) would kill an in-flight
+            // audit mid-write. WireTap semantics per EIP are "InOnly, detached".
+            var routeId = exchange.RouteId ?? "(no-route)";
+            dispatched = await _executor.Execute(async () =>
             {
-                // Detached frame: suppress the leaked ambient transaction (which has very likely
-                // completed by now) and re-root telemetry as a span linked to the originating trace.
                 using var frame = DetachedDispatch.Enter(origin, "redb.route.wiretap");
                 try
                 {
@@ -85,20 +100,25 @@ public class WireTapProcessor : IProcessor
                 {
                     ProcessorMetrics.WireTapFailed.Add(1);
                     _logger?.LogWarning(ex, "WireTap processor failed for route '{RouteId}'. Error is non-fatal and will not affect the main pipeline.",
-                        exchange.RouteId ?? "(no-route)");
+                        routeId);
                 }
                 finally
                 {
                     if (clone is IAsyncDisposable d) await d.DisposeAsync().ConfigureAwait(false);
                 }
-            }, CancellationToken.None);
-
-            dispatched = true;
+            }).ConfigureAwait(false);
         }
         finally
         {
+            // Not handed over: preparation threw, or the profile dropped (Discard) or refused (Abort) the branch.
             if (!dispatched && clone is IAsyncDisposable d)
                 await d.DisposeAsync().ConfigureAwait(false);
         }
     }
+
+    /// <inheritdoc />
+    Task IStopAwareProcessor.OnConsumersStoppedAsync(CancellationToken ct) => _executor.DrainAsync(ct);
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

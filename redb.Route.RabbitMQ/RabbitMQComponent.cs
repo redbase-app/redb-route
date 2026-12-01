@@ -35,6 +35,12 @@ public sealed partial class RabbitMQComponent : ComponentBase
 {
     private readonly ConcurrentDictionary<string, Lazy<Task<IConnection>>> _connections = new(StringComparer.Ordinal);
 
+    /// <summary>The connections the broker blocks (connection.blocked, under a memory or disk alarm), with its reason.</summary>
+    private readonly ConcurrentDictionary<IConnection, string> _blocked = new();
+
+    /// <summary>The broker's reason while it blocks <paramref name="connection"/>; <c>null</c> when it does not.</summary>
+    internal string? BlockedReason(IConnection connection) => _blocked.TryGetValue(connection, out var reason) ? reason : null;
+
     /// <inheritdoc />
     public override string Scheme => "rabbitmq";
 
@@ -54,6 +60,7 @@ public sealed partial class RabbitMQComponent : ComponentBase
         // them ([ConnectionParameter]), as a factory is the whole connection in Camel.
 
         options.Validate();
+        options.ResolveBatch(EndpointUri.Sanitize(uri.BaseKey));
 
         return new RabbitMQEndpoint(uri, this, options);
     }
@@ -216,6 +223,24 @@ public sealed partial class RabbitMQComponent : ComponentBase
         }
 
         endpoint.AttachConnectionLifecycleHandlers(connection);
+
+        // The connection is shared by every endpoint with these settings, so its blocked state is kept here, where
+        // each of them reads it for its health, and not on the endpoint that happened to open it.
+        connection.ConnectionBlockedAsync += (_, args) =>
+        {
+            _blocked[connection] = args.Reason;
+            return Task.CompletedTask;
+        };
+        connection.ConnectionUnblockedAsync += (_, _) =>
+        {
+            _blocked.TryRemove(connection, out _);
+            return Task.CompletedTask;
+        };
+        connection.ConnectionShutdownAsync += (_, _) =>
+        {
+            _blocked.TryRemove(connection, out _);
+            return Task.CompletedTask;
+        };
 
         if (tokens is not null)
             _tokenRenewals[key] = new TokenRenewal(tokens, new CredentialsRefresher(tokens,

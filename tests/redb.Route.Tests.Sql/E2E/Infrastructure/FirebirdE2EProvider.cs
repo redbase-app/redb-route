@@ -4,7 +4,7 @@ using FirebirdSql.Data.FirebirdClient;
 namespace redb.Route.Tests.Sql.E2E.Infrastructure;
 
 /// <summary>
-/// Firebird 5 through FirebirdClient (tier 2). Container <c>route-firebird</c>, compose in <c>C:\Work\yaml\firebird</c>,
+/// Firebird 5 through FirebirdClient (tier 2). Container <c>route-firebird</c>, profile <c>firebird</c> of <c>docker-compose.tests.yml</c>,
 /// brought up for a run and removed after it. The connector reaches Firebird with the default <c>placeholderStyle=At</c>.
 /// </summary>
 /// <remarks>
@@ -25,8 +25,8 @@ public sealed class FirebirdE2EProvider : SqlE2EProvider
         Environment.GetEnvironmentVariable(EnvironmentVariable)?.Trim() is { Length: > 0 } cs ? cs : DefaultConnectionString;
 
     public override string StartHint =>
-        "Tier 2, temporary: 'docker compose -f C:\\Work\\yaml\\firebird\\docker-compose.yml up -d' (container route-firebird), " +
-        $"and 'down -v' after the run; override the connection with {EnvironmentVariable}.";
+        $"Tier 2, temporary: '{(global::redb.Route.Tests.Shared.TestStand.Up(Name))}' (container route-{Name}), " +
+        $"and 'docker compose -f redb.Route/docker-compose.tests.yml --profile {Name} down -v' after the run; override the connection with {EnvironmentVariable}.";
 
     public override string CreateTableSql(string table) =>
         $"CREATE TABLE {table} (id INTEGER NOT NULL PRIMARY KEY, val VARCHAR(50) NOT NULL)";

@@ -7,8 +7,9 @@ namespace redb.Route.Tests.Kafka;
 
 /// <summary>
 /// Encrypted and authenticated connections against the live 3-node cluster: its SECURE listeners (SASL_SSL,
-/// SCRAM-SHA-512, user redb) and MTLS listeners (SSL, client certificate required), from C:\Work\yaml\kafka
-/// (gen-tls.sh writes the test PKI; REDB_KAFKA_TLS_DIR points elsewhere). The broker certificate names kafka-k1..3
+/// SCRAM-SHA-512, user redb) and MTLS listeners (SSL, client certificate required), profile <c>kafka</c> of
+/// <c>docker-compose.tests.yml</c> (tests/docker/gen-certs.sh writes the test PKI into .generated/kafka;
+/// REDB_KAFKA_TLS_DIR points elsewhere). The broker certificate names kafka-k1..3
 /// only, so reaching a broker as localhost fails hostname verification.
 /// </summary>
 [Trait("Category", "Integration")]
@@ -19,7 +20,8 @@ public sealed class KafkaTlsTests
     private const string Scram = "securityProtocol=SaslSsl&saslMechanism=ScramSha512&saslUsername=redb&saslPassword=redb-secret";
 
     private static readonly string TlsDir =
-        (Environment.GetEnvironmentVariable("REDB_KAFKA_TLS_DIR") ?? "C:/Work/yaml/kafka/secrets").Replace('\\', '/');
+        (Environment.GetEnvironmentVariable("REDB_KAFKA_TLS_DIR")
+         ?? global::redb.Route.Tests.Shared.TestStand.Generated("kafka")).Replace('\\', '/');
 
     private static string Pki(string file) => $"{TlsDir}/{file}";
 

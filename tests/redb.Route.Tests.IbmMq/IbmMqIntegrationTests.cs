@@ -11,7 +11,7 @@ namespace redb.Route.Tests.IbmMq;
 /// <summary>
 /// Integration tests against a real IBM MQ broker (Developer Edition).
 /// Expects IBM MQ at localhost:1414, QM1, channel DEV.APP.SVRCONN, user app/admin.
-/// Docker: docker compose -f C:\Work\yaml\wmq\docker-compose.yml up -d
+/// Docker: docker compose -f redb.Route/docker-compose.tests.yml --profile ibmmq up -d --wait
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("IbmMqIntegration")]

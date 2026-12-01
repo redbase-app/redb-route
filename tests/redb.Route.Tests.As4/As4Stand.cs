@@ -5,13 +5,32 @@ using Xunit.Sdk;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// The AS4 interop harness (<c>C:\Work\yaml\as4</c>, or <c>AS4_STAND</c>): Holodeck nodes, test keys and
-/// captured reference messages. No key material lives in the repository.
+/// The AS4 interop harness: test keys, captured reference messages and the message folders shared with the Holodeck
+/// nodes of <c>tests/stand/docker-compose.private.yml</c>. No key material lives in the repository: the files are
+/// copied by hand into the git-ignored <c>tests/stand/.generated/as4</c>.
 /// </summary>
 internal static class As4Stand
 {
-    /// <summary>Root of the harness.</summary>
-    public static string Root => Environment.GetEnvironmentVariable("AS4_STAND") ?? @"C:\Work\yaml\as4";
+    /// <summary>The command that starts the Holodeck nodes and the recorder, for skip messages.</summary>
+    public const string UpCommand =
+        "docker compose -f redb.Route/docker-compose.tests.yml -f tests/stand/docker-compose.private.yml --profile as4 up -d --wait";
+
+    /// <summary>
+    /// Root of the harness: <c>AS4_STAND</c> when set, otherwise <c>tests/stand/.generated/as4</c> of the first folder
+    /// above the test binaries that has <c>tests/stand</c>.
+    /// </summary>
+    public static string Root { get; } = Environment.GetEnvironmentVariable("AS4_STAND") ?? FindRoot();
+
+    private static string FindRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "tests", "stand")))
+                return Path.Combine(dir.FullName, "tests", "stand", ".generated", "as4");
+        }
+        // No tests/stand above the binaries: name the place it was looked for, so the skip message points at it.
+        return Path.Combine(AppContext.BaseDirectory, "tests", "stand", ".generated", "as4");
+    }
 
     /// <summary>True when the run must not skip harness tests (<c>REDB_AS4_INTEROP=1</c>).</summary>
     public static bool Required => Environment.GetEnvironmentVariable("REDB_AS4_INTEROP") == "1";
@@ -33,11 +52,7 @@ internal static class As4Stand
     public static X509Certificate2 KeyPair(string name)
     {
         var path = Path.Combine(Root, "keys", name + ".p12");
-#if NET9_0_OR_GREATER
         return X509CertificateLoader.LoadPkcs12FromFile(path, "testpass", X509KeyStorageFlags.Exportable);
-#else
-        return new X509Certificate2(path, "testpass", X509KeyStorageFlags.Exportable);
-#endif
     }
 
     /// <summary>
@@ -101,11 +116,7 @@ internal static class As4Stand
     public static X509Certificate2 Certificate(string name)
     {
         var path = Path.Combine(Root, "keys", name + ".crt");
-#if NET9_0_OR_GREATER
         return X509CertificateLoader.LoadCertificateFromFile(path);
-#else
-        return new X509Certificate2(path);
-#endif
     }
 }
 
@@ -121,7 +132,7 @@ public sealed class As4StandFactAttribute : FactAttribute
     public As4StandFactAttribute(string relativePath)
     {
         if (!As4Stand.Required && !Path.Exists(Path.Combine(As4Stand.Root, relativePath)))
-            Skip = $"AS4 harness not found ({Path.Combine(As4Stand.Root, relativePath)}); set AS4_STAND, or REDB_AS4_INTEROP=1 to require it.";
+            Skip = $"AS4 harness not found ({Path.Combine(As4Stand.Root, relativePath)}); copy the stand files there (tests/stand/docker-compose.private.yml) or set AS4_STAND; REDB_AS4_INTEROP=1 requires it.";
     }
 }
 
@@ -137,7 +148,7 @@ public sealed class As4LiveFactAttribute : FactAttribute
     public As4LiveFactAttribute(int port)
     {
         if (!As4Stand.Required && !As4Stand.Listening(port))
-            Skip = $"AS4 harness endpoint 127.0.0.1:{port} is not up (docker compose --profile reference up -d in {As4Stand.Root}); REDB_AS4_INTEROP=1 requires it.";
+            Skip = $"AS4 harness endpoint 127.0.0.1:{port} is not up ({As4Stand.UpCommand}); REDB_AS4_INTEROP=1 requires it.";
     }
 }
 
@@ -150,6 +161,6 @@ public sealed class As4LiveTheoryAttribute : TheoryAttribute
     public As4LiveTheoryAttribute(int port)
     {
         if (!As4Stand.Required && !As4Stand.Listening(port))
-            Skip = $"AS4 harness endpoint 127.0.0.1:{port} is not up (docker compose --profile reference up -d in {As4Stand.Root}); REDB_AS4_INTEROP=1 requires it.";
+            Skip = $"AS4 harness endpoint 127.0.0.1:{port} is not up ({As4Stand.UpCommand}); REDB_AS4_INTEROP=1 requires it.";
     }
 }

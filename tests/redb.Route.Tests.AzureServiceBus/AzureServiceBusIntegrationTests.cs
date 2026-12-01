@@ -1,7 +1,3 @@
-// Integration tests run on a single TFM to avoid cross-TFM interference
-// (all TFMs share the same emulator queue and can steal each other's messages).
-#if NET9_0
-
 using System.Collections.Concurrent;
 using System.Text;
 using redb.Route.Abstractions;
@@ -517,13 +513,14 @@ public sealed class AzureServiceBusIntegrationTests
 
     // ───── Batch: Send multiple ─────
 
+[Fact]    public async Task A_list_of_IMessage_sends_each_element_with_its_own_body_and_properties()    {        await DrainAsync(Queue);        var tag = Tag();        var epProd = CreateEndpoint(Queue);        var producer = epProd.CreateProducer();        await producer.Start();        var parent = new Exchange(new Message(new List<IMessage>        {            new Message($"{tag}-a") { Headers = { ["element"] = "a" } },            new Message($"{tag}-b") { Headers = { ["element"] = "b" } },        }));        parent.In.Headers["parentOnly"] = "p";        await producer.Process(parent);        await producer.Stop();        await epProd.Stop();        var epCons = CreateEndpoint(Queue);        var received = new ConcurrentDictionary<string, IReadOnlyDictionary<string, object?>>();        var processor = Substitute.For<IProcessor>();        processor.Process(Arg.Any<IExchange>(), Arg.Any<CancellationToken>())            .Returns(callInfo =>            {                var ex = callInfo.Arg<IExchange>();                var body = Encoding.UTF8.GetString((byte[])ex.In.Body!);                if (body.StartsWith(tag))                    received[body] = ex.In.Headers.ToDictionary(h => h.Key, h => h.Value);                return Task.CompletedTask;            });        var consumer = epCons.CreateConsumer(processor);        await consumer.Start();        var deadline = DateTime.UtcNow.AddSeconds(15);        while (received.Count < 2 && DateTime.UtcNow < deadline)            await Task.Delay(100);        await consumer.Stop();        await epCons.Stop();        received.Keys.Should().BeEquivalentTo($"{tag}-a", $"{tag}-b");        received[$"{tag}-a"]["element"].Should().Be("a");        received[$"{tag}-b"]["element"].Should().Be("b");        received.Values.Should().OnlyContain(h => !h.ContainsKey("parentOnly"), "an IMessage element carries its own headers, none of the parent's");        received.Values.Select(h => h[AzureServiceBusHeaders.MessageId]).Distinct().Should().HaveCount(2);    }
     [Fact]
-    public async Task Batch_SendMultiple_ConsumerReceivesAll()
+    public async Task A_list_body_is_sent_as_one_batch_and_every_element_arrives()
     {
         await DrainAsync(Queue);
         var tag = Tag();
 
-        var epProd = CreateEndpoint(Queue, "enableBatch=true&batchMaxMessages=10");
+        var epProd = CreateEndpoint(Queue);
         var producer = epProd.CreateProducer();
         await producer.Start();
 
@@ -735,6 +732,3 @@ public sealed class AzureServiceBusIntegrationTests
         retryTcs.Task.Result.Should().Contain(tag);
     }
 }
-
-#endif
-

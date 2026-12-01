@@ -82,6 +82,9 @@ internal static class SoapSignature
     {
         if (envelope.GetElementsByTagName("Signature", SignedXml.XmlDsigNamespaceUrl)[0] is not XmlElement sig)
             return false;
+        // base64Binary has one spelling; refused on every runtime before SignedXml decodes it.
+        if (SoapBase64.FirstNonCanonical(sig) is not null)
+            return false;
 
         var signedXml = new WssSignedXml(envelope);
         signedXml.LoadXml(sig);

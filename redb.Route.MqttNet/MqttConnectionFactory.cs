@@ -54,6 +54,9 @@ public sealed class MqttConnectionFactory
     /// <summary>Start a clean session (default true).</summary>
     public bool CleanSession { get; set; } = true;
 
+    /// <summary>MQTT 5 Session Expiry Interval in seconds (default 0: the session ends with the connection).</summary>
+    public int SessionExpiryInterval { get; set; }
+
     /// <summary>
     /// Copies this factory's connection and credential settings onto the endpoint options, but only
     /// for parameters the endpoint URI did not set explicitly — an inline URI value always wins,
@@ -72,5 +75,6 @@ public sealed class MqttConnectionFactory
         if (!supplied.ContainsKey(nameof(options.UseTls))) options.UseTls = UseTls;
         if (!supplied.ContainsKey(nameof(options.KeepAlive))) options.KeepAlive = KeepAlive;
         if (!supplied.ContainsKey(nameof(options.CleanSession))) options.CleanSession = CleanSession;
+        if (!supplied.ContainsKey(nameof(options.SessionExpiryInterval))) options.SessionExpiryInterval = SessionExpiryInterval;
     }
 }

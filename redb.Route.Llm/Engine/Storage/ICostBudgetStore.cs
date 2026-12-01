@@ -20,6 +20,12 @@ namespace redb.Route.Llm.Engine.Storage;
 /// <c>IRouteContext.GetRedbService(name, exchange)</c> using the named-redb
 /// hint stored in <see cref="LlmKeys.RedbName"/>. In-memory implementations
 /// ignore it.
+/// Without an exchange a redb-backed implementation opens a redb scope of its own for the call. That scope joins an
+/// ambient <see cref="System.Transactions.Transaction"/> (a <see cref="System.Transactions.TransactionScope"/>, a
+/// route's <c>.Transacted()</c>) as every redb connection does, but not a transaction begun on the context's shared
+/// <c>IRedbService</c> (<c>ExecuteAtomicAsync</c>, <c>BeginTransaction</c>), which it does not see: pass the exchange,
+/// or use a <c>TransactionScope</c>, when the call must commit or roll back with that work. In-memory implementations
+/// take part in no transaction.
 /// </para>
 /// </summary>
 public interface ICostBudgetStore

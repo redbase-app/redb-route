@@ -449,37 +449,12 @@ public static class RouteDefinitionCamelDslExtensions
         var correlation = new StringExpression(correlationExpression);
         var conditionPredicate = completionCondition is null ? null : PredicateFactory.FromString(completionCondition);
 
-        // completionSize rides a counter on the accumulated exchange: the strategy wrapper stamps
-        // it after every merge, the predicate reads it. The __-prefixed key is invisible to
-        // templates, like every engine-internal exchange property.
-        const string countKey = "__redb_agg:size";
-        var strategy = aggregationStrategy;
-        if (completionSize is not null)
-        {
-            strategy = (accumulated, incoming) =>
-            {
-                var count = accumulated.Properties.TryGetValue(countKey, out var v) && v is int i ? i : 1;
-                var merged = aggregationStrategy(accumulated, incoming);
-                merged.Properties[countKey] = count + 1;
-                return merged;
-            };
-        }
-
-        bool Complete(IExchange e)
-        {
-            if (completionSize is { } size)
-            {
-                var count = e.Properties.TryGetValue(countKey, out var v) && v is int i ? i : 1;
-                if (count >= size) return true;
-            }
-            return conditionPredicate?.Matches(e) == true;
-        }
-
         var definition = self.Aggregate(
             e => correlation.Evaluate<object>(e)?.ToString() ?? string.Empty,
-            strategy,
-            Complete);
+            aggregationStrategy,
+            e => conditionPredicate?.Matches(e) == true);
         definition.CompletionTimeout = completionTimeout;
+        definition.CompletionSize = completionSize;
         return definition;
     }
 

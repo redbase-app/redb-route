@@ -61,12 +61,19 @@ internal sealed class AzureServiceBusProducer : ConnectableProducer
             destination: _endpoint.EntityName,
             operation: "send");
 
+        // A list is sent as one Service Bus batch, one message per element, as Camel's azure-servicebus sends an
+        // Iterable body: a list of IMessage with each element's own body and headers, a plain list with each value as
+        // the body under the exchange's headers.
+        var body = exchange.In.Body;
+        var elements = (IEnumerable?)ListBody.Messages(body) ?? (ListBody.IsPlainList(body) ? (IEnumerable)body! : null);
+
         var defers = TransactedActions.Defers(exchange, _options.Transacted);
         if (defers && _options.BatchCommit)
         {
             // The block's sends through this producer leave as one Service Bus batch when the block commits.
-            var messages = _options.EnableBatch ? BuildBatchMessages(exchange, activity) : [BuildSingle(exchange, activity)];
-            if (_options.EnableBatch)
+            var messages = elements is not null ? await BuildListMessagesAsync(exchange, elements, activity).ConfigureAwait(false)
+                : [BuildSingle(exchange, activity)];
+            if (elements is not null)
                 exchange.In.Headers[AzureServiceBusHeaders.BatchMessageCount] = messages.Count;
             TransactedActions.JoinBatch(exchange, _batchKey, () => new AzureServiceBusSendBatch(this), ProducerName)
                 .Add(messages);
@@ -75,7 +82,9 @@ internal sealed class AzureServiceBusProducer : ConnectableProducer
 
         // The messages are built now, from the exchange as it is at this step; only the send itself waits for the
         // commit when the producer joins the enclosing .Transacted() block.
-        var send = _options.EnableBatch ? PrepareBatch(exchange, activity) : PrepareSingle(exchange, activity);
+        var send = elements is not null
+            ? PrepareList(exchange, await BuildListMessagesAsync(exchange, elements, activity).ConfigureAwait(false))
+            : PrepareSingle(exchange, activity);
 
         if (defers)
         {
@@ -115,46 +124,41 @@ internal sealed class AzureServiceBusProducer : ConnectableProducer
         return msg;
     }
 
-    // ── Batch send ──
+    // ── List send ──
 
-    private Func<CancellationToken, Task> PrepareBatch(IExchange exchange, Activity? activity)
-    {
-        var messages = BuildBatchMessages(exchange, activity);
-
-        return async ct =>
+    private Func<CancellationToken, Task> PrepareList(IExchange exchange, List<ServiceBusMessage> messages)
+        => async ct =>
         {
-            await SendAsOneBatchAsync(messages, "this batch body", ct).ConfigureAwait(false);
+            await SendAsOneBatchAsync(messages, "this list body", ct).ConfigureAwait(false);
             exchange.In.Headers[AzureServiceBusHeaders.BatchMessageCount] = messages.Count;
         };
-    }
 
     /// <summary>
-    /// One message per item of the collection body. More items than <c>batchMaxMessages</c> fail the step: they used to
-    /// be dropped without a word.
+    /// One message per element of a list body, each built from its element's exchange (<see cref="ListBody.ElementExchange"/>):
+    /// an <see cref="IMessage"/> element with its own body and headers, its own message id when it carries one; a plain
+    /// value with the exchange's headers and a message id of its own, so the entity's duplicate detection does not take
+    /// the elements for one message.
     /// </summary>
-    private List<ServiceBusMessage> BuildBatchMessages(IExchange exchange, Activity? activity)
+    private async Task<List<ServiceBusMessage>> BuildListMessagesAsync(IExchange exchange, IEnumerable elements, Activity? activity)
     {
-        var body = exchange.In.Body
-            ?? throw new InvalidOperationException("Body is null; batch send requires an IEnumerable body.");
-
-        if (body is not IEnumerable items)
-            throw new InvalidOperationException(
-                $"Body type {body.GetType().Name} is not IEnumerable; batch send requires a collection.");
-
         var messages = new List<ServiceBusMessage>();
-        foreach (var item in items)
+        foreach (var element in elements)
         {
-            if (messages.Count >= _options.BatchMaxMessages)
-                throw new InvalidOperationException(
-                    $"The batch body of '{ProducerName}' has more than batchMaxMessages={_options.BatchMaxMessages} items: " +
-                    "nothing was sent. Split the body, or raise batchMaxMessages.");
-
-            var data = ResolveBodyData(item);
-            var msg = new ServiceBusMessage(data);
-            ApplyProperties(msg, exchange, activity);
-            msg.MessageId = Guid.NewGuid().ToString(); // unique id per batched message
-            messages.Add(msg);
+            var source = ListBody.ElementExchange(exchange, element);
+            try
+            {
+                var msg = BuildMessage(source, activity);
+                if (element is not IMessage)
+                    msg.MessageId = Guid.NewGuid().ToString();
+                messages.Add(msg);
+            }
+            finally
+            {
+                if (source is IAsyncDisposable disposable)
+                    await disposable.DisposeAsync().ConfigureAwait(false);
+            }
         }
+        activity?.SetTag("messaging.batch.message_count", messages.Count);
         return messages;
     }
 

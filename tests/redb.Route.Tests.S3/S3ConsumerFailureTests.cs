@@ -72,6 +72,47 @@ public sealed class S3ConsumerFailureTests : IAsyncLifetime
             "объект с упавшей обработкой не имеет права быть удалённым");
     }
 
+    [Fact]
+    public async Task DeleteAfterRead_RollbackOnly_ObjectSurvives()
+    {
+        var prefix = $"rollback-del-{Guid.NewGuid():N}/";
+        await SeedObject(prefix + "victim.txt");
+
+        var processor = new RollbackOnlyProcessor();
+        var consumer = CreateConsumer(
+            $"prefix={prefix}&delay=300&initialDelay=100&includeBody=false",
+            processor);
+        await consumer.Start();
+        var seen = await WaitUntilAsync(() => Task.FromResult(processor.Attempts >= 2), 6000);
+        await consumer.Stop();
+
+        seen.Should().BeTrue("a rolled-back object is offered again on the next poll");
+        (await ObjectExists(prefix + "victim.txt")).Should().BeTrue(
+            "a rollback-only exchange (.RollbackAll()) did not commit, so the object is not deleted");
+    }
+
+    [Fact]
+    public async Task MoveAfterRead_RollbackOnly_ObjectNotMoved()
+    {
+        var prefix = $"rollback-move-{Guid.NewGuid():N}/";
+        await SeedObject(prefix + "victim.txt");
+
+        var processor = new RollbackOnlyProcessor();
+        var consumer = CreateConsumer(
+            $"prefix={prefix}&delay=300&initialDelay=100&includeBody=false" +
+            $"&moveAfterRead=true&destinationBucket={TestBucket}&destinationBucketPrefix=moved/",
+            processor);
+        await consumer.Start();
+        var seen = await WaitUntilAsync(() => Task.FromResult(processor.Attempts >= 2), 6000);
+        await consumer.Stop();
+
+        seen.Should().BeTrue("a rolled-back object is offered again on the next poll");
+        (await ObjectExists(prefix + "victim.txt")).Should().BeTrue(
+            "a rollback-only exchange keeps the object where it is");
+        (await ObjectExists("moved/" + prefix + "victim.txt")).Should().BeFalse(
+            "a rollback-only exchange is not moved to the destination bucket");
+    }
+
     // ═══════════════════════════════════════════════════════════════════
     //  S-2 — idempotent mark only after success, never at filter time
     // ═══════════════════════════════════════════════════════════════════
@@ -214,6 +255,21 @@ public sealed class S3ConsumerFailureTests : IAsyncLifetime
     {
         public Task Process(IExchange exchange, CancellationToken ct = default)
             => throw new InvalidOperationException("simulated processing failure");
+    }
+
+    /// <summary>Marks every exchange rollback-only without an exception, as <c>.RollbackAll()</c> does.</summary>
+    private sealed class RollbackOnlyProcessor : IProcessor
+    {
+        private int _attempts;
+
+        internal int Attempts => Volatile.Read(ref _attempts);
+
+        public Task Process(IExchange exchange, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _attempts);
+            exchange.MarkRollbackOnly();
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class NoOpProcessor : IProcessor

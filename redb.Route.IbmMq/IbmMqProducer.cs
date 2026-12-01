@@ -162,6 +162,28 @@ public sealed class IbmMqProducer : ConnectableProducer
         if (activity is { IsAllDataRequested: true })
             activity.SetTag("messaging.ibmmq.queue_manager", _options.QueueManager);
 
+        // A list of IMessage is sent element by element, each its own MQ message with its own body and headers, in one
+        // unit of work: MQPUT of each under syncpoint and one MQCMIT, or MQBACK and nothing goes. A plain list has no
+        // wire form here, and one request cannot wait for many replies: both are refused.
+        var body = exchange.In.Body;
+        if (ListBody.Messages(body) is { } messages)
+        {
+            if (_options.ReplyTo)
+                throw ListBody.RequestReplyRefusal(EndpointUri.Sanitize(_endpoint.Uri.BaseKey), messages.Count);
+            try
+            {
+                await SendListAsync(exchange, messages, activity, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                activity.RecordFailure(ex);
+                throw;
+            }
+            return;
+        }
+        if (ListBody.IsPlainList(body))
+            throw ListBody.PlainListRefusal(EndpointUri.Sanitize(_endpoint.Uri.BaseKey), body!);
+
         var msg = IbmMqMessageHelper.BuildOutgoingMessage(exchange, _options, _headerFilter);
 
         // Inject W3C trace context into MQ message properties (RFH2 usr folder) - not in
@@ -187,6 +209,54 @@ public sealed class IbmMqProducer : ConnectableProducer
             activity.RecordFailure(ex);
             throw;
         }
+    }
+
+    // ── A list of messages ──
+
+    /// <summary>
+    /// Builds one MQ message per element, each from an exchange of its own (its body and headers), and sends them as one
+    /// unit of work: inside a <c>.Transacted()</c> block they join this producer's batch for the block, outside one they
+    /// are put under syncpoint and committed together now, or backed out together.
+    /// </summary>
+    private async Task SendListAsync(IExchange exchange, IReadOnlyList<IMessage> messages, Activity? activity,
+        CancellationToken ct)
+    {
+        var built = new List<MQMessage>(messages.Count);
+        foreach (var message in messages)
+        {
+            var element = ListBody.ElementExchange(exchange, message);
+            try
+            {
+                var msg = IbmMqMessageHelper.BuildOutgoingMessage(element, _options, _headerFilter);
+                if (_options.TargetClient != IbmMqTargetClient.Mq)
+                    RouteTelemetryExtensions.InjectTraceContext(activity, msg, static (m, name, value) => m.SetStringProperty(name, value));
+                built.Add(msg);
+            }
+            finally
+            {
+                if (element is IAsyncDisposable disposable)
+                    await disposable.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        activity?.SetTag("messaging.batch.message_count", built.Count);
+
+        var qm = _qm ?? throw new InvalidOperationException("IBM MQ producer not connected");
+        if (TransactedActions.Defers(exchange, _options.Transacted))
+        {
+            var joined = TransactedActions.JoinBatch(exchange, _batchKey,
+                () => new IbmMqSendBatch(_outputQueue, _outputTopic, _options.DestinationType, _endpoint.Destination, qm,
+                    _commitLock, Logger),
+                ProducerName);
+            foreach (var msg in built)
+                joined.Add(msg);
+            return;
+        }
+
+        var unit = new IbmMqSendBatch(_outputQueue, _outputTopic, _options.DestinationType, _endpoint.Destination, qm,
+            _commitLock, Logger);
+        foreach (var msg in built)
+            unit.Add(msg);
+        await unit.Commit(ct).ConfigureAwait(false);
     }
 
     // ── Immediate send ──
@@ -232,9 +302,10 @@ public sealed class IbmMqProducer : ConnectableProducer
         else if (string.IsNullOrEmpty(replyToQueue) && _replyQueue != null)
             replyToQueue = _replyQueue.Name.Trim();
 
+        // The request's reply-to is always this producer's, queue and queue manager alike: a forwarded one kept by
+        // preserveMessageQos must not name another queue manager for the reply this producer waits for.
         msg.ReplyToQueueName = replyToQueue ?? string.Empty;
-        if (!string.IsNullOrEmpty(_options.ReplyToQueueManager))
-            msg.ReplyToQueueManagerName = _options.ReplyToQueueManager;
+        msg.ReplyToQueueManagerName = _options.ReplyToQueueManager ?? string.Empty;
 
         msg.MessageType = MQC.MQMT_REQUEST;
 
@@ -335,10 +406,10 @@ public sealed class IbmMqProducer : ConnectableProducer
 
             if (string.IsNullOrEmpty(replyQueueName))
             {
-                // Use a model queue to create a dynamic temporary reply queue
+                // Open the model queue (temporaryModel, IBM MQ's TEMPMODEL) to create a dynamic temporary reply queue
                 var qm = _qm ?? throw new InvalidOperationException("IBM MQ producer not connected");
                 _replyQueue = qm.AccessQueue(
-                    "SYSTEM.DEFAULT.MODEL.QUEUE",
+                    _endpoint.Connection.TemporaryModel,
                     MQC.MQOO_INPUT_SHARED | MQC.MQOO_FAIL_IF_QUIESCING,
                     qm.Name,
                     "REDB.RPL.*",

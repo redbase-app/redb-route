@@ -20,7 +20,7 @@ namespace redb.Route.Redis;
 ///     list pop via polling (a blocking pop would hold the shared connection); at-least-once with a processing list.</item>
 /// </list>
 /// </summary>
-public sealed class RedisConsumer : DrainableConsumer
+public sealed partial class RedisConsumer : DrainableConsumer
 {
     private readonly RedisEndpoint _endpoint;
     private readonly RedisEndpointOptions _options;
@@ -92,6 +92,8 @@ public sealed class RedisConsumer : DrainableConsumer
         {
             RedisOperationType.SUBSCRIBE or RedisOperationType.PSUBSCRIBE
                 => RunPubSubConsumerAsync(pollCt, processingCt),
+            RedisOperationType.XREAD or RedisOperationType.XGROUP when _options.Batch is { } batch
+                => RunStreamBatchAsync(batch, pollCt, processingCt),
             RedisOperationType.XREAD or RedisOperationType.XGROUP
                 => RunStreamConsumerAsync(pollCt, processingCt),
             RedisOperationType.BLPOP or RedisOperationType.BRPOP
@@ -317,24 +319,11 @@ public sealed class RedisConsumer : DrainableConsumer
         using var span = StartReceiveSpan();
         try
         {
-            // Build fields dictionary (raw strings)
-            var fields = entry.Values.ToDictionary(
-                nv => nv.Name.ToString(),
-                nv => (object?)nv.Value.ToString());
-
-            var exchange = Exchange.Create(new Message(fields), _endpoint.ScopeFactory);
+            var exchange = Exchange.Create(StreamMessage(entry, streamName), _endpoint.ScopeFactory);
             exchange.Pattern = ExchangePattern.InOnly;
             IncrementInflight();
             try
             {
-                exchange.In.Headers[RedisHeaders.Stream] = streamName;
-                exchange.In.Headers[RedisHeaders.MessageId] = entry.Id.ToString();
-                exchange.In.Headers[RedisHeaders.MessageType] = "Stream";
-                exchange.In.Headers[RedisHeaders.Timestamp] = DateTimeOffset.UtcNow;
-
-                // Add stream fields as individual headers
-                foreach (var nv in entry.Values)
-                    exchange.In.Headers[$"{RedisHeaders.StreamFieldPrefix}{nv.Name}"] = nv.Value.ToString();
 
                 // The entry is acknowledged by this consumer after the unit of work ended well (below), not by
                 // the route transaction: the transaction owns the database and the outgoing sends.

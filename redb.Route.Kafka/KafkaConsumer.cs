@@ -4,6 +4,7 @@ using System.Text;
 using Confluent.Kafka;
 using Microsoft.Extensions.Logging;
 using redb.Route.Abstractions;
+using redb.Route.Batching;
 using redb.Route.Core;
 using redb.Route.Telemetry;
 
@@ -176,8 +177,8 @@ public sealed class KafkaConsumer : DrainableConsumer
         {
             try
             {
-                if (_options.MaxPollRecords > 0)
-                    await ProcessBatch(pollCt, processingCt).ConfigureAwait(false);
+                if (_options.Batch is { } batch)
+                    await ProcessBatch(batch, pollCt, processingCt).ConfigureAwait(false);
                 else
                     await ProcessSingleMessage(pollCt, processingCt).ConfigureAwait(false);
             }
@@ -358,84 +359,147 @@ public sealed class KafkaConsumer : DrainableConsumer
             _endpoint.TopicName);
     }
 
-    private async Task ProcessBatch(CancellationToken pollCt, CancellationToken processingCt)
-    {
-        var batch = new List<ConsumeResult<string, byte[]>>();
-        var deadline = DateTime.UtcNow.AddMilliseconds(_options.PollTimeoutMs);
+    // ── Batch mode (the core contract, redb.Route.Batching) ──
 
-        while (batch.Count < _options.MaxPollRecords && DateTime.UtcNow < deadline && !pollCt.IsCancellationRequested)
+    private BatchCollector<ConsumeResult<string, byte[]>>? _collector;
+    private BatchDispatcher<ConsumeResult<string, byte[]>>? _dispatcher;
+    private KafkaBatchSettlement? _settlement;
+
+    /// <summary>
+    /// One batch: collected by the core's collector over this consumer's poll, run through the route once by the core's
+    /// dispatcher, settled by <see cref="KafkaBatchSettlement"/>. A batch half collected when the consumer stops is not
+    /// run: its offsets are not committed, so the group delivers its records again.
+    /// </summary>
+    private async Task ProcessBatch(BatchOptions batch, CancellationToken pollCt, CancellationToken processingCt)
+    {
+        _settlement ??= new KafkaBatchSettlement(this);
+        _collector ??= new BatchCollector<ConsumeResult<string, byte[]>>(batch, Receive);
+        _dispatcher ??= new BatchDispatcher<ConsumeResult<string, byte[]>>(Processor, _settlement, ToMessage,
+            _endpoint.ScopeFactory, [KafkaHeaders.Topic, KafkaHeaders.Partition]);
+
+        var collected = await _collector.CollectAsync(pollCt).ConfigureAwait(false);
+        if (collected.Items.Count == 0)
+            return;
+        if (collected.Interrupted)
         {
+            await _settlement.ReturnAsync(collected.Items, CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+
+        var records = collected.Items;
+        using var span = BatchDispatcher<ConsumeResult<string, byte[]>>.StartSpan(
+            (_endpoint.Component as ComponentBase)?.Context, $"{records[0].Topic} receive", "kafka",
+            _endpoint.Uri.NormalizedKey, records[0].Topic,
+            records.Select(r => RouteTelemetryExtensions.ExtractTraceContext(r.Message.Headers, ReadTraceHeader)),
+            records.Count);
+        span.Activity?.SetTag("messaging.kafka.consumer.group", _options.GroupId);
+
+        _settlement.PollCt = pollCt;
+        IncrementInflight();
+        try
+        {
+            var outcome = await _dispatcher.DispatchAsync(records, span, processingCt).ConfigureAwait(false);
+            if (outcome == BatchOutcome.Accepted)
+                Interlocked.Add(ref _processedCount, records.Count);
+        }
+        finally
+        {
+            DecrementInflight();
+        }
+    }
+
+    /// <summary>
+    /// The transport's part of collection: waits up to <paramref name="wait"/> for one record, in slices short enough to
+    /// notice the consumer's stop. A consume error that is not fatal is recorded and counts as no record.
+    /// </summary>
+    private ValueTask<int> Receive(List<ConsumeResult<string, byte[]>> into, int max, TimeSpan wait, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow + wait;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var remaining = deadline - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+                return ValueTask.FromResult(0);
             try
             {
-                var result = _consumer!.Consume(TimeSpan.FromMilliseconds(100));
+                var result = _consumer!.Consume(remaining < PollSlice ? remaining : PollSlice);
                 if (result?.Message is not null)
-                    batch.Add(result);
+                {
+                    into.Add(result);
+                    return ValueTask.FromResult(1);
+                }
             }
             catch (ConsumeException ex)
             {
                 Logger?.LogError(ex, "Kafka batch consume error: {Reason}", ex.Error.Reason);
-                // Fatal rethrows into the poll loop, which records it once; recording here too
-                // double-counted the same event (ревью дуги, M2).
+                // Fatal rethrows into the poll loop, which records it once.
                 if (ex.Error.IsFatal) throw;
                 _endpoint.RecordError(ex);
-                break;
+                return ValueTask.FromResult(0);
             }
         }
+    }
 
-        if (batch.Count == 0) return;
+    private static readonly TimeSpan PollSlice = TimeSpan.FromMilliseconds(100);
 
-        using var span = StartBatchSpan(batch);
+    /// <summary>One record into a message, built as a single record's: one topic gives one message shape in both modes.</summary>
+    private IMessage ToMessage(ConsumeResult<string, byte[]> result, IExchange batch)
+    {
+        var message = new Message();
+        Fill(message, result, batch);
+        return message;
+    }
 
-        var exchange = CreateBatchExchange(batch);
-        IncrementInflight();
-        try
+    /// <summary>
+    /// Kafka's settlement of a batch: by position. The offsets of the batch are offered to the route (a transaction may
+    /// take them) and committed once after the route, the last offset of each partition covering the earlier ones; a
+    /// failed batch follows <c>breakOnFirstError</c>, the rule of a failed single record.
+    /// </summary>
+    private sealed class KafkaBatchSettlement(KafkaConsumer owner) : IBatchSettlement<ConsumeResult<string, byte[]>>
+    {
+        private KafkaCommitAction? _commit;
+
+        /// <summary>The poll loop's stop token, for the pause after a failed batch under breakOnFirstError.</summary>
+        public CancellationToken PollCt { get; set; }
+
+        public async ValueTask<IDisposable?> BeforeRouteAsync(IExchange batch, IReadOnlyList<ConsumeResult<string, byte[]>> items,
+            CancellationToken ct)
         {
-            // Settle the last offset of EVERY partition the batch touched (волна A6.4)
-            var last = batch[^1];
             // As in the single-record path: the consumer advances the offset, the transaction does not.
-            var commitAction = new KafkaCommitAction(_consumer!, batch, Logger);
-            var offered = await OfferOffsetsAsync(exchange, commitAction).ConfigureAwait(false);
+            _commit = new KafkaCommitAction(owner._consumer!, items, owner.Logger);
+            var offered = await owner.OfferOffsetsAsync(batch, _commit).ConfigureAwait(false);
 
-            // ackMode=auto: the offset is committed on receipt, before the route runs (at-most-once).
-            if (_options.AckMode == AckMode.Auto)
-                commitAction.Commit();
+            // ackMode=auto: the offsets are committed on receipt, before the route runs (at-most-once).
+            if (owner._options.AckMode == AckMode.Auto)
+                _commit.Commit();
 
-            try
-            {
-                try
-                {
-                    await Processor.Process(exchange, processingCt).ConfigureAwait(false);
-                }
-                finally
-                {
-                    offered?.Close();
-                }
-                exchange.ThrowIfUnhandledFailure();
-            }
-            catch (OperationCanceledException) when (processingCt.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                // Волна A2: the batch failed as one unit - with breakOnFirstError every partition
-                // of the batch is sought back to its first offset, so the whole batch comes again.
-                MarkFailed(span, ex);
-                await HandleProcessingFailure(ex, batch, pollCt).ConfigureAwait(false);
-                return;
-            }
-
-            Interlocked.Add(ref _processedCount, batch.Count);
-
-            // Auto-commit the last batch offset inline after success — unless a transactional
-            // route already committed it (see ProcessSingleMessage for the rationale).
-            if (_options.AckMode == AckMode.Manual && !commitAction.Committed)
-                commitAction.Commit();
+            return offered is null ? null : new CloseOffered(offered);
         }
-        finally
+
+        public ValueTask AcceptAsync(IExchange batch, IReadOnlyList<ConsumeResult<string, byte[]>> items, CancellationToken ct)
         {
-            await exchange.DisposeAsync().ConfigureAwait(false);
-            DecrementInflight();
+            // Unless a transactional route already committed them.
+            if (owner._options.AckMode == AckMode.Manual && _commit is { Committed: false } commit)
+                commit.Commit();
+            return ValueTask.CompletedTask;
+        }
+
+        public async ValueTask RejectAsync(IExchange batch, IReadOnlyList<ConsumeResult<string, byte[]>> items,
+            Exception failure, CancellationToken ct)
+            => await owner.HandleProcessingFailure(failure, items, PollCt).ConfigureAwait(false);
+
+        public ValueTask ReturnAsync(IReadOnlyList<ConsumeResult<string, byte[]>> items, CancellationToken ct)
+        {
+            // Nothing to send back: the offsets of these records are not committed, so the group delivers them again.
+            owner.Logger?.LogDebug("Kafka consumer {Consumer} stopped with {Count} record(s) of a batch not run; " +
+                "their offsets are not committed", owner.ConsumerName, items.Count);
+            return ValueTask.CompletedTask;
+        }
+
+        private sealed class CloseOffered(KafkaConsumedOffsets offered) : IDisposable
+        {
+            public void Dispose() => offered.Close();
         }
     }
 
@@ -466,26 +530,6 @@ public sealed class KafkaConsumer : DrainableConsumer
             if (!string.IsNullOrEmpty(result.Message.Key))
                 activity.SetTag("messaging.kafka.message.key", result.Message.Key);
         }
-        return span;
-    }
-
-    /// <summary>
-    /// The receive span of a batch: a root of its own, linked to the context of every record that carries one. The
-    /// records come from different senders and traces; none of them is the batch's parent.
-    /// </summary>
-    private TransportSpan StartBatchSpan(List<ConsumeResult<string, byte[]>> batch)
-    {
-        var links = new List<ActivityLink>(batch.Count);
-        foreach (var result in batch)
-        {
-            var sender = RouteTelemetryExtensions.ExtractTraceContext(result.Message.Headers, ReadTraceHeader);
-            if (sender != default)
-                links.Add(new ActivityLink(sender));
-        }
-
-        // No carrier: the batch span is a root.
-        var span = StartSpan(batch[0].Topic, carrier: null, links);
-        span.Activity?.SetTag("messaging.batch.message_count", batch.Count);
         return span;
     }
 
@@ -521,8 +565,8 @@ public sealed class KafkaConsumer : DrainableConsumer
 
     /// <summary>
     /// One record into a message: its headers as the header filter strategy lets them, <see cref="Message.ContentType"/>
-    /// from its content-type header, and the redbKafka.* metadata. The single and the batch path both fill it here, so
-    /// one topic gives one message shape whatever maxPollRecords is.
+    /// from its content-type header, and the CamelKafka* metadata. The single and the batch path both fill it here, so
+    /// one topic gives one message shape in single and batch mode alike.
     /// </summary>
     private void Fill(Message message, ConsumeResult<string, byte[]> result, IExchange exchange)
     {
@@ -548,35 +592,16 @@ public sealed class KafkaConsumer : DrainableConsumer
             }
         }
 
-        // Kafka metadata headers
+        // Kafka metadata headers, Camel's names and types (KafkaRecordProcessor.setupExchangeMessage)
         message.Headers[KafkaHeaders.Topic] = result.Topic;
         message.Headers[KafkaHeaders.Partition] = result.Partition.Value;
         message.Headers[KafkaHeaders.Offset] = result.Offset.Value;
+        if (result.Message.Headers is not null)
+            message.Headers[KafkaHeaders.Headers] = result.Message.Headers;
         if (result.Message.Timestamp.Type != TimestampType.NotAvailable)
-            message.Headers[KafkaHeaders.Timestamp] = result.Message.Timestamp.UtcDateTime;
+            message.Headers[KafkaHeaders.Timestamp] = result.Message.Timestamp.UnixTimestampMs;
         if (!string.IsNullOrEmpty(result.Message.Key))
             message.Headers[KafkaHeaders.Key] = result.Message.Key;
-    }
-
-    private Exchange CreateBatchExchange(List<ConsumeResult<string, byte[]>> batch)
-    {
-        var batchMessage = new Message();
-        var exchange = Exchange.Create(batchMessage, _endpoint.ScopeFactory);
-        exchange.Pattern = ExchangePattern.InOnly;
-
-        // One record, one message, built here like a single record's: one topic gives one message shape whatever
-        // maxPollRecords is.
-        var messages = new List<IMessage>(batch.Count);
-        foreach (var result in batch)
-        {
-            var message = new Message();
-            Fill(message, result, exchange);
-            messages.Add(message);
-        }
-
-        batchMessage.Body = messages;
-        batchMessage.Headers[KafkaHeaders.BatchSize] = batch.Count;
-        return exchange;
     }
 
 

@@ -23,10 +23,10 @@
 //  --- Infrastructure (LocalStack, already in `docker ps`) ---
 //    Container: redb-localstack   Endpoint: http://localhost:4566
 //    Start it if it is not running:  docker start redb-localstack
-//    (or:  docker compose -f C:\Work\yaml\Amazon\docker-compose.yml up -d)
+//    (or:  docker compose -f redb.Route/docker-compose.tests.yml --profile sqs up -d --wait)
 //
 //  --- Run ---
-//      dotnet run --project redb.Route/demos/SqsPubSubDemo --framework net9.0
+//      dotnet run --project redb.Route/demos/SqsPubSubDemo --framework net10.0
 //    Expected: 5 order events, each handled once by billing AND once by shipping
 //    (10 handled total), every body a bare JSON payload (no SNS envelope).
 //

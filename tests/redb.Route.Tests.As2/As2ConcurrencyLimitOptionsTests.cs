@@ -39,8 +39,33 @@ public sealed class As2ConcurrencyLimitOptionsTests
     [Fact]
     public void QueueWithoutLimit_FailsLoud()
     {
-        var uri = EndpointUriParser.Parse("as2:/in?port=4082&requestQueueLimit=3");
+        var uri = EndpointUriParser.Parse("as2:/in?port=4082&maxConcurrentRequests=0&requestQueueLimit=3");
         var act = () => new As2Component().CreateEndpoint(uri);
         act.Should().Throw<ArgumentException>().WithMessage("*requestQueueLimit*maxConcurrentRequests*");
+    }
+
+    [Theory]
+    [InlineData("", 32, 32)]
+    [InlineData("&maxConcurrentRequests=0", 0, 0)]
+    [InlineData("&maxConcurrentRequests=8", 8, 32)]
+    [InlineData("&maxConcurrentRequests=8&requestQueueLimit=0", 8, 0)]
+    [InlineData("&requestQueueLimit=5", 32, 5)]
+    public void Defaults_AreBounded_ZeroIsUnlimited(string query, int max, int queue)
+    {
+        var endpoint = (As2Endpoint)new As2Component().CreateEndpoint(EndpointUriParser.Parse("as2:/in?port=4084" + query));
+
+        endpoint.EndpointOptions.MaxConcurrentRequests.Should().Be(max);
+        endpoint.EndpointOptions.RequestQueueLimit.Should().Be(queue);
+    }
+
+    [Fact]
+    public void Dsl_CarriesAnExplicitZero()
+    {
+        As2Dsl.Receive("/as2/in").Port(4080).MaxConcurrentRequests(0).Build()
+            .Should().Contain("maxConcurrentRequests=0").And.NotContain("requestQueueLimit");
+        As2Dsl.Receive("/as2/in").Port(4080).MaxConcurrentRequests(8, queue: 0).Build()
+            .Should().Contain("maxConcurrentRequests=8").And.Contain("requestQueueLimit=0");
+        As2Dsl.Receive("/as2/in").Port(4080).Build()
+            .Should().NotContain("maxConcurrentRequests").And.NotContain("requestQueueLimit");
     }
 }

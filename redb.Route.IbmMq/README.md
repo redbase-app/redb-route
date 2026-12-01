@@ -119,13 +119,76 @@ the same consumer semantics as the poll path:
   reception moves to XMS. A dynamic reply queue uses an XMS temporary queue.
 
 A dynamic reply queue (`replyTo=true` without `replyToQueue`, on the poll path and the listener path alike) is
-created from `SYSTEM.DEFAULT.MODEL.QUEUE`, so the connecting user needs `+dsp +get +put +inq` on it
+created from the model queue `temporaryModel` (IBM MQ's `TEMPMODEL`, default `SYSTEM.DEFAULT.MODEL.QUEUE`), so the
+connecting user needs `+dsp +get +put +inq` on that model queue
 (`SET AUTHREC PROFILE(SYSTEM.DEFAULT.MODEL.QUEUE) OBJTYPE(QUEUE) PRINCIPAL('app') AUTHADD(DSP,GET,PUT,INQ)`); the
-IBM MQ 9.4 developer image does not grant it to `app`.
+IBM MQ 9.4 developer image does not grant it to `app`, which gets `DEV.APP.MODEL.QUEUE` instead
+(`temporaryModel=DEV.APP.MODEL.QUEUE`). With `connectionFactory` the model is the factory's `TemporaryModel`.
 
 > The listener runs each route synchronously on the XMS dispatch thread (one in-flight message per session),
 > which is what provides natural back-pressure. Reverting to the poll path is a matter of flipping the option
 > back to `Poll` (or omitting it).
+
+## Batch mode
+
+`batching=true` makes the consumer hand the route one exchange per batch, by the batch contract every broker of
+redb.Route follows. Poll receive mode only.
+
+- Each worker (`concurrentConsumers`) reads a batch with MQGET under its connection's syncpoint: up to
+  `maxBatchMessages` (default 100), sent on once no message came for `pollTimeoutMs` (default 1000, restarted by every
+  message) or once `batchingIntervalMs` has passed since the first message.
+- The body is a `List<IMessage>`, one message per MQ message with its own body and `redbIbmMq.*` headers, even for a
+  batch of one; the size is `body.Count`. `redbIbmMq.Destination` and `redbIbmMq.QueueManager` are set on the batch
+  message. The exchange is InOnly. `Split` over the body gives each part its message.
+- The batch is committed (MQCMIT) once after the route. A failed batch is backed out (MQBACK), the rule of a failed
+  single message: every message returns to the queue with its backout count raised, and once it reaches
+  `backoutThreshold` it goes to `backoutQueue` instead of into a batch.
+- A request (a message with a reply-to queue) cannot be answered from a one-way batch: it goes to `backoutQueue` in the
+  batch's unit of work, with an error in the log and the endpoint statistics. `disableReplyTo=true` ignores the
+  reply-to: such messages are batched and nobody replies (single mode too: no reply is sent).
+- A batch half collected when the consumer stops is backed out: its messages return to the queue.
+- The start fails for a batch option without `batching=true`, a value out of range, `receiveMode=listener`,
+  `replyTo=true`, and, when the consumer starts, no backout queue (`backoutQueue`, the queue's BOQNAME) and no dead
+  letter queue on the queue manager.
+
+## Poison messages
+
+A consumer that reads under syncpoint (`transacted=true` in poll mode, or batch mode) backs a failed message out, and
+the message comes again with its backout count raised. It follows the provider's chain, as the IBM MQ classes for JMS
+do: once the backout count reaches the threshold, the message goes to the backout queue in the unit of work of its read,
+instead of to the route.
+
+- The threshold is `backoutThreshold`, else the input queue's BOTHRESH; the backout queue is `backoutQueue`, else the
+  input queue's BOQNAME. The endpoint's options override the queue's attributes.
+- With a threshold and no backout queue, the message goes to the queue manager's dead letter queue (DEADQ), behind a
+  dead letter header (MQDLH, reason MQRC_BACKOUT_THRESHOLD_REACHED), as the provider puts it there.
+- With a threshold and neither a backout queue nor a dead letter queue, the consumer does not start.
+- With no threshold anywhere (BOTHRESH 0 and no option), a message that always fails comes back after every backout until
+  something stops it: give the route an error handler (`OnException`, a dead letter channel) that decides its end.
+- In listener mode the XMS client runs the same chain itself on the queue's BOTHRESH and BOQNAME (`backoutThreshold`
+  below BOTHRESH applies as above). The client moves the message with its context: the application's user needs
+  PASSALL (and PUT) on the backout queue and the dead letter queue, or the move fails with MQRC_NOT_AUTHORIZED (2035)
+  and the message stays on the input queue.
+
+### The pause after a backout
+
+IBM MQ does not delay a backed-out message: the next MQGET takes it again at once. After a backout (a failed message
+with `transacted=true`, a failed batch, a poison message whose move failed) the consumer pauses for `backoutDelay`
+milliseconds (default 1000): none of its workers starts another MQGET until the pause has passed, and a later backout
+extends it. `backoutDelay=0` keeps no pause, as before the option.
+
+- This option is redb's addition: Apache Camel and the IBM MQ classes for JMS have no such option.
+- Poll and batch modes. In listener mode the XMS client sets the tempo and the option does not act.
+- A worker already waiting in MQGET when another worker backs out is not held back: with `concurrentConsumers` above 1
+  that worker can take the message before the pause ends.
+- The consumer's own stop backs out its message in flight without a pause.
+
+## A list body
+
+A list of `IMessage` (a batch consumer's body, for one) is sent element by element, each element its own MQ message
+with its own body and headers, none of the exchange's, in one unit of work: every MQPUT under syncpoint and one MQCMIT,
+or MQBACK and nothing goes. Inside a `.Transacted()` block they join the producer's batch for the block. A plain list
+(one whose text would be its type name) is refused, and so is any list at a request-reply producer (`replyTo=true`).
 
 ## Options Reference
 
@@ -155,9 +218,14 @@ IBM MQ 9.4 developer image does not grant it to `app`.
 | `receiveMode` | `Poll` | `Poll` (MQGET-WAIT) or `Listener` (event-driven XMS, <50 ms) |
 | `concurrentConsumers` | `1` | Parallel consumers |
 | `waitInterval` | `5000` | MQGET wait (ms), poll mode only |
-| `batchSize` | `0` | Batch size (0 = single) |
-| `backoutThreshold` | the queue's BOTHRESH | With `transacted=true` (poll mode): a message backed out this many times goes to the backout queue instead of the route, in the unit of work of its read (0 on both = off); see [Poison messages](#poison-messages) |
+| `batching` | `false` | Batch mode (poll receive mode); see [Batch mode](#batch-mode) |
+| `maxBatchMessages` | `100` | Largest batch |
+| `pollTimeoutMs` | `1000` | Batch mode: idle timeout of a batch (ms) |
+| `batchingIntervalMs` | — | Batch mode: hard limit of a batch from its first message (ms) |
+| `disableReplyTo` | `false` | Do not act on a request's reply-to: no reply, and a batch takes it |
+| `backoutThreshold` | the queue's BOTHRESH | With `transacted=true` (poll mode) or in batch mode: a message backed out this many times goes to the backout queue instead of the route, in the unit of work of its read (0 on both = off); see [Poison messages](#poison-messages) |
 | `backoutQueue` | the queue's BOQNAME | Backout queue; without one, the queue manager's dead letter queue |
+| `backoutDelay` | `1000` | Pause after a backout (ms) before the consumer reads again, poll and batch modes; 0 = none; redb's addition, not in Apache Camel; see [The pause after a backout](#the-pause-after-a-backout) |
 | `selector` | — | Message selector |
 | `convert` | `true` | Apply MQGMO_CONVERT |
 
@@ -188,6 +256,8 @@ turns on its connection, because a unit of work belongs to the connection.
 | `replyTo` | `false` | Enable request/reply |
 | `replyToQueue` | — | Reply queue (or dynamic temp) |
 | `replyToQueueManager` | — | Reply QM |
+| `temporaryModel` | `SYSTEM.DEFAULT.MODEL.QUEUE` | Model queue of the dynamic reply queue (IBM MQ `TEMPMODEL`) |
+| `preserveMessageQos` | `false` | Keep the `redbIbmMq.ReplyToQueue` and `redbIbmMq.ReplyToQueueManager` headers on an ordinary put |
 | `timeout` | `30` | RPC timeout (seconds) |
 | `correlationPattern` | `MsgId` | `MsgId` or `CorrelId` |
 
@@ -209,25 +279,6 @@ turns on its connection, because a unit of work belongs to the connection.
 | `mqmdWriteEnabled` | `false` | Write MQMD from headers |
 | `mqmdReadEnabled` | `true` | Read MQMD into headers |
 
-## Poison messages
-
-A consumer that reads under syncpoint (`transacted=true` in poll mode) backs a failed message out, and the message comes
-again with its backout count raised. It follows the provider's chain, as the IBM MQ classes for JMS do: once the backout
-count reaches the threshold, the message goes to the backout queue in the unit of work of its read, instead of to the
-route.
-
-- The threshold is `backoutThreshold`, else the input queue's BOTHRESH; the backout queue is `backoutQueue`, else the
-  input queue's BOQNAME. The endpoint's options override the queue's attributes.
-- With a threshold and no backout queue, the message goes to the queue manager's dead letter queue (DEADQ), behind a
-  dead letter header (MQDLH, reason MQRC_BACKOUT_THRESHOLD_REACHED), as the provider puts it there.
-- With a threshold and neither a backout queue nor a dead letter queue, the consumer does not start.
-- With no threshold anywhere (BOTHRESH 0 and no option), a message that always fails comes again at once, as from the
-  provider: give the route an error handler (`OnException`, a dead letter channel) that decides its pace and its end.
-- In listener mode the XMS client runs the same chain itself on the queue's BOTHRESH and BOQNAME (`backoutThreshold`
-  below BOTHRESH applies as above). The client moves the message with its context: the application's user needs
-  PASSALL (and PUT) on the backout queue and the dead letter queue, or the move fails with MQRC_NOT_AUTHORIZED (2035)
-  and the message stays on the input queue.
-
 ## Headers
 
 All IBM MQ metadata headers are prefixed with `redbIbmMq.`:
@@ -238,7 +289,10 @@ All IBM MQ metadata headers are prefixed with `redbIbmMq.`:
 - `redbIbmMq.Persistence` — persistence flag
 - `redbIbmMq.Priority` — priority
 - `redbIbmMq.Expiry` — expiry
-- `redbIbmMq.ReplyToQueue` — reply-to queue
+- `redbIbmMq.ReplyToQueue` — reply-to queue. Not carried on by an ordinary (not request-reply) put unless
+  `preserveMessageQos=true`: a message consumed with a sender's reply-to and forwarded here does not make another
+  consumer answer into a queue of another system, as in Apache Camel's JMS. The correlation id is always carried; a
+  request-reply put sets its own reply-to queue.
 - `redbIbmMq.MsgType` — message type
 - `redbIbmMq.BackoutCount` — backout count
 - ... and more (see `IbmMqHeaders` class)

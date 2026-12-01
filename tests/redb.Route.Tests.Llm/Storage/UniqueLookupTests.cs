@@ -293,9 +293,12 @@ public sealed class UniqueLookupTests
             Props = new ToolIdempotencyProps { OutputJson = """{"v":"done"}""", CreatedAtUtc = DateTimeOffset.UtcNow }
         });
 
-        var reservation = await new RedbToolIdempotencyStore(Substitute.For<IIdempotentRepository>(), _fx.RouteContext).TryReserveAsync(convId, toolUseId);
+        var store = new RedbToolIdempotencyStore(_fx.RouteContext);
+        (await store.TryReserveAsync(convId, toolUseId)).IsNew.Should().BeTrue();
+        var reservation = await store.TryReserveAsync(convId, toolUseId);
 
-        reservation.IsNew.Should().BeFalse("the completed row owns the unique key and must be seen");
+        reservation.IsNew.Should().BeFalse();
+        reservation.CachedOutputJson.Should().Be("""{"v":"done"}""", "the completed row owns the unique key and must be seen");
     }
 
     [Fact]
@@ -310,9 +313,7 @@ public sealed class UniqueLookupTests
             Props = new ToolIdempotencyProps { OutputJson = """{"v":"done"}""", CreatedAtUtc = DateTimeOffset.UtcNow }
         });
 
-        var repo = Substitute.For<IIdempotentRepository>();
-        repo.Add(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
-        var reservation = await new RedbToolIdempotencyStore(repo, _fx.RouteContext).TryReserveAsync(convId, toolUseId);
+        var reservation = await new RedbToolIdempotencyStore(_fx.RouteContext).TryReserveAsync(convId, toolUseId);
 
         reservation.IsNew.Should().BeTrue("the legacy row has no unique key and is deliberately unseen");
     }

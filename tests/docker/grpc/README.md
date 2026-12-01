@@ -54,7 +54,7 @@ our side.
 | Port | Who |
 |---|---|
 | `18100` | grpc-js server (published to the host) |
-| `18110+`, `18120+`, `18130+`, `18140+` | our consumers, offset by .NET major so parallel net8/net9/net10 test hosts never collide |
+| `18110+`, `18120+`, `18130+`, `18140+` | our consumers, offset by .NET major so parallel test hosts of each target framework never collide |
 
 ## Second consumer: the redb.Identity gRPC facade
 

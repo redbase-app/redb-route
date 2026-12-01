@@ -652,7 +652,7 @@ services:
   # the message folders (.generated/as2/data) are shared with the tests.
   openas2:
     build: ./tests/docker/as2
-    image: redb-route-tests/openas2:1
+    image: redb-route-tests/openas2:4
     container_name: as2-openas2
     profiles: [as2, all]
     ports:

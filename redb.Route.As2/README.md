@@ -58,7 +58,7 @@ context.AddToRegistry("walmart", new As2ConnectionFactory
 |---|---|---|
 | `OurCertificate` | none | Our S/MIME certificate with its private key. Required when anything is signed or encrypted, or a signed MDN is agreed. |
 | `PartnerCertificate` | none | The partner's certificate. Required in the same cases. It is **pinned**: a signature is accepted only when made by this certificate, not merely by a valid one. |
-| `As2From` / `As2To` | required | Our and the partner's AS2 identifiers (RFC 4130 §6.2). Written as they are, or in double quotes when one is not an atom (a space, `"` or `\`). |
+| `As2From` / `As2To` | required | Our and the partner's AS2 identifiers (RFC 4130 §6.2): 1 to 128 printable ASCII characters, checked when the endpoint starts. Written as they are, or in double quotes when one is not an atom (a space, `"` or `\`). |
 | `PartnerUrl` | from the send URI | Where the producer POSTs. If both the factory and the send URI name one, they must be the same. |
 | `Sign` / `Encrypt` / `Compress` | `true` / `true` / `false` | What we do on send, and what we require on receive (an unsigned or unencrypted message where the agreement requires it is refused). |
 | `SignAlg` | `sha-256` | Signature digest, and the MIC algorithm. |
@@ -121,6 +121,19 @@ From("direct://outbound")
 Without `RequireValidMdn` an unconfirmed MDN is logged and left to the route; with it, the exchange fails and the
 route's error handling takes over. A missing MIC is never a match (RFC 4130 requires one in every MDN).
 
+What the MIC is computed over, on send and on receive (RFC 4130 §7.3.1, RFC 5402 §4):
+
+| Message | MIC over |
+|---|---|
+| signed (compressed before or after signing, encrypted or not) | the part that was signed, with its MIME headers |
+| unsigned, encrypted (compressed or not) | the uncompressed part with its MIME headers |
+| unsigned, not encrypted (compressed or plain) | the content alone |
+
+OpenAS2 4.9.0 computes the same, measured on the interop stand: encrypted only, over the decrypted part with its
+headers; compressed and encrypted, over the uncompressed part with its headers; compressed only, over the content
+alone. RFC 5402 §4.3 would hash a compressed unencrypted message with its headers; neither side does, as RFC 4130
+§7.3.1 has it for a message that is neither signed nor encrypted.
+
 Exchange headers are bridged onto the request, except redb metadata (`redbAs2.*`), the AS2 and MIME headers the
 connector sets itself, hop-by-hop headers, `Host`, and credentials (`Authorization`, `Proxy-Authorization`,
 `Cookie`, `Set-Cookie`): a token from an inbound caller or an internal service never reaches the partner.
@@ -139,11 +152,14 @@ What happens to a request, in order:
 
 1. **Size.** A body over `maxRequestBodySize` (100 MB by default) is answered `413` before it is read.
 2. **Who.** `AS2-From` must be the partner's identifier and `AS2-To` ours (case-sensitive, a quoted-string is
-   unquoted, RFC 4130 §6.2).
+   unquoted, RFC 4130 §6.2). Then **the receipt**: a `Disposition-Notification-Options` parameter marked `required`
+   that this receiver cannot honour (a protocol other than `pkcs7-signature`, `pkcs7-signature` while the agreement
+   has no `OurCertificate`, or no MIC algorithm usable here) is
+   answered with an unsigned `failed/Failure: unsupported format` or `failed/Failure: unsupported MIC-algorithms` MDN,
+   and the message is not processed (RFC 4130 §7.5.3).
 3. **Decrypt** with `OurCertificate`, **verify** the signature against the pinned `PartnerCertificate` (which must be
    within its validity period), **decompress** (up to `maxDecompressedSize`, the body limit by default; past it the
-   message is refused with `decompression-failed`). A message compressed before it was signed and one signed before it
-   was compressed (RFC 5402 §3.3, OpenAS2's compress-after-signing) are both unwrapped; the MIC is over the signed part.
+   message is refused with `decompression-failed`).
 4. **Policy.** A message not signed or not encrypted where the agreement requires it is refused.
 5. **Duplicates** (with `idempotentRepository`): a `Message-ID` processed before is answered and not delivered.
 6. **Route.** The decrypted document is the body; its content type is `Message.ContentType` (e.g. `application/edi-x12`).
@@ -173,13 +189,22 @@ credentials (`Authorization`, `Proxy-Authorization`, `Cookie`). A principal the 
 - **Signed when asked**: when `Disposition-Notification-Options` asks for `pkcs7-signature`, signed with
   `OurCertificate`.
 - **With the requested MIC algorithm**: the first `signed-receipt-micalg` usable here (legacy only when allowed) is the
-  algorithm of the MIC and of the MDN signature; if none is, the agreement's `SignAlg`, with a warning in the log.
+  algorithm of the MIC and of the MDN signature; if none is and the parameter is `optional`, the agreement's
+  `SignAlg`, with a warning in the log (`required`: see step 2 above).
 - **Synchronous** in the response, unless the request names a `Receipt-Delivery-Option` and all of these hold, in
   which case it is posted there: the message **authenticated** (identifiers matched and, where signing is agreed, the
   signature verified), the agreement's `MdnMode` is `Async`, and the URL is absolute `http(s)`, without user
   information, to a host in `AsyncMdnAllowedHosts`. Anything else is logged and the MDN goes in the response: an
   unauthenticated caller cannot make us POST, least of all a receipt signed by our key, to an address of its choosing.
   The asynchronous MDN is posted after the `200`, outside the request, bounded by `timeout`, counted by the stop drain.
+- **Bounded.** A message that asks for an asynchronous MDN takes a slot of the receiver's pool (`asyncMdnPoolSize`, 20)
+  when it is admitted, before any work, and keeps it until its receipt is posted. With every slot taken it is refused
+  with `rejectStatusCode` (503) and `Retry-After` (`retryAfterSeconds`, 30), and the partner resends it later: RFC 4130
+  §7 puts the response before the MDN, so the receiver cannot post the receipt in the caller's place. A post is tried
+  `asyncMdnAttempts` times (3), again after a connection failure, a timeout, 408, 429 or a 5xx answer, waiting
+  `asyncMdnRetryDelay` (5000 ms) doubled for each retry, with the same `Message-ID`; another 4xx is not tried again. A
+  receipt given up is logged as an error and counted in `redb.route.as2.mdn.async_failed`; a refusal in
+  `redb.route.as2.mdn.async_rejected`.
 
 ### Duplicates
 
@@ -193,8 +218,16 @@ From(As2.Receive("/inbound/orders").Port(4080).ConnectionFactory("walmart").Idem
 ```
 
 The id is claimed only after the message authenticated (a forged copy cannot burn the id of the real one) and released
-when the route fails, so the partner's resend is then delivered. The repository decides whether ids survive a restart
-and are shared across nodes; give the endpoint one of its own. Without a repository every copy is delivered: the route
+when the route fails, so the partner's resend is then delivered. A copy that arrives while the first one is still in the
+route is not a duplicate yet: it is answered `rejectStatusCode` (503) with `Retry-After`, without an MDN, and the partner
+resends it. A claim never confirmed and older than `inFlightClaimTimeout` (10 minutes) was left by a stopped node; it is
+taken over and the message processed. A takeover is at-least-once: a holder still working past the timeout may see
+the document delivered once more, so set `inFlightClaimTimeout` above the longest time the route takes. That holder
+then confirms or releases only its own claim, by the claim id `IIdempotentRepository.Lease` handed it, and logs a
+warning; the new holder's claim stays. Telling the two apart needs a repository that keeps the confirmed state and
+overrides `IIdempotentRepository.Lease`: the redb, SQL and in-memory ones do; with any other every held id is a
+duplicate, as before. The repository decides whether ids survive a restart and are shared across nodes; give the
+endpoint one of its own. Without a repository every copy is delivered: the route
 can still use `.IdempotentConsumer(e => e.In.GetHeader<string>(As2Headers.MessageId))`.
 
 ### Receiving over TLS
@@ -274,15 +307,16 @@ AES-GCM is not supported. An unsupported or unallowed algorithm stops the endpoi
 | `useTls`, `sslCertPath`, `sslCertPassword` | receive | off | TLS of the receive server; the `as2s` scheme sets `useTls`. |
 | `maxRequestBodySize` | receive | 100 MB | Larger requests are answered 413 before they are read. |
 | `maxDecompressedSize` | receive | `maxRequestBodySize` | A compressed message inflating past this is refused with `decompression-failed`. |
-| `maxConcurrentRequests`, `requestQueueLimit`, `rejectStatusCode`, `retryAfterSeconds` | receive | `0`, `0`, `429`, `1` | Admission limit, below. |
-| `idempotentRepository` | receive | none | Duplicate detection, above. |
+| `maxConcurrentRequests`, `requestQueueLimit`, `rejectStatusCode`, `retryAfterSeconds` | receive | `32`, `32`, `503`, `30` | Admission limit, below; the status and `Retry-After` also answer a message refused for want of an asynchronous MDN slot. |
+| `asyncMdnPoolSize`, `asyncMdnAttempts`, `asyncMdnRetryDelay` | receive | `20`, `3`, `5000` ms | Asynchronous MDNs handled at once, posts per receipt, first retry delay (doubled each time). |
+| `idempotentRepository`, `inFlightClaimTimeout` | receive | none, 600000 ms | Duplicate detection and the age of an abandoned claim, above. |
 | `streamBody` | receive | `false` | The body is the spooled payload as a `Stream` (closed with the exchange) instead of `byte[]`. |
 | `timeout` | both | 30000 ms | The outgoing POST: the message on send, the asynchronous MDN on receive. |
 | `maxResponseBodySize` | send | 4 MB | The synchronous MDN is read up to this; larger fails the send without reading it. |
 
 The fluent builder has the same knobs: `.Host()`, `.Port()`, `.Tls()`, `.ConnectionFactory()`,
-`.MaxRequestBodySize()`, `.MaxDecompressedSize()`, `.MaxResponseBodySize()`, `.IdempotentRepository()`, `.StreamBody()`, `.MaxConcurrentRequests()`,
-`.RejectStatusCode()`, `.RetryAfterSeconds()`. The URI form:
+`.MaxRequestBodySize()`, `.MaxDecompressedSize()`, `.MaxResponseBodySize()`, `.IdempotentRepository()`, `.InFlightClaimTimeout()`, `.StreamBody()`, `.MaxConcurrentRequests()`,
+`.RejectStatusCode()`, `.RetryAfterSeconds()`, `.AsyncMdnPoolSize()`, `.AsyncMdnRetry()`. The URI form:
 
 ```
 as2:/inbound/orders?host=0.0.0.0&port=4080&connectionFactory=walmart      # receive server
@@ -299,6 +333,14 @@ Kestrel runs as many handlers as requests arrive. `maxConcurrentRequests` caps t
 endpoint; the overflow beyond `requestQueueLimit` waiting requests is shed with `rejectStatusCode` and `Retry-After`
 before any MIME or crypto work (AS2 partners retry on their own). A shed request is counted in `Rejected`, not in
 `MessagesIn` or `Errors`. The limit is per endpoint; for "slow down, do not drop" use `.Threads(n)` in the route.
+
+By default the receiver runs 32 requests at once and lets 32 more wait (`maxConcurrentRequests=32`,
+`requestQueueLimit=32`); the 65th request of a burst is refused and resent by the partner. Each admitted request may
+hold its payload in memory (a `byte[]` up to `maxRequestBodySize` without `streamBody`) besides the S/MIME work, so
+the default bounds the payloads held at 32 x `maxRequestBodySize` (3.2 GB at the 100 MB default; lower
+`maxRequestBodySize` or use `streamBody` to bring it down). `maxConcurrentRequests=0` admits every request at once,
+without limit, as the HTTP consumer does. A `maxConcurrentRequests` without `requestQueueLimit` keeps the queue of 32;
+`requestQueueLimit=0` refuses at once instead of waiting.
 
 ---
 
@@ -340,7 +382,6 @@ ctx.AddToRegistry("correlationOnly", new DefaultHeaderFilterStrategy
 
 - **Revocation** of certificates (CRL/OCSP) is not checked, nor is the chain: the pin is the trust. Validity periods
   are checked.
-- **Asynchronous MDN delivery** is one attempt; a failure is logged, not retried.
 - **Correlation** of asynchronous MDNs is in memory, per process, for 30 minutes.
 - **Spooling.** The request, each decrypted and decompressed stage and the payload go through the core stream cache
   (`StreamCaching` options: memory up to the threshold, 128 KB by default, then a temporary file), as in the AS4
@@ -353,7 +394,7 @@ ctx.AddToRegistry("correlationOnly", new DefaultHeaderFilterStrategy
 
 ## Tested on
 
-- **141 tests** on net8.0, net9.0 and net10.0: crypto round-trips over the algorithm matrix, loopback over a live
+- **141 tests** per target framework: crypto round-trips over the algorithm matrix, loopback over a live
   Kestrel (sync, async and signed MDN, spans, statistics, principal), the security checks above (forged signatures,
   foreign identifiers, receipt-URL traps, unsigned receipts, expired certificates), limits and drain, duplicates.
 - **Interop against OpenAS2 4.9.0** (Docker), both directions, synchronous and asynchronous MDN: our signed and encrypted message accepted by OpenAS2

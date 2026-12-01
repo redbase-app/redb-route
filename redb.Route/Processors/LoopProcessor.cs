@@ -82,7 +82,7 @@ public class LoopProcessor : IProcessor
                 {
                     ct.ThrowIfCancellationRequested();
                     if (exchange.IsStopped) break;
-                    await ProcessIteration(exchange, snapshot, ct).ConfigureAwait(false);
+                    await ProcessIteration(exchange, snapshot, i, _maxIterations.Value, ct).ConfigureAwait(false);
                 }
             }
             else if (_countFactory is not null)
@@ -92,16 +92,17 @@ public class LoopProcessor : IProcessor
                 {
                     ct.ThrowIfCancellationRequested();
                     if (exchange.IsStopped) break;
-                    await ProcessIteration(exchange, snapshot, ct).ConfigureAwait(false);
+                    await ProcessIteration(exchange, snapshot, i, count, ct).ConfigureAwait(false);
                 }
             }
             else
             {
+                var index = 0;
                 while (await _whileCondition!.MatchesAsync(exchange).ConfigureAwait(false))
                 {
                     ct.ThrowIfCancellationRequested();
                     if (exchange.IsStopped) break;
-                    await ProcessIteration(exchange, snapshot, ct).ConfigureAwait(false);
+                    await ProcessIteration(exchange, snapshot, index++, null, ct).ConfigureAwait(false);
                 }
             }
         }
@@ -112,15 +113,21 @@ public class LoopProcessor : IProcessor
         }
     }
 
-    private async Task ProcessIteration(IExchange exchange, IExchange? snapshot, CancellationToken ct)
+    /// <summary>
+    /// Runs one iteration. Its index, and the iteration count of a counted loop, are exchange properties of the
+    /// exchange the iteration runs on, as Camel's <c>CamelLoopIndex</c> and <c>CamelLoopSize</c>.
+    /// </summary>
+    private async Task ProcessIteration(IExchange exchange, IExchange? snapshot, int index, int? size, CancellationToken ct)
     {
         if (!_copy)
         {
+            MarkIteration(exchange, index, size);
             await _body.Process(exchange, ct).ConfigureAwait(false);
             return;
         }
 
         var target = _shareScope ? snapshot!.CloneLinked() : snapshot!.Clone();
+        MarkIteration(target, index, size);
         try
         {
             await _body.Process(target, ct).ConfigureAwait(false);
@@ -131,6 +138,13 @@ public class LoopProcessor : IProcessor
             if (target is IAsyncDisposable d)
                 await d.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    private static void MarkIteration(IExchange exchange, int index, int? size)
+    {
+        exchange.Properties[ExchangePropertyKeys.LoopIndex] = index;
+        if (size is { } count)
+            exchange.Properties[ExchangePropertyKeys.LoopSize] = count;
     }
 
     /// <summary>Merges iteration results back into the original exchange (headers, properties, exception state).</summary>

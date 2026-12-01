@@ -117,6 +117,17 @@ public class Pop3Consumer : DrainableConsumer
     {
         // The repository is looked up when the consumer starts, so a name nothing is registered under stops the route.
         _idempotency = MailIdempotency.Create(_options, _endpoint);
+        // POP3 has no search: the searchTerm options are checked on the client. A registry search query (IMAP SEARCH)
+        // and the received dates (POP3 has no arrival time) cannot be, so they stop the route instead of matching nothing.
+        if (_options.SearchTerm is { } term)
+        {
+            if (term.HasReference)
+                throw new InvalidOperationException(
+                    "searchTerm=" + term.Reference + " names an IMAP search query; POP3 has no search and takes the searchTerm.* options.");
+            if (term.HasReceivedBounds)
+                throw new InvalidOperationException(
+                    "searchTerm.fromReceivedDate and searchTerm.toReceivedDate need the arrival time, which POP3 does not keep.");
+        }
         return Task.CompletedTask;
     }
 
@@ -188,6 +199,7 @@ public class Pop3Consumer : DrainableConsumer
                     // Client-side filters
                     if (!PassesFilters(mime)) continue;
                     if (!PassesAgeFilter(mime)) continue;
+                    if (_options.SearchTerm is { } search && !search.Matches(mime, DateTimeOffset.Now)) continue;
 
                     // Idempotency, after the filters: a message they hold back is not taken. The key is the
                     // Message-ID, else the UIDL; the position in the mailbox names another message next session.

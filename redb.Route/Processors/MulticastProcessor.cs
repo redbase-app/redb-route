@@ -90,7 +90,7 @@ public class MulticastProcessor : IProcessor
             for (var i = 0; i < _targets.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                clones[i] = exchange.CloneLinked();
+                clones[i] = Branch(exchange.CorrelatedCopyLinked(), i);
 
                 try
                 {
@@ -153,7 +153,7 @@ public class MulticastProcessor : IProcessor
                     {
                         if (Volatile.Read(ref shouldStop) == 1) return;
 
-                        var clone = exchange.Clone();
+                        var clone = Branch(exchange.CorrelatedCopy(), idx);
                         clones[idx] = clone;
 
                         try
@@ -215,6 +215,17 @@ public class MulticastProcessor : IProcessor
         }
     }
 
+    /// <summary>
+    /// Marks a branch copy as Camel's multicast does: its index and whether it is the last branch, as exchange
+    /// properties. The copy is a correlated one: its own id, and the original's id as its correlation id.
+    /// </summary>
+    private IExchange Branch(IExchange copy, int index)
+    {
+        copy.Properties[ExchangePropertyKeys.MulticastIndex] = index;
+        copy.Properties[ExchangePropertyKeys.MulticastComplete] = index == _targets.Count - 1;
+        return copy;
+    }
+
     private void Aggregate(IExchange original, IExchange[] clones)
     {
         if (_aggregationStrategy == null) return;
@@ -240,7 +251,8 @@ public class MulticastProcessor : IProcessor
             {
                 // The clone's own bookkeeping (cached DI scopes, registered resources) stays with the clone, which
                 // releases it right after this merge; copying it here would leave the original a disposed scope.
-                if (ExchangeResources.IsOwnedByExchange(prop.Key))
+                // The branch's correlation id points at the original; the original keeps its own, as in Camel.
+                if (ExchangeResources.IsOwnedByExchange(prop.Key) || prop.Key == ExchangePropertyKeys.CorrelationId)
                     continue;
                 original.Properties[prop.Key] = prop.Value;
             }

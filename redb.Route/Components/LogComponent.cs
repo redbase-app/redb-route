@@ -45,8 +45,27 @@ public class LogComponent : ComponentBase
 /// </summary>
 public class LogEndpointOptions : EndpointOptions
 {
-    /// <summary>Log level name (default: "Information"). Supports: Trace, Debug, Information, Warning, Error, Critical.</summary>
+    /// <summary>
+    /// Log level name (default: "Information"), any case: the .NET names Trace, Debug, Information, Warning, Error,
+    /// Critical, None, or Apache Camel's TRACE, DEBUG, INFO, WARN, ERROR, OFF. Any other name is refused when the
+    /// endpoint is created.
+    /// </summary>
     public string Level { get; set; } = "Information";
+
+    private static readonly Dictionary<string, LogLevel> LevelNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Trace"] = LogLevel.Trace,
+        ["Debug"] = LogLevel.Debug,
+        ["Information"] = LogLevel.Information,
+        ["Warning"] = LogLevel.Warning,
+        ["Error"] = LogLevel.Error,
+        ["Critical"] = LogLevel.Critical,
+        ["None"] = LogLevel.None,
+        // Apache Camel's LoggingLevel names; ERROR, DEBUG and TRACE are the .NET names already.
+        ["INFO"] = LogLevel.Information,
+        ["WARN"] = LogLevel.Warning,
+        ["OFF"] = LogLevel.None,
+    };
 
     /// <summary>Whether to include headers in the log output (default: true).</summary>
     public bool ShowHeaders { get; set; } = true;
@@ -55,13 +74,16 @@ public class LogEndpointOptions : EndpointOptions
     public bool ShowBody { get; set; } = true;
 
     /// <summary>Gets the parsed <see cref="LogLevel"/>.</summary>
-    internal LogLevel ParsedLevel =>
-        Enum.TryParse<LogLevel>(Level, ignoreCase: true, out var result)
-            ? result
-            : LogLevel.Information;
+    internal LogLevel ParsedLevel => LevelNames[Level];
 
     /// <inheritdoc />
-    public override void Validate() { }
+    public override void Validate()
+    {
+        if (Level is null || !LevelNames.ContainsKey(Level))
+            throw new ArgumentException(
+                $"log: level '{Level}' is not a log level. Use Trace, Debug, Information, Warning, Error, Critical or None, " +
+                "or Apache Camel's TRACE, DEBUG, INFO, WARN, ERROR, OFF (any case).", nameof(Level));
+    }
 }
 
 /// <summary>
@@ -151,14 +173,14 @@ public class LogProducer : IProducer
     /// <inheritdoc />
     public Task Start(CancellationToken ct = default)
     {
-        _logger?.LogInformation("Log producer started: {Name}", EndpointUri.Sanitize(_endpoint.Uri.NormalizedKey));
+        _logger?.LogInformation("Log producer started: {Name}", EndpointUri.ForLog(_endpoint.Uri.NormalizedKey, _logger));
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
     public Task Stop(CancellationToken ct = default)
     {
-        _logger?.LogInformation("Log producer stopped: {Name}", EndpointUri.Sanitize(_endpoint.Uri.NormalizedKey));
+        _logger?.LogInformation("Log producer stopped: {Name}", EndpointUri.ForLog(_endpoint.Uri.NormalizedKey, _logger));
         return Task.CompletedTask;
     }
 }

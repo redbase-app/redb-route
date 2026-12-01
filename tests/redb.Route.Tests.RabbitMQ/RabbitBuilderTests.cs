@@ -170,6 +170,13 @@ public class RabbitBuilderTests
     }
 
     [Fact]
+    public void ConfirmTimeout_SetsParam()
+    {
+        var uri = Rabbit.Queue("q").ConfirmTimeout(1500).Build();
+        uri.Should().Contain("confirmTimeout=1500");
+    }
+
+    [Fact]
     public void Transacted_SetsParam()
     {
         var uri = Rabbit.Queue("q").Transacted().Build();

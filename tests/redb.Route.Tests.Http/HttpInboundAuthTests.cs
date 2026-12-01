@@ -48,6 +48,9 @@ public class HttpInboundAuthTests : IAsyncLifetime
         {
             r.From($"http://127.0.0.1:{port}/basic?inboundAuth=basic&inboundUsername=admin&inboundPassword=s3cret&inboundRealm=orders")
                 .Process(Remember).SetBody("ok");
+            // "admin:s3cret1" is 13 bytes: its base64 ends in "==", so the last character has 4 unused bits.
+            r.From($"http://127.0.0.1:{port}/padded?inboundAuth=basic&inboundUsername=admin&inboundPassword=s3cret1")
+                .Process(Remember).SetBody("ok");
             r.From($"http://127.0.0.1:{port}/bearer?inboundAuth=bearer&tokenValidator=#tokens")
                 .Process(Remember).SetBody("ok");
             r.Rest("/api", o =>
@@ -117,6 +120,25 @@ public class HttpInboundAuthTests : IAsyncLifetime
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         _seen.Should().ContainSingle().Which.Should().Be(new Seen("admin", AuthorizationHeader: false));
+    }
+
+    [Fact]
+    public async Task Basic_with_non_zero_unused_bits_in_the_last_character_is_401_on_every_runtime()
+    {
+        var canonical = Convert.ToBase64String(Encoding.UTF8.GetBytes("admin:s3cret1"));
+        canonical.Should().EndWith("==");
+        (await Get("/padded", new AuthenticationHeaderValue("Basic", canonical))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // .NET 10 Convert decodes the last character with its unused bits set to the same bytes, .NET 11 refuses it;
+        // a credential has one spelling, so the consumer refuses it on both.
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        var chars = canonical.ToCharArray();
+        var last = canonical.Length - 3;
+        chars[last] = alphabet[alphabet.IndexOf(chars[last], StringComparison.Ordinal) | 0b1];
+
+        var response = await Get("/padded", new AuthenticationHeaderValue("Basic", new string(chars)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

@@ -42,7 +42,9 @@ public sealed class KafkaBuilder
     private string? _groupId;
     private string? _autoOffsetReset;
     private AckMode? _ackMode;
-    private string? _maxPollRecords;
+    private bool _batching;
+    private string? _maxBatchMessages;
+    private string? _batchingIntervalMs;
     private string? _pollTimeoutMs;
     private bool _breakOnFirstError;
     private string? _seekTo;
@@ -59,8 +61,8 @@ public sealed class KafkaBuilder
     private string? _retries;
     private bool _recordMetadata;
     private string? _key;
-    private bool? _keyFromHeader;
     private string? _partitionNumber;
+    private string? _partitionKey;
     private bool? _transacted;
     private bool? _enableIdempotence;
     private string? _transactionalIdPrefix;
@@ -134,12 +136,20 @@ public sealed class KafkaBuilder
     /// </summary>
     public KafkaBuilder AckMode(AckMode mode) { _ackMode = mode; return this; }
 
-    /// <summary>Max records per poll.</summary>
-    public KafkaBuilder MaxPollRecords(int max) { _maxPollRecords = max.ToString(); return this; }
-    /// <summary>Max records per poll from an expression.</summary>
-    public KafkaBuilder MaxPollRecords(IExpression max) { _maxPollRecords = max.ToTemplateString(); return this; }
+    /// <summary>Batch mode (<c>batching=true</c>): the route gets the records as a <c>List&lt;IMessage&gt;</c>.</summary>
+    public KafkaBuilder Batching() { _batching = true; return this; }
 
-    /// <summary>Poll timeout in milliseconds. Default 1000.</summary>
+    /// <summary>Largest number of records in a batch (<c>maxBatchMessages</c>, default 500). Batch mode only.</summary>
+    public KafkaBuilder MaxBatchMessages(int max) { _maxBatchMessages = max.ToString(); return this; }
+    /// <summary>Largest number of records in a batch from an expression.</summary>
+    public KafkaBuilder MaxBatchMessages(IExpression max) { _maxBatchMessages = max.ToTemplateString(); return this; }
+
+    /// <summary>Hard limit of a batch in milliseconds from its first record (<c>batchingIntervalMs</c>). Batch mode only.</summary>
+    public KafkaBuilder BatchingIntervalMs(int ms) { _batchingIntervalMs = ms.ToString(); return this; }
+    /// <summary>Hard limit of a batch from an expression.</summary>
+    public KafkaBuilder BatchingIntervalMs(IExpression ms) { _batchingIntervalMs = ms.ToTemplateString(); return this; }
+
+    /// <summary>Poll timeout in milliseconds, default 1000; in batch mode the idle timeout of a batch.</summary>
     public KafkaBuilder PollTimeout(int ms) { _pollTimeoutMs = ms.ToString(); return this; }
     /// <summary>Poll timeout from an expression.</summary>
     public KafkaBuilder PollTimeout(IExpression ms) { _pollTimeoutMs = ms.ToTemplateString(); return this; }
@@ -152,6 +162,9 @@ public sealed class KafkaBuilder
 
     /// <summary>Treat topic name as a regex pattern.</summary>
     public KafkaBuilder TopicIsPattern() { _topicIsPattern = true; return this; }
+
+    /// <summary>Consumer: read this one partition (<c>partitionNumber</c>) instead of joining the group's assignment.</summary>
+    public KafkaBuilder PartitionNumber(int partition) { _partitionNumber = partition.ToString(System.Globalization.CultureInfo.InvariantCulture); return this; }
 
     /// <summary>Static group instance ID for cooperative rebalancing.</summary>
     public KafkaBuilder GroupInstanceId(IExpression id) { _groupInstanceId = id.ToTemplateString(); return this; }
@@ -198,15 +211,11 @@ public sealed class KafkaBuilder
     public KafkaBuilder Key(string key) { _key = key; return this; }
 
     /// <summary>
-    /// Whether a record sent without <see cref="Key(string)"/> takes the key of the record the route consumed. Default
-    /// true; <c>KeyFromHeader(false)</c> sends it without a key.
+    /// Producer: the partition every record goes to (<c>partitionKey</c>, Apache Camel's name); it takes precedence over
+    /// the per-message <see cref="KafkaHeaders.PartitionKey"/> header, as in Camel. To choose the partition per message, set
+    /// that header instead.
     /// </summary>
-    public KafkaBuilder KeyFromHeader(bool carry = true) { _keyFromHeader = carry; return this; }
-
-    /// <summary>Explicit partition number.</summary>
-    public KafkaBuilder Partition(int number) { _partitionNumber = number.ToString(); return this; }
-    /// <summary>Partition from an expression.</summary>
-    public KafkaBuilder Partition(IExpression number) { _partitionNumber = number.ToTemplateString(); return this; }
+    public KafkaBuilder PartitionKey(int partition) { _partitionKey = partition.ToString(System.Globalization.CultureInfo.InvariantCulture); return this; }
 
     /// <summary>
     /// The send joins the enclosing <c>.Transacted()</c> block (deferred until the database commits) and refuses to run
@@ -291,7 +300,9 @@ public sealed class KafkaBuilder
         AppendIf("groupId", _groupId);
         AppendIf("autoOffsetReset", _autoOffsetReset);
         AppendIf("ackMode", _ackMode?.ToString().ToLowerInvariant());
-        AppendIf("maxPollRecords", _maxPollRecords);
+        if (_batching) Append("batching", "true");
+        AppendIf("maxBatchMessages", _maxBatchMessages);
+        AppendIf("batchingIntervalMs", _batchingIntervalMs);
         AppendIf("pollTimeoutMs", _pollTimeoutMs);
         AppendBool("breakOnFirstError", _breakOnFirstError);
         AppendIf("seekTo", _seekTo);
@@ -308,8 +319,8 @@ public sealed class KafkaBuilder
         AppendIf("retries", _retries);
         AppendBool("recordMetadata", _recordMetadata);
         AppendIf("key", _key);
-        if (_keyFromHeader is { } keyFromHeader) Append("keyFromHeader", keyFromHeader ? "true" : "false");
         AppendIf("partitionNumber", _partitionNumber);
+        AppendIf("partitionKey", _partitionKey);
         if (_transacted is { } transacted) Append("transacted", transacted ? "true" : "false");
         if (_enableIdempotence is { } idempotence) Append("enableIdempotence", idempotence ? "true" : "false");
         AppendIf("transactionalIdPrefix", _transactionalIdPrefix);

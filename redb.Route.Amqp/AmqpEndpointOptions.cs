@@ -1,4 +1,5 @@
 using redb.Route.Abstractions;
+using redb.Route.Batching;
 using redb.Route.Core;
 using AmqpSymbol = global::Amqp.Types.Symbol;
 
@@ -131,6 +132,57 @@ public sealed class AmqpEndpointOptions : EndpointOptions
     /// <summary>Consumer receive timeout in seconds. 0 = infinite wait. (default: 60)</summary>
     public int ReceiveTimeout { get; set; } = 60;
 
+    /// <summary>
+    /// The consumer ignores a delivery's reply-to (Apache Camel <c>disableReplyTo</c>): the exchange is InOnly and no reply
+    /// is sent. In batch mode such a delivery then goes into the batch instead of being rejected.
+    /// </summary>
+    public bool DisableReplyTo { get; set; }
+
+    // ── Batch mode ──
+
+    /// <summary>
+    /// Batch mode (Apache Camel <c>batching</c>): the route gets one InOnly exchange whose body is a
+    /// <c>List&lt;IMessage&gt;</c> of up to <see cref="MaxBatchMessages"/> deliveries of one receiver link, settled once
+    /// after the route: accepted on success, released for redelivery on failure, as a single delivery is.
+    /// </summary>
+    public bool Batching { get; set; }
+
+    /// <summary>Largest number of deliveries in a batch (default <see cref="Credit"/>). At most <see cref="Credit"/>.</summary>
+    public int? MaxBatchMessages { get; set; }
+
+    /// <summary>
+    /// Batch mode: a batch with deliveries is sent on once no delivery came for this many milliseconds, restarted by
+    /// every delivery (default 1000).
+    /// </summary>
+    public int PollTimeoutMs { get; set; } = 1000;
+
+    /// <summary>Batch mode: a batch is sent on once this many milliseconds have passed since its first delivery.</summary>
+    public int? BatchingIntervalMs { get; set; }
+
+    /// <summary>The batch options, or <c>null</c> outside batch mode. Set by <see cref="ResolveBatch"/>.</summary>
+    internal BatchOptions? Batch { get; private set; }
+
+    /// <summary>
+    /// Resolves the batch options. Fails, naming the endpoint, where batch mode cannot work: a batch option without
+    /// <c>batching=true</c>, a value out of range, a batch larger than <see cref="Credit"/> (the broker sends no more
+    /// unsettled deliveries than the link's credit), and an endpoint configured for request-reply (a batch is InOnly).
+    /// </summary>
+    internal void ResolveBatch(string endpoint)
+    {
+        Batch = BatchOptions.Resolve(endpoint, Batching, MaxBatchMessages, PollTimeoutMs, BatchingIntervalMs, Credit);
+        if (Batch is null)
+            return;
+        if (Batch.MaxMessages > Credit)
+            throw new InvalidOperationException(
+                $"Endpoint '{endpoint}': maxBatchMessages={Batch.MaxMessages} is larger than credit={Credit}; the broker " +
+                "never sends more unsettled deliveries than the link's credit, so such a batch would only ever close by its " +
+                "timeout. Raise credit, or lower maxBatchMessages.");
+        if (ReplyTo)
+            throw new InvalidOperationException(
+                $"Endpoint '{endpoint}': batching=true cannot be combined with replyTo=true: a batch is one-way (InOnly) " +
+                "and nobody would answer a request in it.");
+    }
+
     // ── Producer: message defaults ──
 
     /// <summary>Set AMQP header.durable on outgoing messages. (default: true)</summary>
@@ -159,6 +211,14 @@ public sealed class AmqpEndpointOptions : EndpointOptions
 
     /// <summary>Enable request/reply pattern (creates temp reply-to address). (default: false)</summary>
     public bool ReplyTo { get; set; }
+
+    /// <summary>
+    /// Apache Camel <c>preserveMessageQos</c>: an ordinary (not request-reply) send keeps the <c>ReplyTo</c> and
+    /// <c>ReplyToGroupId</c> headers as the message's reply-to. Off by default, as in Camel's JMS: a message consumed with a
+    /// sender's reply-to and forwarded to this endpoint does not carry that reply-to on, so no consumer answers into an
+    /// address of another system. The correlation id is always carried.
+    /// </summary>
+    public bool PreserveMessageQos { get; set; }
 
     /// <summary>
     /// Request/reply timeout in seconds; with <see cref="LocalTransactions"/> it also bounds each step of a transaction

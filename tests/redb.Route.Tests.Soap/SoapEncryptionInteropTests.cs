@@ -21,7 +21,8 @@ public class SoapEncryptionInteropTests
     private const string Host = "127.0.0.1";
     private const int ServerPort = 18060;
     private static string StandDir =>
-        Environment.GetEnvironmentVariable("SOAP_INTEROP_DIR") ?? @"C:\Work\yaml\soap";
+        Environment.GetEnvironmentVariable("SOAP_INTEROP_DIR")
+        ?? global::redb.Route.Tests.Shared.TestStand.Generated("soap");
 
     [Fact]
     public void RedbWssEncryption_DecryptedBy_IndependentNodeCrypto()
@@ -40,7 +41,7 @@ public class SoapEncryptionInteropTests
         doc.Load(new MemoryStream(envelope));
         SoapEncryption.EncryptBody(doc, cert, SoapVersion.Soap11);
 
-        // Per-runtime file names so the parallel net8/net9/net10 hosts don't race on the same files.
+        // Per-runtime file names so the parallel hosts of each target framework don't race on the same files.
         var tag = Environment.Version.Major;
         File.WriteAllText(Path.Combine(StandDir, $"enc-envelope-{tag}.xml"), doc.OuterXml);
         File.WriteAllText(Path.Combine(StandDir, $"enc-key-{tag}.pem"), rsa.ExportPkcs8PrivateKeyPem());

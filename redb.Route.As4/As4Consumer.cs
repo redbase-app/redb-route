@@ -279,15 +279,19 @@ internal sealed class As4Consumer : IConsumer
 
         try
         {
-            // ── Duplicate detection: the two-phase claim of the S3 consumer (Add, then Confirm or Remove) ──
+            // ── Duplicate detection: the two-phase claim of the S3 consumer (Lease, then Confirm or Release of that claim) ──
             // Claimed after the security checks, so a forged message cannot burn the id of a real one. The claim is a short
-            // state write taken uncancelled, as Confirm and Remove are: cut by the sender's disconnect it could be written
+            // state write taken uncancelled, as Confirm and Release are: cut by the sender's disconnect it could be written
             // and reported failed, leaving the id marked for a message the route never saw. A disconnect after it reaches
             // the route, whose cancellation releases the claim.
-            bool claimed;
+            IdempotentClaim claim;
+            string? claimToken;
             try
             {
-                claimed = await _duplicates!.Add(messageId!, CancellationToken.None).ConfigureAwait(false);
+                var lease = await _duplicates!.Lease(messageId!, TimeSpan.FromMilliseconds(_options.InFlightClaimTimeout), CancellationToken.None)
+                    .ConfigureAwait(false);
+                claim = lease.Outcome;
+                claimToken = lease.Token;
             }
             catch (Exception e)
             {
@@ -300,7 +304,24 @@ internal sealed class As4Consumer : IConsumer
                 return;
             }
 
-            if (!claimed)
+            if (claim == IdempotentClaim.InFlight)
+            {
+                // The first copy is still in the route: not a duplicate yet. It may fail and release its claim, and a receipt
+                // now would have told the sender the message arrived. Refused as busy with no ebMS signal, as the admission
+                // limit refuses: the sender resends on its reception-awareness schedule (Domibus does, at its P-Mode interval).
+                _endpoint.RecordRejected();
+                _logger?.LogWarning("AS4 receiver {Path}: message {MessageId} arrived again while its first copy is in the route; " +
+                    "refused with {Status} (ref {Reference}).", Path, messageId, _options.RejectStatusCode, reference);
+                http.Response.StatusCode = _options.RejectStatusCode;
+                if (_options.RetryAfterSeconds > 0)
+                    http.Response.Headers.RetryAfter = _options.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return;
+            }
+            if (claim == IdempotentClaim.TakenOver)
+                _logger?.LogWarning("AS4 receiver {Path}: message {MessageId} had a claim older than inFlightClaimTimeout {Timeout} ms " +
+                    "that was never confirmed; taken over and processed.", Path, messageId, _options.InFlightClaimTimeout);
+
+            if (claim == IdempotentClaim.Confirmed)
             {
                 // Received before: answer with the receipt of the original, the very same signal (AS4_CP_TA63), and do
                 // not deliver it twice. The sender stops resending once it has a receipt. A receipt no longer kept is
@@ -319,7 +340,7 @@ internal sealed class As4Consumer : IConsumer
             {
                 // Aborted mid-route (the sender went away, or the host stopped after the drain timeout): the message
                 // was not processed, so its resend must be delivered — released on any failure, as the S3 consumer does.
-                await ReleaseClaimAsync(messageId!).ConfigureAwait(false);
+                await ReleaseClaimAsync(messageId!, claimToken).ConfigureAwait(false);
                 throw;
             }
             catch (Exception e) { exchange.Exception ??= e; }
@@ -328,7 +349,7 @@ internal sealed class As4Consumer : IConsumer
             {
                 // No RecordError: the core StatisticsProcessor saw the same exchange.Exception. The span shows it red.
                 if (exchange.Exception is { } routeFailure) activity.RecordFailure(routeFailure);
-                await ReleaseClaimAsync(messageId!).ConfigureAwait(false);   // the sender resends; that is not a duplicate
+                await ReleaseClaimAsync(messageId!, claimToken).ConfigureAwait(false);   // the sender resends; that is not a duplicate
                 var callerText = (exchange.Exception as MalformedRequestException)?.Message;
                 var code = callerText is null ? As4ErrorCode.Other : As4ErrorCode.ValueInconsistent;
                 _logger?.LogWarning(exchange.Exception, "AS4 receiver {Path}: route failed for message {MessageId}; answered {Code} (ref {Reference}).",
@@ -338,7 +359,7 @@ internal sealed class As4Consumer : IConsumer
                 return;
             }
 
-            await ConfirmClaimAsync(messageId!).ConfigureAwait(false);
+            await ConfirmClaimAsync(messageId!, claimToken).ConfigureAwait(false);
             var receipt = Responses.Receipt(messageId!, verification.References, host,
                 node.Factory.SigningCertificate!, partner!.KeyReference, partner.TimestampTtl, node.SigningPath);
             await KeepReceiptAsync(node, partner, messageId!, receipt).ConfigureAwait(false);
@@ -352,13 +373,15 @@ internal sealed class As4Consumer : IConsumer
 
     /// <summary>
     /// Confirms the claim of a processed message. The work is done by now, so a failure to confirm is logged and
-    /// the receipt still goes out; the claim itself (from Add) already keeps a resend from being delivered.
+    /// the receipt still goes out; the claim itself (from Lease) already keeps a resend from being delivered. Only this
+    /// request's claim is confirmed: a claim another node took over meanwhile is left to its holder.
     /// </summary>
-    private async Task ConfirmClaimAsync(string messageId)
+    private async Task ConfirmClaimAsync(string messageId, string? token)
     {
         try
         {
-            await _duplicates!.Confirm(messageId, CancellationToken.None).ConfigureAwait(false);
+            if (!await _duplicates!.Confirm(messageId, token, CancellationToken.None).ConfigureAwait(false))
+                LogTakenOver(messageId);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -410,16 +433,25 @@ internal sealed class As4Consumer : IConsumer
     /// The party, not the agreement: a resend may match another agreement with the same party (the conformance test
     /// driver resends AS4_CP_TA63 under another action), and it is still the same message of the same sender.
     /// </summary>
+    private void LogTakenOver(string messageId) =>
+        _logger?.LogWarning("AS4 receiver {Path}: the claim of message {MessageId} was taken over while it was processed " +
+            "(longer than inFlightClaimTimeout {Timeout} ms); the new holder's claim is left as it is.",
+            Path, messageId, _options.InFlightClaimTimeout);
+
     private static string ReceiptKey(As4Partner partner, string messageId) =>
         "as4-receipt-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(partner.PartyIdType + "\n" + partner.PartyId + "\n" + messageId))).ToLowerInvariant();
 
-    /// <summary>Releases the claim of a message the route did not process, so its resend is delivered (as the S3 consumer does).</summary>
-    private async Task ReleaseClaimAsync(string messageId)
+    /// <summary>
+    /// Releases the claim of a message the route did not process, so its resend is delivered (as the S3 consumer does).
+    /// Only this request's claim is released: a claim another node took over meanwhile stays.
+    /// </summary>
+    private async Task ReleaseClaimAsync(string messageId, string? token)
     {
         try
         {
-            await _duplicates!.Remove(messageId, CancellationToken.None).ConfigureAwait(false);
+            if (!await _duplicates!.Release(messageId, token, CancellationToken.None).ConfigureAwait(false))
+                LogTakenOver(messageId);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

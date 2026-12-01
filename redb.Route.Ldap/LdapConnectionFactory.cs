@@ -11,7 +11,7 @@ namespace redb.Route.Ldap;
 /// <para>
 /// Example:
 /// <code>
-/// context.AddToRegistry("honest-ldap", new LdapConnectionFactory
+/// context.AddToRegistry("corp-ldap", new LdapConnectionFactory
 /// {
 ///     Server = "ldap.corp.local",
 ///     Port = 636,
@@ -21,7 +21,7 @@ namespace redb.Route.Ldap;
 /// });
 ///
 /// // route carries no credentials at all:
-/// r.From("ldap://SEARCH:dc=corp,dc=local?connectionFactory=honest-ldap&amp;filter=(objectClass=user)")
+/// r.From("ldap://SEARCH:dc=corp,dc=local?connectionFactory=corp-ldap&amp;filter=(objectClass=user)")
 /// </code>
 /// </para>
 /// </summary>

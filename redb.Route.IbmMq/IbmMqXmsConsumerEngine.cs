@@ -103,7 +103,7 @@ internal sealed class IbmMqXmsConsumerEngine
         // creation.
         await Task.Run(() =>
         {
-            _connection = _endpoint.Connection.CreateXmsConnection();
+            _connection = _endpoint.XmsConnectionSource();
 
             _connection.ExceptionListener = OnConnectionException;
 
@@ -245,7 +245,8 @@ internal sealed class IbmMqXmsConsumerEngine
 
             // Request-reply: send the Out body back to JMSReplyTo. On the delivering session, so under
             // transacted it commits atomically with consuming the request.
-            SendReply(session, message, exchange);
+            if (!_options.DisableReplyTo)
+                SendReply(session, message, exchange);
 
             // Commit the delivering session (no-op if a route .Transaction() block already committed it).
             ack?.Commit(ct).GetAwaiter().GetResult();
@@ -311,7 +312,7 @@ internal sealed class IbmMqXmsConsumerEngine
         IbmMqXmsHeaderMapper.CopyToHeaders(message, routeMsg, _endpoint.Destination, _options, _headerFilter, exchange);
 
         // A request carrying a reply destination is request-reply (InOut); otherwise one-way (InOnly).
-        exchange.Pattern = HasReplyTo(message) ? ExchangePattern.InOut : ExchangePattern.InOnly;
+        exchange.Pattern = !_options.DisableReplyTo && HasReplyTo(message) ? ExchangePattern.InOut : ExchangePattern.InOnly;
         return exchange;
     }
 

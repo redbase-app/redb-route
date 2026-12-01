@@ -126,7 +126,7 @@ public sealed class S3Endpoint : EndpointBase<S3EndpointOptions>, IDisposable
             _client = null;
         }
 
-        Logger?.LogInformation("S3 endpoint stopped: {Uri}", Uri);
+        Logger?.LogInformation("S3 endpoint stopped: {Uri}", EndpointUri.ForLog(Uri.ToString(), Logger));
         await Task.CompletedTask.ConfigureAwait(false);
     }
 

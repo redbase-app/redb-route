@@ -104,11 +104,7 @@ internal static class RabbitMQTls
         X509Certificate2 certificate;
         try
         {
-#if NET9_0_OR_GREATER
             certificate = X509CertificateLoader.LoadPkcs12FromFile(path, passphrase);
-#else
-            certificate = new X509Certificate2(path, passphrase);
-#endif
         }
         catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
         {
@@ -192,11 +188,7 @@ internal static class RabbitMQTls
                 return false;
             }
 
-#if NET9_0_OR_GREATER
             using var broker = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
-#else
-            using var broker = new X509Certificate2(certificate);
-#endif
             using var chain = new X509Chain();
             chain.ChainPolicy.RevocationMode = tls.RevocationMode;
             chain.ChainPolicy.RevocationFlag = X509RevocationFlag.ExcludeRoot;

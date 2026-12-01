@@ -35,7 +35,7 @@
 //    Anonymous test/test credentials, region us-east-1 — exactly what the
 //    redb.Route.Tests.Sqs integration tests use. Start it if it is not running:
 //      docker start redb-localstack
-//    (or:  docker compose -f C:\Work\yaml\Amazon\docker-compose.yml up -d)
+//    (or:  docker compose -f redb.Route/docker-compose.tests.yml --profile sqs up -d --wait)
 //
 //  --- Run ---
 //      dotnet run --project redb.Route/demos/SqsRpcDemo

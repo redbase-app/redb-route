@@ -105,19 +105,6 @@ public sealed class AzureServiceBusEndpointOptionsTests
             .WithParameterName("RetryMode");
     }
 
-    [Fact]
-    public void Validate_BatchMaxMessagesZero_Throws()
-    {
-        var options = new AzureServiceBusEndpointOptions
-        {
-            ConnectionString = "Endpoint=sb://test",
-            BatchMaxMessages = 0
-        };
-        var act = () => options.Validate();
-        act.Should().Throw<ArgumentOutOfRangeException>()
-            .WithParameterName("BatchMaxMessages");
-    }
-
     // ── BindFromUri ──
 
     [Fact]
@@ -143,8 +130,6 @@ public sealed class AzureServiceBusEndpointOptionsTests
             ["partitionKey"] = "pk-1",
             ["scheduleDelaySeconds"] = "30",
             ["timeToLive"] = "00:05:00",
-            ["enableBatch"] = "true",
-            ["batchMaxMessages"] = "50",
             ["batchMaxSizeBytes"] = "512000",
             ["retryMaxRetries"] = "5",
             ["retryDelayMs"] = "1000",
@@ -171,8 +156,6 @@ public sealed class AzureServiceBusEndpointOptionsTests
         options.PartitionKey.Should().Be("pk-1");
         options.ScheduleDelaySeconds.Should().Be(30);
         options.TimeToLive.Should().Be("00:05:00");
-        options.EnableBatch.Should().BeTrue();
-        options.BatchMaxMessages.Should().Be(50);
         options.BatchMaxSizeBytes.Should().Be(512000);
         options.RetryMaxRetries.Should().Be(5);
         options.RetryDelayMs.Should().Be(1000);
@@ -193,8 +176,6 @@ public sealed class AzureServiceBusEndpointOptionsTests
         options.MaxConcurrentSessions.Should().Be(1);
         options.AutoDeadLetter.Should().BeFalse();
         options.Transacted.Should().BeNull("unset, a producer follows the enclosing .Transacted() block");
-        options.EnableBatch.Should().BeFalse();
-        options.BatchMaxMessages.Should().Be(100);
         options.BatchMaxSizeBytes.Should().Be(256 * 1024);
         options.RetryMaxRetries.Should().Be(3);
         options.RetryDelayMs.Should().Be(800);
@@ -266,5 +247,17 @@ public sealed class AzureServiceBusEndpointOptionsTests
     {
         var options = new AzureServiceBusEndpointOptions { RetryMode = "fixed" };
         options.ParsedRetryMode.Should().Be(ServiceBusRetryMode.Fixed);
+    }
+
+    [Theory]
+    [InlineData("enableBatch")]
+    [InlineData("batchMaxMessages")]
+    public void The_removed_list_options_are_refused_naming_what_took_their_place(string name)
+    {
+        var options = new AzureServiceBusEndpointOptions();
+
+        var act = () => options.BindFromUri(new Dictionary<string, string> { ["connectionString"] = "Endpoint=sb://test", [name] = "1" });
+
+        act.Should().Throw<ArgumentException>().WithMessage($"*'{name}' is gone: any list body is sent as one Service Bus batch*");
     }
 }

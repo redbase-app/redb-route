@@ -43,11 +43,15 @@ public class StreamingSplitterProcessorTests
     }
 
     [Fact]
-    public async Task Process_SetsSplitMetadataHeaders()
+    public async Task Process_SetsSplitMetadataProperties_SizeOnTheLastPartOnly()
     {
-        var indices = new ConcurrentBag<int>();
-        var target = new DelegateProcessor(ex =>
-            indices.Add((int)ex.In.Headers["CamelSplitIndex"]!));
+        var seen = new List<(int Index, bool Complete, bool HasSize, int Size, bool HasHeader)>();
+        var target = new DelegateProcessor(ex => seen.Add((
+            ex.GetProperty<int>(ExchangePropertyKeys.SplitIndex),
+            ex.GetProperty<bool>(ExchangePropertyKeys.SplitComplete),
+            ex.Properties.ContainsKey(ExchangePropertyKeys.SplitSize),
+            ex.GetProperty<int>(ExchangePropertyKeys.SplitSize),
+            ex.In.Headers.Keys.Any(k => k.StartsWith("CamelSplit", StringComparison.Ordinal)))));
 
         var splitter = new StreamingSplitterProcessor(
             _ => ToAsyncEnumerable<object>(1, 2, 3),
@@ -55,7 +59,29 @@ public class StreamingSplitterProcessorTests
 
         await splitter.Process(new Exchange(new Message("source"))).ConfigureAwait(false);
 
-        indices.OrderBy(x => x).Should().Equal(0, 1, 2);
+        seen.Should().Equal((0, false, false, 0, false), (1, false, false, 0, false), (2, true, true, 3, false));
+    }
+
+    [Fact]
+    public async Task Process_MessageElement_BecomesThePartMessage_WithoutParentHeaders()
+    {
+        var element = new Message("record");
+        element.Headers["key"] = "k1";
+        var seen = new List<(object? Body, string? Key, bool HasParentHeader)>();
+        var target = new DelegateProcessor(ex =>
+        {
+            seen.Add((ex.In.Body, ex.In.GetHeader<string>("key"), ex.In.Headers.ContainsKey("parent")));
+            ex.In.Headers["key"] = "changed";
+        });
+
+        var splitter = new StreamingSplitterProcessor(_ => ToAsyncEnumerable<IMessage>(element), target);
+
+        var parent = new Message("source");
+        parent.Headers["parent"] = "p";
+        await splitter.Process(new Exchange(parent)).ConfigureAwait(false);
+
+        seen.Should().Equal(((object?)"record", "k1", false));
+        element.Headers["key"].Should().Be("k1");
     }
 
     [Fact]

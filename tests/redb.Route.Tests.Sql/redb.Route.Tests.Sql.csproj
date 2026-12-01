@@ -31,6 +31,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/TestStand.cs" Link="Shared/TestStand.cs" />
     <Compile Include="../Shared/TestDatabases.cs" Link="Shared/TestDatabases.cs" />
   </ItemGroup>
 </Project>

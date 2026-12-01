@@ -1,3 +1,5 @@
+using System.Data.Common;
+using System.Net.Sockets;
 using redb.Route.Abstractions;
 using redb.Route.Core;
 
@@ -112,6 +114,66 @@ public class ExceptionPolicyTests
     }
 
     [Fact]
+    public async Task ACauseFurtherFromItsHandler_LosesToTheThrownExceptionsNearerOne()
+    {
+        // As in Camel's source: the smallest distance over the whole chain wins, the cause only breaks a tie.
+        // The thrown exception is one step from Exception, its cause two steps from DbException.
+        var taken = new List<string>();
+        await using var ctx = new RouteContext();
+        ctx.AddRoutes(r =>
+        {
+            r.OnException<DbException>().Handled().Process(_ => Take(taken, "db"));
+            r.OnException<Exception>().Handled().Process(_ => Take(taken, "any"));
+            r.From("direct://policy-chain-gap").Process(Throw);
+        });
+        await ctx.Start();
+
+        await Send(ctx, "direct://policy-chain-gap", new UniqueViolationException(new DriverException()));
+
+        taken.Should().Equal("any");
+    }
+
+    [Fact]
+    public async Task AHandlerForTheThrownType_TakesAFailureWhoseCauseIsFurtherAway()
+    {
+        var taken = new List<string>();
+        await using var ctx = new RouteContext();
+        ctx.AddRoutes(r =>
+        {
+            r.OnException<DbException>().Handled().Process(_ => Take(taken, "db"));
+            r.OnException<UniqueViolationException>().Handled().Process(_ => Take(taken, "unique"));
+            r.OnException<Exception>().Handled().Process(_ => Take(taken, "any"));
+            r.From("direct://policy-chain-remedy").Process(Throw);
+        });
+        await ctx.Start();
+
+        await Send(ctx, "direct://policy-chain-remedy", new UniqueViolationException(new DriverException()));
+
+        taken.Should().Equal("unique");
+    }
+
+    [Fact]
+    public async Task AWrapperWithItsOwnHandler_IsNotTakenByACatchAllThatMatchesItsCause()
+    {
+        // The common shape, a catch-all beside a specific handler: the cause matches only the catch-all, the
+        // thrown exception matches its own handler exactly, and the exact match wins.
+        var taken = new List<string>();
+        await using var ctx = new RouteContext();
+        ctx.AddRoutes(r =>
+        {
+            r.OnException<InvalidOperationException>().Handled().Process(_ => Take(taken, "invalid"));
+            r.OnException<Exception>().Handled().Process(_ => Take(taken, "any"));
+            r.From("direct://policy-chain-wrapper").Process(Throw);
+        });
+        await ctx.Start();
+
+        await Send(ctx, "direct://policy-chain-wrapper",
+            new InvalidOperationException("wrapper", new SocketException((int)SocketError.ConnectionRefused)));
+
+        taken.Should().Equal("invalid");
+    }
+
+    [Fact]
     public async Task AHandlerWhoseOnWhenIsFalse_IsPassedOver()
     {
         var taken = new List<string>();
@@ -175,6 +237,14 @@ public class ExceptionPolicyTests
         attempts.Should().Be(2);
         taken.Should().Equal("invalid");
     }
+
+    /// <summary>A storage exception thrown with a driver exception inside, deriving directly from Exception.</summary>
+    private sealed class UniqueViolationException(Exception inner) : Exception("unique violation", inner);
+
+    /// <summary>A driver exception two steps from DbException, as a PostgreSQL driver's is.</summary>
+    private sealed class DriverException() : ProviderException("duplicate key");
+
+    private class ProviderException(string message) : DbException(message);
 
     private static void Take(List<string> taken, string who)
     {

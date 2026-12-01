@@ -151,6 +151,32 @@ public class RouteHealthCheckTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASendSideEndpointThatKnowsItIsBroken_MakesTheContextDegraded_UnderItsMaskedUri()
+    {
+        _context.AddComponent(new ConditionComponent());
+        _context.AddRoutes(r => r.From("direct://health-sender").Process(_ => { }));
+        await _context.Start();
+        var endpoint = (ConditionEndpoint)_context.GetEndpoint("cond://broker?password=s3cret-pw&host=b1");
+        endpoint.Condition = (EndpointHealthStatus.Critical, "The broker blocks publishing: low on disk");
+
+        var result = await new RouteHealthCheck(_context).CheckHealthAsync(CreateContext());
+
+        result.Status.Should().Be(HealthStatus.Degraded, "a send-side endpoint never makes a running context Unhealthy");
+        var listed = result.Data["endpoints"].Should().BeAssignableTo<IReadOnlyList<object>>().Which
+            .Should().ContainSingle().Which.Should().BeAssignableTo<IDictionary<string, object?>>().Which;
+        listed["uri"].Should().BeOfType<string>().Which.Should().Contain("broker").And.Contain(EndpointUri.Redacted);
+        listed["endpointHealth"].Should().Be("Critical");
+        listed["reason"].Should().Be("The broker blocks publishing: low on disk");
+        System.Text.Json.JsonSerializer.Serialize(result.Data).Should().NotContain("s3cret-pw");
+
+        // The condition clears, and the endpoint returns to its computed status by itself.
+        endpoint.Condition = null;
+        var cleared = await new RouteHealthCheck(_context).CheckHealthAsync(CreateContext());
+        cleared.Status.Should().Be(HealthStatus.Healthy);
+        cleared.Data.Should().NotContainKey("endpoints");
+    }
+
+    [Fact]
     public async Task AnErrorThatQuotesACredentialedUri_ReachesThePayloadMasked()
     {
         // A connector's exception may quote the URI it failed on, password and all; the payload is often read by
@@ -169,6 +195,66 @@ public class RouteHealthCheckTests : IAsyncLifetime
         var payload = System.Text.Json.JsonSerializer.Serialize(result.Data);
         payload.Should().Contain("svc:" + EndpointUri.Redacted + "@broker", "the error is still there, masked");
         payload.Should().NotContain("Sup3rS3cret");
+    }
+
+    [Fact]
+    public async Task ManyBrokenSendSideEndpoints_AreListedUpToTheCap_AndCounted()
+    {
+        _context.AddComponent(new ConditionComponent());
+        _context.AddRoutes(r => r.From("direct://health-many").Process(_ => { }));
+        await _context.Start();
+        for (var i = 0; i < 1000; i++)
+        {
+            var endpoint = (ConditionEndpoint)_context.GetEndpoint($"cond://dynamic-{i}");
+            if (i % 2 == 0)
+                endpoint.Condition = (EndpointHealthStatus.Failed, "down");
+        }
+        var endpointsBefore = _context.GetEndpoints().Count;
+
+        var result = await new RouteHealthCheck(_context).CheckHealthAsync(CreateContext());
+
+        result.Status.Should().Be(HealthStatus.Degraded);
+        ((IReadOnlyList<object>)result.Data["endpoints"]).Should().HaveCount(RouteHealthCheck.MaxListedEndpoints);
+        result.Data["endpointsNotListed"].Should().Be(500 - RouteHealthCheck.MaxListedEndpoints);
+        _context.GetEndpoints().Should().HaveCount(endpointsBefore, "a probe reads endpoints, it never creates one");
+    }
+
+    [Fact]
+    public async Task AnIdleSendSideEndpoint_DoesNotDegradeTheContext()
+    {
+        // Only a state that says "broken" counts; a Warning (idle, a few recent errors) on the send side does not.
+        _context.AddComponent(new ConditionComponent());
+        _context.AddRoutes(r => r.From("direct://health-idle").Process(_ => { }));
+        await _context.Start();
+        ((ConditionEndpoint)_context.GetEndpoint("cond://idle")).Condition = (EndpointHealthStatus.Warning, "No activity for 30 min");
+
+        var result = await new RouteHealthCheck(_context).CheckHealthAsync(CreateContext());
+
+        result.Status.Should().Be(HealthStatus.Healthy);
+        result.Data.Should().NotContainKey("endpoints");
+    }
+
+    /// <summary>An endpoint whose transport condition the test sets.</summary>
+    private sealed class ConditionComponent : ComponentBase
+    {
+        public override string Scheme => "cond";
+        public override IEndpoint CreateEndpoint(EndpointUri uri) => new ConditionEndpoint(uri, this);
+    }
+
+    private sealed class ConditionOptions : EndpointOptions
+    {
+        public override void Validate() { }
+    }
+
+    private sealed class ConditionEndpoint(EndpointUri uri, IComponent component)
+        : EndpointBase<ConditionOptions>(uri, component, new ConditionOptions())
+    {
+        public (EndpointHealthStatus Status, string Reason)? Condition { get; set; }
+
+        protected override (EndpointHealthStatus Status, string Reason)? TransportCondition => Condition;
+
+        public override IProducer CreateProducer() => throw new NotSupportedException();
+        public override IConsumer CreateConsumer(IProcessor processor) => throw new NotSupportedException();
     }
 
     private static HealthCheckContext CreateContext()

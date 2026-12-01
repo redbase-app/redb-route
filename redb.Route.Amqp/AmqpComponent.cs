@@ -44,6 +44,7 @@ public sealed class AmqpComponent : ComponentBase
         var options = new AmqpEndpointOptions();
         options.BindFromUri(uri.RawParameters);
         options.Validate();
+        options.ResolveBatch(EndpointUri.Sanitize(uri.BaseKey));
 
         return new AmqpEndpoint(uri, this, options);
     }

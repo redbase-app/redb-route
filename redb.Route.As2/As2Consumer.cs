@@ -53,6 +53,10 @@ internal sealed class As2Consumer : IConsumer
 
     // Delivers asynchronous MDNs; owned by this receiver, bounded by the endpoint's timeout.
     private HttpClient? _mdnClient;
+
+    // Slots of the asynchronous MDN pool (AsyncMdnPoolSize): taken when a message asking for one is admitted, released
+    // when its receipt is delivered or given up. Not disposed: a post a forced stop left behind still releases into it.
+    private SemaphoreSlim? _asyncMdnSlots;
     private IIdempotentRepository? _duplicates;
     private StreamCacheOptions? _spool;
 
@@ -112,7 +116,14 @@ internal sealed class As2Consumer : IConsumer
         _duplicates = string.IsNullOrWhiteSpace(_options.IdempotentRepository) ? null
             : (_endpoint.Context ?? throw new InvalidOperationException($"AS2 receive endpoint {_endpoint.Uri.Path} has no route context to resolve its idempotent repository from."))
                 .GetIdempotentRepositoryProvider().Get(_options.IdempotentRepository);
-        _mdnClient = new HttpClient
+        _asyncMdnSlots = new SemaphoreSlim(_options.AsyncMdnPoolSize, _options.AsyncMdnPoolSize);
+        // The pool already bounds the posts in flight (a slot is held during its post); the handler states the same bound
+        // for the connections, and renews them, so a partner's address change is picked up.
+        _mdnClient = new HttpClient(new SocketsHttpHandler
+        {
+            MaxConnectionsPerServer = _options.AsyncMdnPoolSize,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        })
         {
             Timeout = _options.Timeout > 0 ? TimeSpan.FromMilliseconds(_options.Timeout) : Timeout.InfiniteTimeSpan,
         };
@@ -171,17 +182,68 @@ internal sealed class As2Consumer : IConsumer
         // Counted for the drain: unregistering the route stops new deliveries, but a partner's
         // message already being verified, decrypted and routed must finish before Stop returns.
         _drain.Increment();
+        AsyncMdnSlot? slot = null;
         try
         {
-            await HandleRequestCore(http).ConfigureAwait(false);
+            // A message that asks for an asynchronous MDN takes its slot now, before any work: with every slot taken it
+            // is refused, as the admission limit refuses, and the partner resends it later. RFC 4130 §7 puts the
+            // response before the MDN, so the receiver cannot post the receipt in the caller's place instead.
+            if (_profile!.MdnMode == As2MdnMode.Async && !string.IsNullOrEmpty(http.Request.Headers[As2Headers.ReceiptDeliveryOption].ToString()))
+            {
+                slot = AsyncMdnSlot.TryTake(_asyncMdnSlots!);
+                if (slot is null)
+                {
+                    RefuseBusy(http, "every asynchronous MDN slot is taken");
+                    As2Metrics.AsyncMdnRejected.Add(1);
+                    return;
+                }
+            }
+            await HandleRequestCore(http, slot).ConfigureAwait(false);
         }
         finally
         {
+            // Handed over: the post releases it when the receipt is delivered or given up.
+            if (slot is { HandedOver: false }) slot.Release();
             _drain.Decrement();
         }
     }
 
-    private async Task HandleRequestCore(HttpContext http)
+    /// <summary>
+    /// Answers a request the receiver will not take now with <see cref="As2EndpointOptions.RejectStatusCode"/> and
+    /// <see cref="As2EndpointOptions.RetryAfterSeconds"/>, the answer of the admission limit.
+    /// </summary>
+    private void RefuseBusy(HttpContext http, string reason)
+    {
+        _endpoint.RecordRejected();
+        _logger?.LogWarning("AS2 receiver {Path}: message {MessageId} refused with {Status}, {Reason} (ref {Reference}).",
+            http.Request.Path, http.Request.Headers[As2Headers.MessageId].ToString(), _options.RejectStatusCode, reason, http.TraceIdentifier);
+        http.Response.StatusCode = _options.RejectStatusCode;
+        if (_options.RetryAfterSeconds > 0)
+            http.Response.Headers.RetryAfter = _options.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// A slot of the asynchronous MDN pool. The request holds it until it answers; when the receipt is posted after the
+    /// answer, the post takes it over and releases it once the receipt is delivered or given up.
+    /// </summary>
+    private sealed class AsyncMdnSlot
+    {
+        private readonly SemaphoreSlim _pool;
+        private int _released;
+
+        private AsyncMdnSlot(SemaphoreSlim pool) => _pool = pool;
+
+        public static AsyncMdnSlot? TryTake(SemaphoreSlim pool) => pool.Wait(0) ? new AsyncMdnSlot(pool) : null;
+
+        public bool HandedOver { get; set; }
+
+        public void Release()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0) _pool.Release();
+        }
+    }
+
+    private async Task HandleRequestCore(HttpContext http, AsyncMdnSlot? slot)
     {
         using var span = StartReceiveSpan(_endpoint, http.Request);
         var request = http.Request;
@@ -202,7 +264,9 @@ internal sealed class As2Consumer : IConsumer
         string? failure = null;      // RFC 4130 §7.4.3 modifier of a message that was not processed
         IExchange? exchange = null;
         var claimed = false;         // this request holds the duplicate-detection claim of its Message-ID
+        string? claimToken = null;   // the id of that claim, so a takeover's claim is never settled by this request
         var duplicate = false;       // the Message-ID was received and processed before
+        var inFlight = false;        // an earlier copy of the Message-ID is still being processed
         var processed = false;       // the route processed the document
 
         // The request and every stage unwrapped from it live in spools (the core stream cache: memory, or a temporary
@@ -231,6 +295,12 @@ internal sealed class As2Consumer : IConsumer
             if (!IsAgreedIdentifier(from, profile.As2To) || !IsAgreedIdentifier(to, profile.As2From))
                 throw new As2DispositionException(As2Disposition.AuthenticationFailed,
                     $"AS2-From '{from}' and AS2-To '{to}' are not the agreement's '{profile.As2To}' and '{profile.As2From}'.");
+
+            // A receipt option the sender marked required and this receiver cannot honour (RFC 4130 §7.5.3): the MDN is
+            // failed/Failure and the message is not processed.
+            if (receipt.Failure is { } receiptFailure)
+                throw new As2DispositionException(receiptFailure,
+                    $"Disposition-Notification-Options '{request.Headers[As2Headers.DispositionNotificationOptions]}' requires what this receiver cannot honour.");
 
             // Unwrap: decrypt (outer), then the signature and the compression in the order they were applied: compress
             // then sign (RFC 5402 §3.2/3.5) or sign then compress (§3.3/3.6), each at most once.
@@ -283,7 +353,12 @@ internal sealed class As2Consumer : IConsumer
                     break;
             }
 
-            mic ??= _engine.ComputeMic(entity, receipt.MicAlg, includeHeaders: false);
+            // Unsigned: over the (uncompressed) part with its MIME headers, as it arrived, when it was encrypted (RFC 4130
+            // §7.3.1, RFC 5402 §4.2); over its content alone when it was not, compressed or plain (RFC 4130 §7.3.1, and
+            // what OpenAS2 computes for a compressed unencrypted message).
+            mic ??= wasEncrypted
+                ? _engine.ComputeReceivedMic(entity, receipt.MicAlg)
+                : _engine.ComputeMic(entity, receipt.MicAlg, includeHeaders: false);
 
             // ENFORCE the profile before handing the payload to the route: a message that the partnership
             // requires to be signed/encrypted but is not, or whose signature did not verify, is rejected with a
@@ -299,21 +374,41 @@ internal sealed class As2Consumer : IConsumer
                     "the message is not signed and the agreement requires a signature.");
             authenticated = true;
 
-            // Duplicate detection, the AS4 receiver's two-phase claim (Add, then Confirm or Remove): claimed only now, so a
-            // forged copy cannot burn the id of the real message; taken uncancelled, as Confirm and Remove are.
+            // Duplicate detection, the AS4 receiver's two-phase claim (Lease, then Confirm or Release of that claim): claimed
+            // only now, so a forged copy cannot burn the id of the real message; taken uncancelled, as Confirm and Release are.
             if (_duplicates is not null)
             {
                 if (string.IsNullOrWhiteSpace(originalMessageId))
                     throw new As2DispositionException(As2Disposition.UnexpectedProcessingError,
                         "the message has no Message-ID (RFC 4130 requires one), and duplicate detection needs it.");
-                claimed = await _duplicates.Add(originalMessageId, CancellationToken.None).ConfigureAwait(false);
-                duplicate = !claimed;
-                if (duplicate)
-                    _logger?.LogInformation("AS2 receiver {Path}: message {MessageId} is a duplicate; answered, not delivered again.",
-                        request.Path, originalMessageId);
+                // A copy whose first one is still in a route is not a duplicate yet: the first may fail and release its
+                // claim, and a duplicate-document MDN would have told the partner the document arrived. It is refused as
+                // busy, and the partner resends it. A claim older than inFlightClaimTimeout was left by a stopped node.
+                var lease = await _duplicates.Lease(originalMessageId, TimeSpan.FromMilliseconds(_options.InFlightClaimTimeout), CancellationToken.None)
+                    .ConfigureAwait(false);
+                claimToken = lease.Token;
+                switch (lease.Outcome)
+                {
+                    case IdempotentClaim.Claimed:
+                        claimed = true;
+                        break;
+                    case IdempotentClaim.TakenOver:
+                        claimed = true;
+                        _logger?.LogWarning("AS2 receiver {Path}: message {MessageId} had a claim older than inFlightClaimTimeout {Timeout} ms " +
+                            "that was never confirmed; taken over and processed.", request.Path, originalMessageId, _options.InFlightClaimTimeout);
+                        break;
+                    case IdempotentClaim.InFlight:
+                        inFlight = true;
+                        break;
+                    default:
+                        duplicate = true;
+                        _logger?.LogInformation("AS2 receiver {Path}: message {MessageId} is a duplicate; answered, not delivered again.",
+                            request.Path, originalMessageId);
+                        break;
+                }
             }
 
-            if (!duplicate)
+            if (!duplicate && !inFlight)
             {
                 // Extract the business payload.
                 var (payload, payloadContentType) = ExtractPayload(entity, _spool!, _options.StreamBody);
@@ -383,7 +478,13 @@ internal sealed class As2Consumer : IConsumer
             // Processed: the id stays. Anything else (the route failed, threw, or was cancelled): released, so the
             // partner's resend is delivered and not taken for a duplicate.
             if (claimed)
-                await SettleClaimAsync(originalMessageId, processed).ConfigureAwait(false);
+                await SettleClaimAsync(originalMessageId, claimToken, processed).ConfigureAwait(false);
+        }
+
+        if (inFlight)
+        {
+            RefuseBusy(http, "an earlier copy of it is still being processed");
+            return;
         }
 
         // RFC 4130 §7.3: an MDN only when the sender asked for one (Disposition-Notification-To), and never when the
@@ -395,9 +496,10 @@ internal sealed class As2Consumer : IConsumer
         }
 
         // Signed when the request asks for a signed receipt, with the micalg it asked for. A failure carries its code
-        // and our reference only.
-        var sign = receipt.Signed && profile.OurCertificate is not null;
-        if (receipt.Signed && profile.OurCertificate is null)
+        // and our reference only. A receipt that cannot be made as required (receipt.Failure) goes unsigned: it reports
+        // exactly that no MDN as asked could be generated.
+        var sign = receipt.Signed && receipt.Failure is null && profile.OurCertificate is not null;
+        if (receipt.Signed && receipt.Failure is null && profile.OurCertificate is null)
             _logger?.LogWarning("AS2 receiver {Path}: message {MessageId} asks for a signed MDN and the agreement has no certificate of ours; " +
                 "the MDN is unsigned (ref {Reference}).", request.Path, originalMessageId, reference);
         var (mdnContentType, mdnCte, mdnBody) = MdnBuilder.Build(
@@ -418,16 +520,22 @@ internal sealed class As2Consumer : IConsumer
             receiptUrl = "";
         }
 
-        if (!string.IsNullOrEmpty(receiptUrl))
+        if (!string.IsNullOrEmpty(receiptUrl) && slot is not null)
         {
             http.Response.StatusCode = StatusCodes.Status200OK;
             // Answered first, posted after: the sender's wait for 200 must not depend on its own MDN endpoint. The
-            // post is counted for the drain and cancelled by a forced stop, not by this request's end.
+            // post is counted for the drain and cancelled by a forced stop, not by this request's end; it keeps the
+            // request's slot until the receipt is delivered or given up.
             _drain.Increment();
+            slot.HandedOver = true;
             _ = Task.Run(async () =>
             {
                 try { await PostAsyncMdn(receiptUrl, mdnContentType, mdnCte, mdnBody, profile, originalMessageId, _drain.ProcessingToken).ConfigureAwait(false); }
-                finally { _drain.Decrement(); }
+                finally
+                {
+                    slot.Release();
+                    _drain.Decrement();
+                }
             });
         }
         else
@@ -467,15 +575,21 @@ internal sealed class As2Consumer : IConsumer
 
     /// <summary>
     /// Confirms the claim of a processed message, or releases one the route did not process (as the AS4 and S3
-    /// receivers do). The answer goes out either way, so a failure here is logged: a failed confirm leaves the claim from
-    /// Add in place; a failed release leaves the id marked until it is cleaned up.
+    /// receivers do). The answer goes out either way, so a failure here is logged: a failed confirm leaves the claim in
+    /// place; a failed release leaves the id marked until it is cleaned up. Only this request's claim is settled: when
+    /// processing outlived inFlightClaimTimeout and another node took the claim over, nothing of its claim is touched.
     /// </summary>
-    private async Task SettleClaimAsync(string messageId, bool processed)
+    private async Task SettleClaimAsync(string messageId, string? token, bool processed)
     {
         try
         {
-            if (processed) await _duplicates!.Confirm(messageId, CancellationToken.None).ConfigureAwait(false);
-            else await _duplicates!.Remove(messageId, CancellationToken.None).ConfigureAwait(false);
+            var settled = processed
+                ? await _duplicates!.Confirm(messageId, token, CancellationToken.None).ConfigureAwait(false)
+                : await _duplicates!.Release(messageId, token, CancellationToken.None).ConfigureAwait(false);
+            if (!settled)
+                _logger?.LogWarning("AS2 receiver {Path}: the claim of message {MessageId} was taken over while it was processed " +
+                    "(longer than inFlightClaimTimeout {Timeout} ms); the new holder's claim is left as it is.",
+                    _endpoint.Uri.Path, messageId, _options.InFlightClaimTimeout);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -497,32 +611,94 @@ internal sealed class As2Consumer : IConsumer
         return string.Equals(value, agreed, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Posts an asynchronous MDN, at most <see cref="As2EndpointOptions.AsyncMdnAttempts"/> times: again after a
+    /// connection failure, a timeout, 408, 429 or a 5xx answer, waiting <see cref="As2EndpointOptions.AsyncMdnRetryDelay"/>
+    /// doubled for each retry; another 4xx is the partner refusing the receipt itself, and sending it again changes
+    /// nothing. Every attempt carries the same Message-ID, so the partner can tell a resend. A receipt given up is logged
+    /// and counted (<c>redb.route.as2.mdn.async_failed</c>).
+    /// </summary>
     private async Task PostAsyncMdn(string url, string contentType, string? transferEncoding, byte[] body, As2Profile profile,
         string originalMessageId, CancellationToken ct)
     {
-        using var content = new ByteArrayContent(body);
-        content.Headers.TryAddWithoutValidation("Content-Type", contentType);
-        if (!string.IsNullOrEmpty(transferEncoding))
-            content.Headers.TryAddWithoutValidation("Content-Transfer-Encoding", transferEncoding);
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
-        if (!string.IsNullOrEmpty(profile.As2From)) request.Headers.TryAddWithoutValidation(As2Headers.As2From, As2Headers.FormatName(profile.As2From));
-        if (!string.IsNullOrEmpty(profile.As2To)) request.Headers.TryAddWithoutValidation(As2Headers.As2To, As2Headers.FormatName(profile.As2To));
-        request.Headers.TryAddWithoutValidation(As2Headers.MessageId, $"<{Guid.NewGuid():N}@redb.route>");
+        var mdnMessageId = $"<{Guid.NewGuid():N}@redb.route>";
+        var delay = _options.AsyncMdnRetryDelay;
 
         // Runs detached from the request, so nothing above it would see an exception: every outcome is logged here.
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            var client = _mdnClient ?? throw new InvalidOperationException("the receiver is stopped.");
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-                _logger?.LogWarning("AS2 asynchronous MDN for message {MessageId} to {Url} was answered {Status}.",
-                    originalMessageId, url, (int)response.StatusCode);
+            string outcome;
+            Exception? failure = null;
+            try
+            {
+                using var content = new ByteArrayContent(body);
+                content.Headers.TryAddWithoutValidation("Content-Type", contentType);
+                if (!string.IsNullOrEmpty(transferEncoding))
+                    content.Headers.TryAddWithoutValidation("Content-Transfer-Encoding", transferEncoding);
+
+                using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+                if (!string.IsNullOrEmpty(profile.As2From)) request.Headers.TryAddWithoutValidation(As2Headers.As2From, As2Headers.FormatName(profile.As2From));
+                if (!string.IsNullOrEmpty(profile.As2To)) request.Headers.TryAddWithoutValidation(As2Headers.As2To, As2Headers.FormatName(profile.As2To));
+                request.Headers.TryAddWithoutValidation(As2Headers.MessageId, mdnMessageId);
+
+                var client = _mdnClient ?? throw new OperationCanceledException("the receiver is stopped.");
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode)
+                {
+                    if (attempt > 1)
+                        _logger?.LogInformation("AS2 asynchronous MDN for message {MessageId} to {Url} delivered on attempt {Attempt}.",
+                            originalMessageId, url, attempt);
+                    return;
+                }
+
+                var status = (int)response.StatusCode;
+                outcome = $"answered {status}";
+                if (status is not (408 or 429) && status < 500)
+                {
+                    GiveUp(originalMessageId, url, attempt, outcome, null);
+                    return;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested || _mdnClient is null)
+            {
+                _logger?.LogWarning("AS2 asynchronous MDN for message {MessageId} to {Url} not delivered: the receiver stopped.",
+                    originalMessageId, url);
+                As2Metrics.AsyncMdnFailed.Add(1);
+                return;
+            }
+            catch (Exception ex)
+            {
+                // A connection failure, or the endpoint's timeout (HttpClient reports it as a cancellation).
+                outcome = "not delivered";
+                failure = ex;
+            }
+
+            if (attempt >= _options.AsyncMdnAttempts)
+            {
+                GiveUp(originalMessageId, url, attempt, outcome, failure);
+                return;
+            }
+
+            _logger?.LogWarning(failure, "AS2 asynchronous MDN for message {MessageId} to {Url} {Outcome} on attempt {Attempt} of {Attempts}; " +
+                "tried again in {Delay} ms.", originalMessageId, url, outcome, attempt, _options.AsyncMdnAttempts, delay);
+            try { await Task.Delay(delay, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException)
+            {
+                _logger?.LogWarning("AS2 asynchronous MDN for message {MessageId} to {Url} not delivered: the receiver stopped.",
+                    originalMessageId, url);
+                As2Metrics.AsyncMdnFailed.Add(1);
+                return;
+            }
+            delay = (int)Math.Min((long)delay * 2, int.MaxValue);
         }
-        catch (Exception ex)
-        {
-            _logger?.LogError(ex, "AS2 asynchronous MDN for message {MessageId} to {Url} was not delivered.", originalMessageId, url);
-        }
+    }
+
+    private void GiveUp(string originalMessageId, string url, int attempts, string outcome, Exception? failure)
+    {
+        _logger?.LogError(failure, "AS2 asynchronous MDN for message {MessageId} to {Url} given up: {Outcome} after {Attempts} attempt(s).",
+            originalMessageId, url, outcome, attempts);
+        _endpoint.RecordError(failure ?? new InvalidOperationException($"asynchronous MDN to {url} {outcome}."));
+        As2Metrics.AsyncMdnFailed.Add(1);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

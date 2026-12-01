@@ -163,9 +163,11 @@ Polls S3 bucket using `ListObjectsV2` with automatic pagination.
    - Idempotency check (in-memory, key = `Key + ETag + Size`)
    - Download body (or stream; with `IncludeBody=false` no content is downloaded at all)
    - Process exchange
-   - Post-process **only when the exchange succeeded**: `DeleteAfterRead` (default) or
+   - Post-process **only when the exchange succeeded** (no unhandled exception, not marked rollback-only by
+     `.RollbackAll()`): `DeleteAfterRead` (default) or
      `MoveAfterRead`. A failed object stays in place and is retried on the next poll; with
-     `Idempotent` enabled, only successfully processed objects are marked as seen.
+     `Idempotent` enabled, only successfully processed objects are marked as seen. As in Apache Camel's
+     aws2-s3 there is no `moveFailed`: a route that wants to set a failed object aside handles the failure itself.
 
 ### Move After Read
 

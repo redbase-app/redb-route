@@ -1,3 +1,4 @@
+using redb.Route.Abstractions;
 using redb.Route.Core;
 using redb.Route.TestKit;
 
@@ -117,8 +118,7 @@ public class InterceptTests
         await ctx.SendBodyAndHeader("direct://dry", "o1", "dry", true);
         await ctx.Mock("mock://dry-tap")
             .ExpectBodies("o1")
-            .ExpectHeader("redb.toEndpoint", "kafka://orders")
-            .ExpectHeader("CamelToEndpoint", "kafka://orders")
+            .ExpectProperty(ExchangePropertyKeys.ToEndpoint, "kafka://orders")
             .AssertIsSatisfiedAsync(Wait);
         await ctx.Mock("mock://after").ExpectMessageCount(1).AssertIsSatisfiedAsync(Wait);
 
@@ -140,7 +140,7 @@ public class InterceptTests
 
         await ctx.Mock("mock://tap").ExpectBodies("m").AssertIsSatisfiedAsync(Wait);
         await ctx.Mock("mock://orig").ExpectBodies("m").AssertIsSatisfiedAsync(Wait);
-        ctx.Mock("mock://untouched").ReceivedExchanges[0].In.Headers.Should().ContainKey("redb.toEndpoint", "the header stays on the exchange after the intercepted send");
+        ctx.Mock("mock://untouched").ReceivedExchanges[0].Properties.Should().ContainKey(ExchangePropertyKeys.ToEndpoint, "the property stays on the exchange after the intercepted send");
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public class InterceptTests
         await ctx.SendBodyAndHeader("direct://dyn", "a", "target", "dyn-1");
         await ctx.SendBodyAndHeader("direct://dyn", "b", "target", "plain");
 
-        await ctx.Mock("mock://dyn-1").ExpectHeader("tapped", true).ExpectHeader("CamelToEndpoint", "mock://dyn-1").AssertIsSatisfiedAsync(Wait);
+        await ctx.Mock("mock://dyn-1").ExpectHeader("tapped", true).ExpectProperty(ExchangePropertyKeys.ToEndpoint, "mock://dyn-1").AssertIsSatisfiedAsync(Wait);
         ctx.Mock("mock://plain").ReceivedExchanges[0].In.Headers.Should().NotContainKey("tapped");
     }
 

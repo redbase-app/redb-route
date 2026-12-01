@@ -62,7 +62,7 @@ public abstract class DrainableConsumer : IConsumer
 
         _runTask = RunAsync(_pollCts.Token, _drain.ProcessingToken);
 
-        Logger?.LogInformation("{Consumer} started.", ConsumerName);
+        Logger?.LogInformation("{Consumer} started.", EndpointUri.ForLog(ConsumerName, Logger));
     }
 
     /// <inheritdoc />
@@ -93,7 +93,7 @@ public abstract class DrainableConsumer : IConsumer
             await OnStopped().ConfigureAwait(false);
         }
 
-        Logger?.LogInformation("{Consumer} stopped.", ConsumerName);
+        Logger?.LogInformation("{Consumer} stopped.", EndpointUri.ForLog(ConsumerName, Logger));
     }
 
     // ── Abstract / virtual hooks ──

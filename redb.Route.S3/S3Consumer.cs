@@ -412,8 +412,10 @@ internal sealed class S3Consumer : DrainableConsumer
     /// Runs the exchange through the processor with inflight tracking and reports whether it
     /// succeeded. A processing failure must not delete/move the object (S-1), so unlike
     /// <see cref="DrainableConsumer.ProcessWithTracking"/> the outcome is observed here:
-    /// both a raw throw (no error handler took the exchange) and an unhandled
-    /// <c>exchange.Exception</c> set by the pipeline count as failure.
+    /// a raw throw (no error handler took the exchange), an unhandled <c>exchange.Exception</c>
+    /// set by the pipeline and a rollback-only exchange (<c>.RollbackAll()</c>) all count as failure
+    /// (<see cref="ExchangeFailureExtensions.EndedInFailure"/>), as in Camel aws2-s3, which deletes or
+    /// moves the object only when the exchange commits.
     /// </summary>
     private async Task<bool> ProcessExchangeAsync(IExchange exchange, string key, CancellationToken ct)
     {
@@ -426,10 +428,12 @@ internal sealed class S3Consumer : DrainableConsumer
         try
         {
             await Processor.Process(exchange, ct).ConfigureAwait(false);
-            if (exchange.Exception is not { } failure || exchange.ExceptionHandled)
+            if (!exchange.EndedInFailure())
                 return true;
+            // A failed route marks the span; a rolled-back one (no exception) does not.
             // Our own stop is not a failure; any other cancellation, a timeout inside the route, is.
-            if (failure is not OperationCanceledException || !ct.IsCancellationRequested)
+            if (exchange.Exception is { } failure && !exchange.ExceptionHandled
+                && (failure is not OperationCanceledException || !ct.IsCancellationRequested))
                 span.Activity.RecordFailure(failure);
             return false;
         }

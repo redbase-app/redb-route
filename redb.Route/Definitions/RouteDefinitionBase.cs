@@ -961,58 +961,58 @@ public abstract partial class RouteDefinitionBase<TSelf> : ProcessorDefinition, 
     // ── Enrichment ───────────────────────────────────────────────────────────
 
     /// <inheritdoc />
-    public TSelf WireTap(string uri)
+    public TSelf WireTap(string uri, string? executorService = null)
     {
-        AddOutput(new WireTapDefinition(uri));
+        AddOutput(new WireTapDefinition(uri, executorService: executorService));
         return Self;
     }
 
     /// <inheritdoc />
-    public TSelf WireTap(string uri, Action<IExchange> onPrepare)
+    public TSelf WireTap(string uri, Action<IExchange> onPrepare, string? executorService = null)
     {
-        AddOutput(new WireTapDefinition(uri, onPrepare: onPrepare));
+        AddOutput(new WireTapDefinition(uri, onPrepare: onPrepare, executorService: executorService));
         return Self;
     }
 
     /// <inheritdoc />
-    public TSelf WireTap(string uri, Func<IExchange, object?> newBodyFactory)
+    public TSelf WireTap(string uri, Func<IExchange, object?> newBodyFactory, string? executorService = null)
     {
-        AddOutput(new WireTapDefinition(uri, newBodyFactory: newBodyFactory));
+        AddOutput(new WireTapDefinition(uri, newBodyFactory: newBodyFactory, executorService: executorService));
         return Self;
     }
 
     /// <inheritdoc />
-    public TSelf WireTap(string uri, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory)
+    public TSelf WireTap(string uri, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory, string? executorService = null)
     {
-        AddOutput(new WireTapDefinition(uri, onPrepare, newBodyFactory));
+        AddOutput(new WireTapDefinition(uri, onPrepare, newBodyFactory, executorService: executorService));
         return Self;
     }
 
     /// <inheritdoc />
-    public TSelf WireTap(Func<IExchange, string> uriFactory)
+    public TSelf WireTap(Func<IExchange, string> uriFactory, string? executorService = null)
     {
-        AddOutput(new WireTapDynamicDefinition(uriFactory));
+        AddOutput(new WireTapDynamicDefinition(uriFactory, executorService: executorService));
         return Self;
     }
 
     /// <inheritdoc />
-    public TSelf WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare)
+    public TSelf WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare, string? executorService = null)
     {
-        AddOutput(new WireTapDynamicDefinition(uriFactory, onPrepare: onPrepare));
+        AddOutput(new WireTapDynamicDefinition(uriFactory, onPrepare: onPrepare, executorService: executorService));
         return Self;
     }
 
     /// <inheritdoc />
-    public TSelf WireTap(Func<IExchange, string> uriFactory, Func<IExchange, object?> newBodyFactory)
+    public TSelf WireTap(Func<IExchange, string> uriFactory, Func<IExchange, object?> newBodyFactory, string? executorService = null)
     {
-        AddOutput(new WireTapDynamicDefinition(uriFactory, newBodyFactory: newBodyFactory));
+        AddOutput(new WireTapDynamicDefinition(uriFactory, newBodyFactory: newBodyFactory, executorService: executorService));
         return Self;
     }
 
     /// <inheritdoc />
-    public TSelf WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory)
+    public TSelf WireTap(Func<IExchange, string> uriFactory, Action<IExchange> onPrepare, Func<IExchange, object?> newBodyFactory, string? executorService = null)
     {
-        AddOutput(new WireTapDynamicDefinition(uriFactory, onPrepare, newBodyFactory));
+        AddOutput(new WireTapDynamicDefinition(uriFactory, onPrepare, newBodyFactory, executorService: executorService));
         return Self;
     }
 

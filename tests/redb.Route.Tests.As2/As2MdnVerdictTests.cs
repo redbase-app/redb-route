@@ -88,12 +88,24 @@ public class As2MdnVerdictTests
     [Fact]
     public void Mic_ComparesTheDigestBytes_NotItsSpelling()
     {
-        var sent = new As2Mic("q1w2e3r4t5y6u7i8o9p0aZ==", "sha-256");
+        // A canonical digest: the unused bits of the last base64 character are zero (.NET 11 refuses others).
+        var sent = new As2Mic("q1w2e3r4t5y6u7i8o9p0aQ==", "sha-256");
 
-        sent.Matches(new As2Mic(" q1w2e3r4t5y6\r\n u7i8o9p0aZ== ", "SHA-256")).Should().BeTrue();
-        sent.Matches(new As2Mic("q1w2e3r4t5y6u7i8o9p0aZ", "sha256")).Should().BeTrue("base64 without padding is the same digest");
+        sent.Matches(new As2Mic(" q1w2e3r4t5y6\r\n u7i8o9p0aQ== ", "SHA-256")).Should().BeTrue();
+        sent.Matches(new As2Mic("q1w2e3r4t5y6u7i8o9p0aQ", "sha256")).Should().BeTrue("base64 without padding is the same digest");
         sent.Matches(new As2Mic("q1w2e3r4t5y6u7i8o9p0aA==", "sha-256")).Should().BeFalse();
-        sent.Matches(new As2Mic("q1w2e3r4t5y6u7i8o9p0aZ==", "sha-1")).Should().BeFalse();
+        sent.Matches(new As2Mic("q1w2e3r4t5y6u7i8o9p0aQ==", "sha-1")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Mic_WithNonZeroUnusedBits_IsTheSameDigest_OnEveryRuntime()
+    {
+        // "aZ==" and "aQ==" differ only in the 4 unused bits of the last character: .NET 10 decodes both to the same
+        // bytes, .NET 11 refuses "aZ==" in Convert; As2Mic reads them as one digest on both.
+        var sent = new As2Mic("q1w2e3r4t5y6u7i8o9p0aQ==", "sha-256");
+
+        sent.Matches(new As2Mic("q1w2e3r4t5y6u7i8o9p0aZ==", "sha-256")).Should().BeTrue();
+        sent.Matches(new As2Mic("q1w2e3r4t5y6u7i8o9p0aZ", "sha-256")).Should().BeTrue();
     }
 
     // ── Asynchronous MDN receiver ────────────────────────────────────────────

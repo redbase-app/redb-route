@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
 using redb.Route.Abstractions;
 using redb.Route.Extensions;
+using redb.Route.Serialization;
 
 namespace redb.Route.Http;
 
@@ -95,7 +96,8 @@ internal sealed class HttpInboundAuthenticator
     private ClaimsPrincipal? CheckBasic(string encoded)
     {
         var buffer = new byte[encoded.Length];
-        if (!Convert.TryFromBase64String(encoded, buffer, out var length))
+        // A credential has one spelling: non-zero unused bits in the last character are refused on every runtime.
+        if (!Base64Text.TryDecodeCanonical(encoded, buffer, out var length))
             return null;
 
         string decoded;

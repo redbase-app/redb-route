@@ -18,8 +18,8 @@
 
     <!-- EF Core for the part of the model that stays in an EF Core DbContext. Its SQL Server provider
          must accept the Microsoft.Data.SqlClient version redb.MSSql and the Tsak worker ship (7.1.1):
-         EF Core 10.0.13 needs 6.1.6 or later. -->
-    <EfCoreVersion>10.0.13</EfCoreVersion>
+         EF Core 10.0.15 needs 6.1.6 or later. -->
+    <EfCoreVersion>10.0.15</EfCoreVersion>
   </PropertyGroup>
 
 </Project>
