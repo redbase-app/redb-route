@@ -23,7 +23,7 @@ public sealed class RedbXmlOrderProps
 }
 
 /// <summary>
-/// The redb storage elements (Route-XML Шаг 1, the Р21 contribution of redb.Route.Core):
+/// The redb storage elements (the contribution of redb.Route.Core):
 /// routes with <c>&lt;redbGet&gt;</c>/<c>&lt;redbSave&gt;</c>/<c>&lt;redbDelete&gt;</c>/
 /// <c>&lt;beginRedbTransaction&gt;</c> against a substituted <see cref="IRedbService"/>, the
 /// <c>&lt;redb&gt;</c> context block, the schema pass and the generator face.

@@ -36,7 +36,7 @@ public class SoapRestartTests
             await producer.Start();
             var exchange = new Exchange(new Message("<Ping xmlns=\"urn:test\"/>"));
             await producer.Process(exchange);
-            exchange.Exception.Should().BeNull("SOAP-вызов после рестарта доходит");
+            exchange.Exception.Should().BeNull("a SOAP call after a restart arrives");
             exchange.Out!.Body!.ToString().Should().Contain("ok");
             Volatile.Read(ref received).Should().Be(round);
         }

@@ -9,7 +9,7 @@ using As4Dsl = redb.Route.As4.Fluent.As4;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф9, live against a second, independent MSH: Harmony Access Point 2.6.2 (NIIS), whose MSH is Domibus 5.1 — the
+/// Live against a second, independent MSH: Harmony Access Point 2.6.2 (NIIS), whose MSH is Domibus 5.1 — the
 /// eDelivery reference implementation. The stand runs on the stand server (its README.md next to its compose file) and
 /// is reached through SSH tunnels: 127.0.0.1:18480 is Harmony (18080 on the server), and Harmony reaches our receiver on 15090 through the
 /// reverse tunnel. Skipped when the tunnel is down, unless <c>REDB_AS4_INTEROP=1</c>.

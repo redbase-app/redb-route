@@ -12,7 +12,7 @@ using redb.Route.SignalR;
 namespace redb.Route.Tests.SignalR;
 
 /// <summary>
-/// Ф14 волны 1, 2 и 4 end to end: the hub serves on the SHARED Kestrel (so <c>/hub/</c> and the
+/// End to end: the hub serves on the SHARED Kestrel (so <c>/hub/</c> and the
 /// REST API can sit on one port behind one proxy), a host-supplied delegate authenticates the
 /// handshake and fills UserIdentifier, and MessagePack actually negotiates.
 /// </summary>
@@ -58,7 +58,7 @@ public sealed class SignalRSharedHostTests : IAsyncLifetime
         return connection;
     }
 
-    // ── Волна 1: one port for the hub and the REST API ──
+    // ── One port for the hub and the REST API ──
 
     [Fact]
     public async Task HubAndHttp_ShareOnePort()
@@ -73,7 +73,7 @@ public sealed class SignalRSharedHostTests : IAsyncLifetime
         _consumer = (SignalRConsumer)endpoint.CreateConsumer(new EchoProcessor());
         await _consumer.Start();
 
-        _manager.ServerCount.Should().Be(1, "хаб и HTTP обязаны делить ОДИН Kestrel");
+        _manager.ServerCount.Should().Be(1, "the hub and HTTP must share ONE Kestrel");
         (await _http.GetStringAsync($"http://127.0.0.1:{port}/api/health")).Should().Be("healthy");
 
         var connection = await ConnectAsync(port, "/chatHub");
@@ -103,7 +103,7 @@ public sealed class SignalRSharedHostTests : IAsyncLifetime
             var toAlerts = await ConnectAsync(port, "/alerts");
 
             (await toOrders.InvokeAsync<object?>("Invoke", "X", new object?[] { "a" }))!.ToString()
-                .Should().Be("orders:a", "хаб обязан находить своего консьюмера по пути запроса");
+                .Should().Be("orders:a", "the hub must find its consumer by the request path");
             (await toAlerts.InvokeAsync<object?>("Invoke", "X", new object?[] { "b" }))!.ToString()
                 .Should().Be("alerts:b");
         }
@@ -114,7 +114,7 @@ public sealed class SignalRSharedHostTests : IAsyncLifetime
         }
     }
 
-    // ── Волна 2: authentication supplied by the host ──
+    // ── Authentication supplied by the host ──
 
     /// <summary>
     /// The recipe a host is expected to follow: the SignalR client puts the token into the
@@ -149,7 +149,7 @@ public sealed class SignalRSharedHostTests : IAsyncLifetime
         await _consumer.Start();
 
         var act = () => ConnectAsync(port, "/secure");
-        await act.Should().ThrowAsync<Exception>("без токена рукопожатие обязано отклоняться");
+        await act.Should().ThrowAsync<Exception>("without a token the handshake must be refused");
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class SignalRSharedHostTests : IAsyncLifetime
 
         captured.LastExchange.Should().NotBeNull();
         captured.LastExchange!.In.GetHeader<string>(SignalRHeaders.UserId)
-            .Should().Be("user-42", "UserIdentifier берётся из HttpContext.User, который ставит наш делегат");
+            .Should().Be("user-42", "UserIdentifier comes from HttpContext.User, which our delegate sets");
     }
 
     // ── The caller's identity on the exchange ──
@@ -281,7 +281,7 @@ public sealed class SignalRSharedHostTests : IAsyncLifetime
         }
     }
 
-    // ── Волна 4: MessagePack really negotiates ──
+    // ── MessagePack really negotiates ──
 
     [Fact]
     public async Task MessagePack_ClientAndHubExchangeMessages()
@@ -297,10 +297,10 @@ public sealed class SignalRSharedHostTests : IAsyncLifetime
         var reply = await connection.InvokeAsync<object?>("Invoke", "Send", new object?[] { "binary" });
 
         reply!.ToString().Should().Contain("binary",
-            "messagePack=true обязан включать протокол MessagePack, а не JSON под его именем");
+            "messagePack=true must turn on the MessagePack protocol, not JSON under its name");
     }
 
-    // ── Волна 5: statistics ──
+    // ── Statistics ──
 
     [Fact]
     public async Task Consumer_RecordsEndpointStatistics()
@@ -319,7 +319,7 @@ public sealed class SignalRSharedHostTests : IAsyncLifetime
         // ROUTED consumer - self-recording here double-counted it. A hand-built consumer stays
         // at zero; the routed contract lives in SignalRStatisticsOwnershipTests.
         var stats = (IEndpointStatistics)endpoint;
-        stats.MessagesIn.Should().Be(0, "MessagesIn пишет ядро вокруг маршрутного консьюмера");
+        stats.MessagesIn.Should().Be(0, "MessagesIn is written by the core around the route's consumer");
     }
 
     private sealed class EchoProcessor : IProcessor

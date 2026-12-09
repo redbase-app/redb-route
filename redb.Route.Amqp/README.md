@@ -53,6 +53,14 @@ From(AmqpDsl.Address("orders")
 | **Consumer** | `.Credit()`, `.AckMode()`, `.ConcurrentConsumers()`, `.ReceiveTimeout()`, `.DisableReplyTo()`, `.Batching()`, `.MaxBatchMessages()`, `.PollTimeoutMs()`, `.BatchingIntervalMs()` |
 | **Producer** | `.MessageDurable()`, `.MessagePriority()`, `.MessageTtl()`, `.ContentType()`, `.Subject()`, `.GroupId()`, `.ReplyTo()`, `.PreserveMessageQos()`, `.Timeout()`, `.Transacted()`, `.LocalTransactions()`, `.Declare()`, `.RoutingType()` |
 
+## A failed delivery
+
+With `ackMode=manual` (the default) a delivery is accepted after the route ends well. When the route fails, the
+consumer gives the delivery back as a failed one: the AMQP `modified` outcome with `delivery-failed`. The broker
+counts the attempt and delivers the message again; a message that always fails stops at the broker's maximum
+delivery count (ActiveMQ Artemis: `max-delivery-attempts`, 10 by default, then the dead letter address). With
+`ackMode=auto` the delivery is accepted on receipt, before the route, and a failure does not bring it back.
+
 ## Batch mode
 
 `batching=true` makes the consumer hand the route one exchange per batch of deliveries, by the batch contract every
@@ -69,7 +77,8 @@ as for Kafka, RabbitMQ, IBM MQ and SQS.
   message. The exchange is InOnly. `Split` over the body gives each part its delivery.
 - `concurrentConsumers` workers each own a receiver link and collect and run one batch at a time.
 - Every delivery of the batch is accepted after the route. A failed batch follows the rule of a failed delivery for
-  every delivery in it: each is released, and the broker delivers it again. With `ackMode=auto` the deliveries are
+  every delivery in it: each is given back as failed (see above), and the broker delivers it again up to its maximum
+  delivery count. With `ackMode=auto` the deliveries are
   accepted on receipt, before the route, and a failure does not bring them back.
 - A delivery with a reply-to cannot be answered from a one-way batch: it is not put into the batch but rejected at once
   (the AMQP `rejected` outcome; ActiveMQ Artemis moves it to the dead letter address), with an error in the log and
@@ -190,6 +199,16 @@ a node the broker creates for it and logs its name. An endpoint with both an add
 place and a message sent right after the start is received. A link the broker refuses (an address it does not serve,
 a routing type the address lacks, no permission) fails the start with `AMQP consumer amqp:<address> cannot start:
 the broker refused the receiver link (<condition>: <description>)`; no answer within `timeout` seconds fails it too.
+
+## A lost link
+
+When the broker detaches a receiver link (a forced detach, a deleted address, a restart) or the connection under it
+drops, the worker attaches its link again on a new session, on a new connection when the old one is gone. The
+deliveries the old link held unsettled come back from the broker. While the link is away the endpoint's health is
+`Warning`, then `Critical` once an attempt to attach it failed; a Warning is logged when it is lost and an Information
+when it is back, and `Reconnects` counts each return. Attempts follow `RedbRoute:Reconnect` (delay, multiplier, cap,
+attempt timeout); a loss is not counted in `Errors`. With `dynamic=true` the new link gets a new node from the broker,
+and `AmqpConsumer.Address` names it.
 
 ## Tracing
 

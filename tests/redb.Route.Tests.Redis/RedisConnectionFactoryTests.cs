@@ -91,7 +91,7 @@ public sealed class RedisConnectionFactoryTests
         // SslHost is not explicitly set by factory, library may or may not populate it
     }
 
-    // ── Волна A1.3 плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN ──
+    // ── The options sweep: strict SSL protocols ──
 
     [Fact]
     public void Build_SslProtocolsTypo_FailsInsteadOfSilentlyUsingTheDefault()

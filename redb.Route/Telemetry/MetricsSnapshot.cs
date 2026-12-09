@@ -14,7 +14,7 @@ namespace redb.Route.Telemetry;
 public readonly record struct MetricSnapshotPoint(long Count, double Sum, double Min, double Max, double Last);
 
 /// <summary>
-/// Read access to the OpenTelemetry layer from inside the process (METRICS_IN_ROUTE_PLAN, П3).
+/// Read access to the OpenTelemetry layer from inside the process.
 /// </summary>
 /// <remarks>
 /// <para>

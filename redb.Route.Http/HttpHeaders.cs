@@ -86,7 +86,7 @@ public static class HttpHeaders
         "Trailer", "Upgrade", "Proxy-Authorization", "Proxy-Authenticate",
         // Host names THIS hop's target. Bridging it verbatim turned every proxy route into an
         // accidental preserve-host proxy; the explicit preserveHostHeader=true is the one way
-        // to carry the original through (часть B плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN).
+        // to carry the original through (the options sweep).
         "Host",
         // Content headers managed by HttpClient
         ContentType, ContentLength, "Content-Encoding", "Content-Language",

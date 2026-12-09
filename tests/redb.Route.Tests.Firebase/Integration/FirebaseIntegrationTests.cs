@@ -561,7 +561,7 @@ public sealed class FirebaseIntegrationTests : IAsyncLifetime
         var activity = activities.First();
         activity.Source.Name.Should().Be(RouteActivitySource.SourceName);
         activity.Kind.Should().Be(System.Diagnostics.ActivityKind.Client);
-        // redb.system — дом-конвенция для object storage (решение В1 Ф11, выровнено с S3)
+        // redb.system: the house convention for object storage (aligned with S3)
         activity.GetTagItem("redb.system").Should().Be("gcs");
         activity.GetTagItem("messaging.destination.name").Should().Be(TestBucket);
         activity.GetTagItem("redb.route.endpoint").Should().NotBeNull();

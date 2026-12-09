@@ -81,6 +81,22 @@ public sealed class ExecTraceTests
     }
 
     [Fact]
+    public async Task A_tick_whose_command_is_refused_is_recorded_with_its_text()
+    {
+        const string uri = "exec://run?command=deploy-tool&allowedCommands=git&schedule=200ms";
+        await using var ctx = new RouteContext();
+        ctx.AddComponent(new ExecComponent());
+        ctx.AddRoutes(r => r.From(uri).RouteId(_routeId).Process(_ => { }));
+        await ctx.Start();
+        var endpoint = (IEndpointStatistics)ctx.GetEndpoint(uri);
+
+        await Until(() => endpoint.Errors > 0);
+
+        endpoint.Errors.Should().BeGreaterThan(0, "the refused command fails the tick");
+        endpoint.LastErrorMessage.Should().NotBeNullOrEmpty("the dashboard shows why the tick failed");
+    }
+
+    [Fact]
     public async Task Tracing_off_opens_no_span()
     {
         // The tick spans and this route's spans; the producer tests of another class run commands of their own.

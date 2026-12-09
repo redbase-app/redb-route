@@ -13,7 +13,7 @@ using redb.Route.Xml;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф8: the AS4 node is written in Route-XML as its README shows — a <c>&lt;bean&gt;</c> whose <c>Partners</c> is a
+/// The AS4 node is written in Route-XML as its README shows — a <c>&lt;bean&gt;</c> whose <c>Partners</c> is a
 /// <c>&lt;list&gt;</c> of <c>&lt;ref&gt;</c> partners, certificates loaded by nested beans — and an <c>as4:</c> route from
 /// XML receives a message and answers with a receipt. The Route-XML grammar is the one <c>XmlBeanListAndRefTests</c> covers.
 /// </summary>

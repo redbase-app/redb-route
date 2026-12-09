@@ -8,7 +8,7 @@ using redb.Route.Xml;
 namespace redb.Route.Tests.Xml;
 
 /// <summary>
-/// The step <c>&lt;bean ref|beanType method/&gt;</c> (Р8, amended 2026-11-05): the structured endpoint child of
+/// The step <c>&lt;bean ref|beanType method/&gt;</c> (amended 2026-11-05): the structured endpoint child of
 /// <c>&lt;to&gt;</c> without the wrapper. It normalizes through the same path into the same <c>bean:</c> endpoint;
 /// the name <c>bean</c> keeps its other two places (the declaration under <c>&lt;routes&gt;</c>/<c>&lt;context&gt;</c>
 /// and the endpoint child of <c>&lt;to&gt;</c>) exactly as before.

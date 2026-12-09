@@ -7,7 +7,7 @@ using Xunit;
 namespace redb.Route.Tests.Soap;
 
 /// <summary>
-/// Admission-limit options on the SOAP consumer (план HTTP_CONCURRENCY_LIMITS_PLAN, волна В2).
+/// Admission-limit options on the SOAP consumer.
 /// The shed mechanics live in the shared host and are e2e-proved there and on the HTTP
 /// connector; here the contract is that SOAP carries the same quartet: URI → options → the
 /// consumer's RegisterRoute call.

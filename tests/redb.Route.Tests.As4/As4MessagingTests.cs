@@ -9,7 +9,7 @@ using redb.Route.Core;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф2: the ebMS header model — written and read back, read from real Holodeck output, and refused with
+/// The ebMS header model — written and read back, read from real Holodeck output, and refused with
 /// EBMS:0009 and a path for every structural violation; AS4 compression; payload/part consistency.
 /// </summary>
 public class As4MessagingTests

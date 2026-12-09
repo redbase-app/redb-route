@@ -12,7 +12,7 @@ namespace redb.Route.Core;
 /// to update counters; external code reads via <see cref="IEndpointStatistics"/>.
 /// </summary>
 /// <typeparam name="TOptions">Typed options for this endpoint.</typeparam>
-public abstract class EndpointBase<TOptions> : IEndpoint, IEndpointStatistics where TOptions : EndpointOptions
+public abstract class EndpointBase<TOptions> : IEndpoint, IEndpointStatistics, ISupervisingEndpoint where TOptions : EndpointOptions
 {
     /// <inheritdoc />
     public EndpointUri Uri { get; }
@@ -120,6 +120,76 @@ public abstract class EndpointBase<TOptions> : IEndpoint, IEndpointStatistics wh
     public long Refused => Interlocked.Read(ref _refused);
 
     /// <inheritdoc />
+    public long Reconnects => Interlocked.Read(ref _reconnects);
+
+    // ── Connection supervision ──
+
+    // The supervisors whose condition this endpoint's health takes into account; replaced as a whole (copy on write).
+    private ConnectionSupervisor[] _supervisors = [];
+    private readonly object _supervisorsLock = new();
+    private long _reconnects;
+
+    /// <summary>
+    /// Creates a <see cref="ConnectionSupervisor"/> for one connection or link of this endpoint, with the context's
+    /// <see cref="Configuration.ReconnectOptions"/> (<c>RedbRoute:Reconnect</c>; their defaults when the endpoint has no
+    /// context), and registers it (<see cref="Supervise(ConnectionSupervisor)"/>). A consumer creates one per connection
+    /// or worker when it starts and removes it with <see cref="Unsupervise"/> when it stops.
+    /// </summary>
+    /// <param name="name">What is supervised, for logs and the health reason, such as <c>wmq:ORDERS consumer worker 2</c>.</param>
+    /// <param name="logger">Logger for the loss and recovery lines.</param>
+    public ConnectionSupervisor Supervise(string name, Microsoft.Extensions.Logging.ILogger? logger)
+    {
+        var options = ((Component as ComponentBase)?.Context as RouteContext)?.ReconnectOptions
+                      ?? new Configuration.ReconnectOptions();
+        var supervisor = new ConnectionSupervisor(name, options, logger);
+        Supervise(supervisor);
+        return supervisor;
+    }
+
+    /// <summary>
+    /// Registers a supervisor: its <see cref="ConnectionSupervisor.Condition"/> becomes part of this endpoint's health (the
+    /// worst of all registered supervisors and <see cref="TransportCondition"/>) and its recoveries count in
+    /// <see cref="Reconnects"/>. Its losses are not counted in <see cref="Errors"/>: the supervisor's condition shows a loss
+    /// while it lasts, so health is Healthy again when the connection is back, and the error rate stays the rate of failed
+    /// messages.
+    /// </summary>
+    public void Supervise(ConnectionSupervisor supervisor)
+    {
+        ArgumentNullException.ThrowIfNull(supervisor);
+        supervisor.AttachTo(Masked, () => Interlocked.Increment(ref _reconnects));
+        if ((Component as ComponentBase)?.Context is RouteContext context)
+            supervisor.EventSink ??= new EndpointConnectionEventSink(context, this, EndpointUri.Sanitize(Uri.BaseKey));
+        lock (_supervisorsLock)
+        {
+            if (Array.IndexOf(_supervisors, supervisor) < 0)
+                _supervisors = [.. _supervisors, supervisor];
+        }
+    }
+
+    /// <summary>Removes a supervisor registered with <see cref="Supervise(ConnectionSupervisor)"/>; its condition no longer counts.</summary>
+    public void Unsupervise(ConnectionSupervisor supervisor)
+    {
+        ArgumentNullException.ThrowIfNull(supervisor);
+        lock (_supervisorsLock)
+            _supervisors = _supervisors.Where(s => !ReferenceEquals(s, supervisor)).ToArray();
+    }
+
+    /// <summary>The worst condition of the registered supervisors and <see cref="TransportCondition"/>, or null when none has one.</summary>
+    private (EndpointHealthStatus Status, string Reason)? WorstCondition()
+    {
+        (EndpointHealthStatus Status, string Reason)? worst = null;
+        foreach (var supervisor in Volatile.Read(ref _supervisors))
+        {
+            if (supervisor.Condition is { } condition && (worst is null || condition.Status > worst.Value.Status))
+                worst = condition;
+        }
+
+        if (TransportCondition is { } transport && (worst is null || transport.Status > worst.Value.Status))
+            worst = transport;
+        return worst;
+    }
+
+    /// <inheritdoc />
     public DateTime? LastRefusalTime
     {
         get
@@ -219,8 +289,9 @@ public abstract class EndpointBase<TOptions> : IEndpoint, IEndpointStatistics wh
 
     /// <summary>
     /// A state the endpoint knows from its transport and the counters cannot show, such as a broker that blocks the
-    /// connection the endpoint sends over. While it is not <c>null</c> it is the endpoint's health status and reason;
-    /// when it returns to <c>null</c> the status is computed from the counters again.
+    /// connection the endpoint sends over. While it is not <c>null</c> it is the endpoint's health status and reason,
+    /// unless a registered <see cref="ConnectionSupervisor"/> reports a worse one; when both are <c>null</c> the status is
+    /// computed from the counters again.
     /// <para>
     /// Health checks read it on every probe: an override returns a state the endpoint already holds, and never opens a
     /// connection, takes a lock a send holds or does I/O.
@@ -230,7 +301,7 @@ public abstract class EndpointBase<TOptions> : IEndpoint, IEndpointStatistics wh
 
     private (EndpointHealthStatus Status, string Reason) GetHealthStatus()
     {
-        if (TransportCondition is { } condition)
+        if (WorstCondition() is { } condition)
             return condition;
 
         var lastErr = LastErrorTime;
@@ -269,6 +340,7 @@ public abstract class EndpointBase<TOptions> : IEndpoint, IEndpointStatistics wh
         Interlocked.Exchange(ref _rejected, 0);
         Interlocked.Exchange(ref _cancelled, 0);
         Interlocked.Exchange(ref _refused, 0);
+        Interlocked.Exchange(ref _reconnects, 0);
         Interlocked.Exchange(ref _lastRefusalTicks, 0);
         _lastRefusalMessage = "";
         Interlocked.Exchange(ref _lastActivityTicks, 0);

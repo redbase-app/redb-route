@@ -16,7 +16,7 @@ public sealed partial class KafkaComponent : ComponentBase
     /// <inheritdoc />
     public override string Scheme => "kafka";
 
-    /// <summary>Structured XML form (Route-XML Ф0 §7.2): <c>&lt;kafka topic="orders"/&gt;</c>.</summary>
+    /// <summary>Structured XML form: <c>&lt;kafka topic="orders"/&gt;</c>.</summary>
     public override string? StructuredPathSynonym => "topic";
 
 
@@ -30,14 +30,14 @@ public sealed partial class KafkaComponent : ComponentBase
 
         // Resolve the named ConnectionFactory BEFORE Validate(): the factory may be the only
         // source of the brokers. A set-but-unknown name fails loud — a typo must never
-        // silently fall back to URI parameters (Ф11 Ж-1).
+        // silently fall back to URI parameters.
         KafkaConnectionFactory? factory = null;
         if (!string.IsNullOrEmpty(options.ConnectionFactory))
         {
             factory = Context.GetRequiredFromRegistry<KafkaConnectionFactory>(options.ConnectionFactory);
             if (string.IsNullOrWhiteSpace(options.Brokers))
                 options.Brokers = factory.Brokers;
-            // Ревью дуги (M5/M6): Validate() and the consumer's groupId check see only the
+            // Validate() and the consumer's groupId check see only the
             // options, so factory values that act as defaults must land there BEFORE validation -
             // otherwise "credentials via a named connectionFactory" (the error text's own advice)
             // and the factory's documented default GroupId can never work. URI still wins:

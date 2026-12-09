@@ -120,8 +120,8 @@ public sealed class PromptCacheUsageTests(Xunit.Abstractions.ITestOutputHelper o
 
         await host.SendAsync("direct:agent", "go");
 
-        // Читаем у приёмника маршрута, а не у Out исходного обмена: после следующего шага тело и
-        // заголовки уже провернулись в In (тот же приём, что у соседнего EndToEnd_ToolLoop).
+        // Read at the route's receiver, not at the Out of the original exchange: after the next step the body and
+        // headers have already turned over into In (the same approach as the neighbouring EndToEnd_ToolLoop).
         var headers = host.Mock("mock:done").ReceivedExchanges[0].In.Headers;
 
         headers[LlmHeaders.CacheWriteTokens].Should().Be(9000);

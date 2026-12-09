@@ -13,33 +13,42 @@ and what is on the wishlist.** Updated whenever a connector ships or a new one i
 
 ## Current Status
 
-23 connectors shipped.
+31 connector packages ship today, beside the core package and the `redb.Route.Core` bridge to redb.
 
-| Package | Scheme(s) | Status | Tests |
-|---|---|---|---|
-| `redb.Route` (core) | `direct:`, `seda:`, `timer:`, `log:`, `mock:`, `validator:` | ✅ Done | 844 × 3 TFM |
-| `redb.Route.Kafka` | `kafka:` | ✅ Done | 54 × 3 TFM |
-| `redb.Route.RabbitMQ` | `rabbitmq:` | ✅ Done | 48 × 3 TFM |
-| `redb.Route.Redis` | `redis:` | ✅ Done | 134 × 3 TFM |
-| `redb.Route.Amqp` | `amqp:` | ✅ Done | 83 × 3 TFM |
-| `redb.Route.Http` | `http:`, `https:` | ✅ Done | 119 × 3 TFM |
-| `redb.Route.Tcp` | `tcp:` | ✅ Done | 89 × 3 TFM |
-| `redb.Route.WebSocket` | `ws:`, `wss:` | ✅ Done | 79 × 3 TFM |
-| `redb.Route.Grpc` | `grpc:` | ✅ Done | 64 × 3 TFM |
-| `redb.Route.File` | `file:` | ✅ Done | 104 × 3 TFM |
-| `redb.Route.Ftp` | `ftp:`, `ftps:` | ✅ Done | 121 × 3 TFM |
-| `redb.Route.Sftp` | `sftp:` | ✅ Done | 180 × 3 TFM |
-| `redb.Route.Mail` | `smtp:`, `pop3:`, `imap:` | ✅ Done | 95 × 3 TFM |
-| `redb.Route.Quartz` | `quartz:` | ✅ Done | 62 × 3 TFM |
-| `redb.Route.IbmMq` | `wmq:` | ✅ Done | 99 × 3 TFM |
-| `redb.Route.Ldap` | `ldap:` | ✅ Done | 118 × 3 TFM |
-| `redb.Route.MqttNet` | `mqtt:`, `mqtts:` | ✅ Done | 169 × 3 TFM |
-| `redb.Route.SignalR` | `signalr:` | ✅ Done | 84 × 3 TFM |
-| `redb.Route.AzureServiceBus` | `asb:` | ✅ Done | 58 × 3 TFM |
-| `redb.Route.S3` | `s3:` | ✅ Done | 69 × 3 TFM |
-| `redb.Route.Elasticsearch` | `elasticsearch:` | ✅ Done | 48 × 3 TFM |
-| `redb.Route.Firebase` | `fcm:` | ✅ Done | 127 × 3 TFM |
-| `redb.Route.Sql` | `sql:` | ✅ Done | 295 × 3 TFM |
+| Package | Scheme(s) | Status |
+|---|---|---|
+| `redb.Route` (core) | `direct:`, `direct-vm:`, `vm:`, `seda:`, `timer:`, `log:`, `mock:`, `bean:`, `controlbus:`, `validator:`, `xslt:` | ✅ Done |
+| `redb.Route.Kafka` | `kafka:` | ✅ Done |
+| `redb.Route.RabbitMQ` | `rabbitmq:` | ✅ Done |
+| `redb.Route.Redis` | `redis:` | ✅ Done |
+| `redb.Route.Amqp` | `amqp:` | ✅ Done |
+| `redb.Route.IbmMq` | `wmq:` | ✅ Done |
+| `redb.Route.MqttNet` | `mqtt:` (TLS with `useTls`) | ✅ Done |
+| `redb.Route.AzureServiceBus` | `asb:` | ✅ Done |
+| `redb.Route.Sqs` | `sqs:`, `sns:` | ✅ Done |
+| `redb.Route.Http` | `http:`, `https:` | ✅ Done |
+| `redb.Route.Tcp` | `tcp:` | ✅ Done |
+| `redb.Route.WebSocket` | `ws:`, `wss:` | ✅ Done |
+| `redb.Route.Grpc` | `grpc:` | ✅ Done |
+| `redb.Route.SignalR` | `signalr:` | ✅ Done |
+| `redb.Route.Soap` | `soap:`, `soaps:` | ✅ Done |
+| `redb.Route.As2` | `as2:`, `as2s:` | ✅ Done |
+| `redb.Route.As4` | `as4:`, `as4s:` | ✅ Done |
+| `redb.Route.File` | `file:` | ✅ Done |
+| `redb.Route.Ftp` | `ftp:` (FTPS with `useFtps`) | ✅ Done |
+| `redb.Route.Sftp` | `sftp:` | ✅ Done |
+| `redb.Route.S3` | `s3:` | ✅ Done |
+| `redb.Route.Mail` | `smtp:`, `pop3:`, `imap:` | ✅ Done |
+| `redb.Route.Ldap` | `ldap:` | ✅ Done |
+| `redb.Route.Firebase` | `fcm:`, `fstore:`, `fbstorage:` | ✅ Done |
+| `redb.Route.Telegram` | `telegram:` | ✅ Done |
+| `redb.Route.Sql` | `sql:` | ✅ Done |
+| `redb.Route.Elasticsearch` | `elasticsearch:`, `es:` | ✅ Done |
+| `redb.Route.Cache` | `cache:` | ✅ Done |
+| `redb.Route.Quartz` | `cron:`, `qtimer:` | ✅ Done |
+| `redb.Route.Exec` | `exec:` | ✅ Done |
+| `redb.Route.Llm` | `llm:`, `embed:`, `knowledge:`, `stt:` | ✅ Done |
+| `redb.Route.Llm.Mcp` | `mcp:` | ✅ Done |
 
 ---
 
@@ -80,6 +89,12 @@ and what is on the wishlist.** Updated whenever a connector ships or a new one i
 - **Scheme:** `amqp:`
 - **Dependencies:** `AMQPNetLite.Core`
 - Generic AMQP 1.0 (works against Azure Service Bus, ActiveMQ Artemis, Solace, etc.). Use `redb.Route.AzureServiceBus` for Azure-native features (sessions, dead-letter mgmt).
+
+#### `redb.Route.Sqs` — Amazon SQS and SNS ✅
+- **Scheme:** `sqs:`, `sns:`
+- **Dependencies:** `AWSSDK.SQS`, `AWSSDK.SimpleNotificationService`
+- **Producer/Consumer:** SQS send (single and list bodies) and receive; SNS publish
+- **Key features:** FIFO queues and topics, message attributes ↔ headers, redelivery after the visibility timeout and its extension for long handlers, batch mode, SNS-to-SQS subscription, LocalStack endpoints
 
 ---
 
@@ -122,12 +137,31 @@ and what is on the wishlist.** Updated whenever a connector ships or a new one i
 - **Scheme:** `tcp:`
 - **Dependencies:** 0 (BCL `System.Net.Sockets`)
 - **Producer:** TCP client. **Consumer:** TCP server.
-- **Key features:** framing codecs (`LineDelimited`, `LengthPrefix`, `Raw`, `FixedLength`), `maxConnections`, `keepAlive`, `idleTimeout`, custom `ICodec`
+- **Key features:** framing (`Raw`, text lines, length-prefixed), `maxConnections`, `keepAlive`, `idleTimeout`
 - **DSL example:**
 ```csharp
 .From("tcp:0.0.0.0:9000?lengthPrefixed=true&maxConnections=100")
 .To("tcp:192.0.2.10:9000?textLine=true")
 ```
+
+---
+
+### Web Services & B2B
+
+#### `redb.Route.Soap` — SOAP / WSDL ✅
+- **Scheme:** `soap:`, `soaps:`
+- **Producer:** call SOAP services. **Consumer:** host SOAP endpoints.
+- **Key features:** SOAP 1.1 / 1.2, faults, header planes, WS-Security (UsernameToken, XML Signature, XML Encryption), MTOM
+
+#### `redb.Route.As2` — AS2 (RFC 4130) ✅
+- **Scheme:** `as2:`, `as2s:`
+- **Dependencies:** `MimeKit`
+- **Producer/Consumer:** send and receive signed and encrypted S/MIME business documents with MDN receipts
+
+#### `redb.Route.As4` — AS4 (OASIS ebMS 3.0) ✅
+- **Scheme:** `as4:`, `as4s:`
+- **Dependencies:** `MimeKit`, `BouncyCastle.Cryptography`
+- **Producer/Consumer:** the eDelivery AS4 common profile, one-way and two-way push: signed and encrypted user messages answered with signed receipts
 
 ---
 
@@ -146,7 +180,7 @@ and what is on the wishlist.** Updated whenever a connector ships or a new one i
 ```
 
 #### `redb.Route.Ftp` — FTP / FTPS ✅
-- **Scheme:** `ftp:`, `ftps:`
+- **Scheme:** `ftp:` (FTPS with `useFtps=true`)
 - **Dependencies:** `FluentFTP`
 - Same option surface as File (`include`, `exclude`, `moveTo`, `delete`, `noop`, `idempotent`, `tempPrefix`).
 - **Key features:** active/passive mode, binary/ascii, explicit/implicit TLS (FTPS), client certificates, recursive listing
@@ -191,18 +225,26 @@ and what is on the wishlist.** Updated whenever a connector ships or a new one i
 - **Consumer:** poll for changes (changelog or full-diff)
 - **Key features:** simple bind + SASL (GSSAPI / DIGEST-MD5), StartTLS, paged search, referrals, attribute mapping ↔ exchange headers
 
-#### `redb.Route.Firebase` — Firebase Cloud Messaging ✅
-- **Scheme:** `fcm:`
-- **Dependencies:** `FirebaseAdmin`
-- **Producer:** send push notifications to devices / topics / condition expressions
-- **Key features:** Android / iOS / Web payloads, topic management (subscribe/unsubscribe), batch send (multicast), data + notification payloads, dry-run
+#### `redb.Route.Firebase` — Firebase: Cloud Messaging, Firestore, Cloud Storage ✅
+- **Scheme:** `fcm:` (Cloud Messaging), `fstore:` (Firestore), `fbstorage:` (Cloud Storage)
+- **Dependencies:** `FirebaseAdmin`, `Google.Cloud.Firestore`, `Google.Cloud.Storage.V1`
+- **Cloud Messaging producer:** push notifications to devices / topics / condition expressions; Android / iOS / Web payloads, topic management, multicast, dry-run
+- **Firestore:** CRUD, queries and batch writes (producer); realtime snapshot listener (consumer)
+- **Cloud Storage:** upload, download, delete, copy, list, metadata
+
+#### `redb.Route.Telegram` — Telegram Bot API ✅
+- **Scheme:** `telegram:`
+- **Dependencies:** `Telegram.Bot`
+- **Producer:** send, reply to, edit and delete messages, documents and photos; answer callback queries
+- **Consumer:** long polling or webhook
+- **Key features:** inline and reply keyboards, Mini App data, attachment download, rate-limit (HTTP 429) handling
 
 ---
 
 ### IoT & Enterprise Messaging
 
 #### `redb.Route.MqttNet` — MQTT 3.1 / 3.1.1 / 5.0 ✅
-- **Scheme:** `mqtt:`, `mqtts:`
+- **Scheme:** `mqtt:` (TLS with `useTls=true`)
 - **Dependencies:** `MQTTnet`
 - **Producer:** publish to topic. **Consumer:** subscribe with QoS 0/1/2.
 - **Key features:** TLS + client certs, last-will-and-testament, retained messages, MQTT 5 user properties ↔ exchange headers, shared subscriptions, session persistence
@@ -248,7 +290,7 @@ and what is on the wishlist.** Updated whenever a connector ships or a new one i
 ```
 
 #### `redb.Route.Elasticsearch` — Elasticsearch / OpenSearch ✅
-- **Scheme:** `elasticsearch:`
+- **Scheme:** `elasticsearch:`, `es:`
 - **Dependencies:** `Elastic.Clients.Elasticsearch`
 - **Producer:** index / update / delete documents, bulk operations
 - **Consumer:** scroll / search-after polling
@@ -259,7 +301,7 @@ and what is on the wishlist.** Updated whenever a connector ships or a new one i
 ### Scheduling & Bridges
 
 #### `redb.Route.Quartz` — Quartz.NET scheduler ✅
-- **Scheme:** `quartz:`
+- **Scheme:** `cron:` (cron expressions), `qtimer:` (interval timers)
 - **Dependencies:** `Quartz`
 - **Consumer only:** trigger a route on a cron schedule / interval
 - **Key features:** cron expressions, misfire instructions, named scheduler reuse, clustered scheduler (via Quartz JobStore)
@@ -268,6 +310,27 @@ and what is on the wishlist.** Updated whenever a connector ships or a new one i
 - **Dependencies:** `redb.Route` + `redb.Core`
 - **Extension methods** to access `IRedbService` from a route pipeline
 - **RedbIdempotentRepository** — `IIdempotentRepository` backed by `redb.Core` (typed `IdempotentEntryProps` object, no raw SQL)
+
+#### `redb.Route.Cache` — cache as a route step ✅
+- **Scheme:** `cache:`
+- **Dependencies:** `Microsoft.Extensions.Caching.Memory`
+- Get, put, remove and clear over `IMemoryCache` (in process) or any `IDistributedCache` registered in DI (Redis, SQL Server, …)
+
+#### `redb.Route.Exec` — run processes ✅
+- **Scheme:** `exec:`
+- Run a command as a route step or on a fixed schedule, with an allowlist, working directory and environment overrides, and timeouts
+
+---
+
+### AI
+
+#### `redb.Route.Llm` — language models as endpoints ✅
+- **Scheme:** `llm:`, `embed:` (embeddings), `knowledge:` (retrieval), `stt:` (speech to text)
+- A model is an addressable endpoint like any broker: prompts in, completions out; routes marked with `.AsLlmTool("name")` become tools the model can call
+
+#### `redb.Route.Llm.Mcp` — Model Context Protocol client ✅
+- **Scheme:** `mcp:` (`mcp://server/tool` calls a tool)
+- Starts or connects to MCP servers (stdio, HTTP + SSE), discovers their tools and offers them to `redb.Route.Llm`
 
 ---
 
@@ -310,16 +373,28 @@ and what is on the wishlist.** Updated whenever a connector ships or a new one i
 | 3 | `redb.Route.Elasticsearch` | Elastic.Clients.Elasticsearch | ✅ Done |
 | 4 | `redb.Route.Firebase` | FirebaseAdmin | ✅ Done |
 
-### Phase 4 — Planned
+### Phase 4 — Protocols, B2B and AI (✅ Complete)
 
-Grouped by ecosystem. Order within a group reflects current priority.
+| # | Package | Dependencies | Status |
+|---|---|---|---|
+| 1 | `redb.Route.Sqs` (`sqs:`, `sns:`) | AWSSDK.SQS, AWSSDK.SimpleNotificationService | ✅ Done |
+| 2 | `redb.Route.Telegram` | Telegram.Bot | ✅ Done |
+| 3 | `redb.Route.Soap` | 0 (BCL) | ✅ Done |
+| 4 | `redb.Route.As2` | MimeKit | ✅ Done |
+| 5 | `redb.Route.As4` | MimeKit, BouncyCastle.Cryptography | ✅ Done |
+| 6 | `redb.Route.Cache` | Microsoft.Extensions.Caching.Memory | ✅ Done |
+| 7 | `redb.Route.Exec` | 0 (BCL) | ✅ Done |
+| 8 | `redb.Route.Llm` | redb.Route.Llm.Abstractions, redb.Route.Core | ✅ Done |
+| 9 | `redb.Route.Llm.Mcp` | redb.Route.Llm.Abstractions | ✅ Done |
+
+### Phase 5 — Planned
+
+No dates or versions are promised; order within a group reflects current priority.
 
 #### AWS
 
 | Package | Dependencies | Notes |
 |---|---|---|
-| `redb.Route.Sqs` | AWSSDK.SQS | Queue messaging — pairs with `redb.Route.S3` for S3-event-driven pipelines |
-| `redb.Route.Sns` | AWSSDK.SimpleNotificationService | Fan-out pub/sub: SMS / email / HTTP delivery |
 | `redb.Route.Dynamodb` | AWSSDK.DynamoDBv2 | Key-value / document store + DynamoDB Streams consumer |
 
 #### Azure
@@ -352,7 +427,6 @@ Grouped by ecosystem. Order within a group reflects current priority.
 | Package | Dependencies | Notes |
 |---|---|---|
 | `redb.Route.Saga` | (in-house) | Saga / Compensation orchestration on top of routes |
-| `redb.Route.Telegram` | Telegram.Bot | Telegram Bot API — Producer (sendMessage) + Consumer (long-poll / webhook) |
 | `redb.Route.Slack` | Slack.NetStandard | Slack incoming / outgoing webhooks + Events API consumer |
 | `redb.Route.Twilio` | Twilio | SMS / WhatsApp / Voice |
 | `redb.Route.S7` | S7NetPlus | Siemens S7 PLC — industrial automation read / write |

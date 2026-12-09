@@ -3,8 +3,8 @@ using System.Xml.Linq;
 namespace redb.Route.Soap;
 
 /// <summary>
-/// WS-Security helpers. Ф4a: UsernameToken (pure XML, common and interoperable). XML-Signature and
-/// XML-Encryption of the envelope (BinarySecurityToken / EncryptedData, full WSS policy) are Ф4b — a
+/// WS-Security helpers: UsernameToken (pure XML, common and interoperable). XML-Signature and
+/// XML-Encryption of the envelope (BinarySecurityToken / EncryptedData, full WSS policy) are a
 /// dedicated effort validated against a real stack, using <c>System.Security.Cryptography.Xml</c>.
 /// </summary>
 internal static class SoapSecurity

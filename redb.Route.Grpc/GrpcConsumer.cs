@@ -76,7 +76,7 @@ public class GrpcConsumer : IConsumer
         var host = _options.Host;
         var port = _options.Port;
 
-        // Решение В-3б плана лимитов: the admission limit counts UNARY calls only — a long-lived
+        // The admission limit counts UNARY calls only — a long-lived
         // stream would hold a permit forever, and shed health probes would flap orchestrators.
         _registration = RegisterRoute(_options.MethodPath, http => HandleRequest(http, _options.Streaming),
             limited: !_options.Streaming);

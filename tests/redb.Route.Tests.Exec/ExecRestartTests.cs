@@ -34,11 +34,11 @@ public sealed class ExecRestartTests
             .Process(_ => Interlocked.Increment(ref ticks)));
 
         await ctx.Start();
-        await WaitForAsync(() => Volatile.Read(ref ticks) >= 1, "exec по расписанию запускает команду");
+        await WaitForAsync(() => Volatile.Read(ref ticks) >= 1, "scheduled exec runs the command");
 
         await ctx.Stop();
         var before = Volatile.Read(ref ticks);
         await ctx.Start();
-        await WaitForAsync(() => Volatile.Read(ref ticks) > before, "exec после рестарта снова запускает команду");
+        await WaitForAsync(() => Volatile.Read(ref ticks) > before, "exec runs the command again after a restart");
     }
 }

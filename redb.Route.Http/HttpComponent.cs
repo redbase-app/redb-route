@@ -74,7 +74,7 @@ public class HttpComponent : ComponentBase
         // Username/Password when AuthScheme=Basic.
         if (!string.IsNullOrEmpty(options.ConnectionFactory))
         {
-            // A set-but-unknown name fails loud -- never a silent fallback to URI params (Ф11 Ж-1).
+            // A set-but-unknown name fails loud -- never a silent fallback to URI params.
             var factory = Context.GetRequiredFromRegistry<HttpConnectionFactory>(options.ConnectionFactory);
             factory.ApplyTo(options, uri);
         }

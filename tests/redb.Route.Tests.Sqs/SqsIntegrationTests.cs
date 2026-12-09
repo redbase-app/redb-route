@@ -277,7 +277,7 @@ public sealed class SqsIntegrationTests
             received.First().Should().Contain("via-sns");
             // Ownership audit: a hand-built publish moves nothing into MessagesOut - the core
             // (ToProcessor / the template) owns it; self-recording doubled routed sends.
-            snsEndpoint.MessagesOut.Should().Be(0, "MessagesOut пишет ядро");
+            snsEndpoint.MessagesOut.Should().Be(0, "MessagesOut is written by the core");
             await producer.Stop();
         }
         finally { await consumer.Stop(); }
@@ -452,11 +452,11 @@ public sealed class SqsIntegrationTests
             await producer.Start();
             await producer.Process(new Exchange(new Message("owned")));
             await Task.WhenAny(done.Task, Task.Delay(15_000));
-            done.Task.IsCompleted.Should().BeTrue("сообщение должно дойти");
+            done.Task.IsCompleted.Should().BeTrue("the message must arrive");
             await producer.Stop();
 
-            producerEndpoint.MessagesOut.Should().Be(0, "MessagesOut пишет ядро, самозапись задваивала в маршруте");
-            consumerEndpoint.MessagesIn.Should().Be(0, "MessagesIn пишет StatisticsProcessor вокруг From()");
+            producerEndpoint.MessagesOut.Should().Be(0, "MessagesOut is written by the core, the own write doubled it in the route");
+            consumerEndpoint.MessagesIn.Should().Be(0, "MessagesIn is written by StatisticsProcessor around From()");
         }
         finally { await consumer.Stop(); }
     }

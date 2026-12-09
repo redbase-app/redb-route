@@ -101,7 +101,7 @@ public sealed partial class RabbitMQConsumer
     private async Task BatchWorkerAsync(BatchOptions batch, IChannel channel, CancellationToken stop)
     {
         var settlement = new RabbitBatchSettlement(this, channel);
-        var dispatcher = new BatchDispatcher<BasicDeliverEventArgs>(_processor, settlement, ToMessage,
+        var dispatcher = new BatchDispatcher<BasicDeliverEventArgs>(Processor, settlement, ToMessage,
             _endpoint.ScopeFactory, [RmqHeaders.Exchange, RmqHeaders.RoutingKey]);
         var collector = new BatchCollector<BasicDeliverEventArgs>(batch, ReceiveAsync);
 
@@ -126,12 +126,13 @@ public sealed partial class RabbitMQConsumer
                 return;
             }
 
-            _drain.Increment();
+            using var inWork = TrackInflight();
+            var token = ProcessingToken;
             try
             {
-                await RunBatchAsync(dispatcher, settlement, collected.Items, _drain.ProcessingToken).ConfigureAwait(false);
+                await RunBatchAsync(dispatcher, settlement, collected.Items, token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException ex) when (IsOurStop(ex, _drain.ProcessingToken))
+            catch (OperationCanceledException ex) when (IsOwnStop(ex, token))
             {
                 return;
             }
@@ -139,10 +140,6 @@ public sealed partial class RabbitMQConsumer
             {
                 _endpoint.RecordError(ex);
                 _logger?.LogError(ex, "RabbitMQ batch failed to settle on queue {Queue}", _actualQueueName);
-            }
-            finally
-            {
-                _drain.Decrement();
             }
         }
     }

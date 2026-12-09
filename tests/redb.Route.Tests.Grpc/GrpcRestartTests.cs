@@ -27,7 +27,7 @@ public sealed class GrpcRestartTests
             await producer.Start();
             var exchange = new Exchange(new Message(body));
             await producer.Process(exchange);
-            exchange.Exception.Should().BeNull("gRPC-вызов после рестарта доходит");
+            exchange.Exception.Should().BeNull("a gRPC call after a restart arrives");
             var reply = (exchange.HasOut ? exchange.Out! : exchange.In).Body;
             Text(reply).Should().Be($"re:{body}");
         }

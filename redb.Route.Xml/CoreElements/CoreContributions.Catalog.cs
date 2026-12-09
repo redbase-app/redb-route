@@ -15,7 +15,7 @@ namespace redb.Route.Xml.CoreElements;
 
 internal static partial class CoreContributions
 {
-    /// <summary>The rest of the Ф0 §4 catalog — same registry, same facade-over-one-verb rule.</summary>
+    /// <summary>The rest of the catalog — same registry, same facade-over-one-verb rule.</summary>
     private static IXmlElementContribution[] Catalog() =>
     [
         // ── leaves ──────────────────────────────────────────────────────────
@@ -86,7 +86,7 @@ internal static partial class CoreContributions
         Step("xslt", (e, cur, ctx) =>
         {
             // The stylesheet path resolves at runtime through the route resource resolver,
-            // so the file form passes the reference through untouched (Ф1.4).
+            // so the file form passes the reference through untouched.
             var file = ctx.Attr(e, "file");
             var content = ElementText(e);
             if ((file is null) == (content is null))
@@ -126,7 +126,7 @@ internal static partial class CoreContributions
                 string contentType => cur.Unmarshal(contentType, target),
                 IMessageSerializer instance => cur.Unmarshal(instance, target),
                 // No format and no type: dispatch by the message ContentType — the generic
-                // Unmarshal<T>() closed over the declared target (cold path, Ф2 §3.5).
+                // Unmarshal<T>() closed over the declared target (cold path).
                 ContentTypeDispatch => (IRouteDefinition)typeof(IRouteDefinition)
                     .GetMethods()
                     .First(m => m.Name == nameof(IRouteDefinition.Unmarshal)
@@ -551,8 +551,8 @@ internal static partial class CoreContributions
             if (typeName is null) return cur;
             var type = ResolveType(typeName, e, ctx);
             if (type is null) return cur;
-            // A typed section, not a closable scope (Ф1.3): the children belong to the section,
-            // the siblings continue on the parent — which is exactly XML nesting (Р22).
+            // A typed section, not a closable scope: the children belong to the section,
+            // the siblings continue on the parent — which is exactly XML nesting.
             var section = cur.OfType(type);
             ctx.ParseSteps(e, section);
             return cur;
@@ -606,7 +606,7 @@ internal static partial class CoreContributions
             });
         }),
 
-        // These four exist at two levels (Ф0 §4.2): on a route here, and on <routes> for every
+        // These four exist at two levels: on a route here, and on <routes> for every
         // route of the file — the loader reuses the same Configure* helpers, no second copy.
         Scope("onException", (e, cur, ctx) =>
         {
@@ -930,7 +930,7 @@ internal static partial class CoreContributions
 
     /// <summary>
     /// A childless <c>&lt;when expr=…/&gt;</c> inside intercepts and onCompletion is the scope's
-    /// condition, not a step (Ф0 §4.2); with children it would be ambiguous and is refused.
+    /// condition, not a step; with children it would be ambiguous and is refused.
     /// </summary>
     private static bool IsConditionChild(XElement child, XmlParseContext ctx, out string? condition)
     {
@@ -1009,7 +1009,7 @@ internal static partial class CoreContributions
         return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }
 
-    /// <summary>Р5.2: the file attribute or inline content, not both; files load through the route resource resolver.</summary>
+    /// <summary>The file attribute or inline content, not both; files load through the route resource resolver.</summary>
     private static string? FileOrContent(XElement e, XmlParseContext ctx, string what)
     {
         var file = ctx.Attr(e, "file");

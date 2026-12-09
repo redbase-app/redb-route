@@ -4,7 +4,7 @@ using redb.Route.Soap;
 namespace redb.Route.Tests.Soap;
 
 /// <summary>
-/// Ф8-lite (offline, no vulnerable dependency): robustness against the wire formats real SOAP stacks
+/// Offline interop (no vulnerable dependency): robustness against the wire formats real SOAP stacks
 /// (WCF/CXF) actually emit — arbitrary namespace prefixes, WS-Addressing headers with mustUnderstand,
 /// SOAP 1.2 faults. Our parser is namespace-driven, so prefixes must not matter. Live interop against an
 /// independent stack (Java CXF in Docker) is the remaining net-gated step; see the plan.

@@ -118,7 +118,7 @@ public sealed class CancellationStatisticsTests
 
         var target = Stats(context, "direct:coop-target");
         target.Errors.Should().Be(0, "neither leg failed; the caller cancelled both");
-        target.Cancelled.Should().Be(2, "ровно две ноги, как у ошибок: отмена отправки + отмена пайплайна");
+        target.Cancelled.Should().Be(2, "exactly two legs, as with errors: the send cancellation + the pipeline cancellation");
 
         var outer = Stats(context, "direct:outer");
         outer.Errors.Should().Be(0);
@@ -172,7 +172,7 @@ public sealed class CancellationStatisticsTests
         await act.Should().ThrowAsync<OperationCanceledException>();
 
         listener.Received.Should().Be(1);
-        listener.Failed.Should().Be(0, "клиентская отмена — не отказ маршрута, NotifyBuilder не должен считать её failure");
+        listener.Failed.Should().Be(0, "a client cancellation is not a route failure, NotifyBuilder must not count it as a failure");
         listener.Completed.Should().Be(0);
     }
 

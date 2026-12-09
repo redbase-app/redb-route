@@ -6,7 +6,7 @@ namespace redb.Route.Tests.Http;
 
 /// <summary>
 /// What crosses an HTTP request and its response today, all four points: pinned before the header filter strategy
-/// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md) takes the rule over, so the transport's default keeps it exactly.
+/// takes the rule over, so the transport's default keeps it exactly.
 /// <list type="bullet">
 /// <item>producer, request: every exchange header but the control and protocol headers and empty values; <c>skipRequestHeaders=true</c>
 /// sends none;</item>

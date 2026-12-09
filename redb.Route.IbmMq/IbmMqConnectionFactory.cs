@@ -104,7 +104,7 @@ public sealed class IbmMqConnectionFactory
         if (!string.IsNullOrEmpty(SslCipherSpec))
             props[MQC.SSL_CIPHER_SPEC_PROPERTY] = SslCipherSpec;
 
-        // Bytes before the SSL secret key is renegotiated - a dead option until часть B.
+        // Bytes before the SSL secret key is renegotiated - a dead option until the options sweep.
         if (SslKeyResetCount > 0)
             props[MQC.SSL_RESET_COUNT_PROPERTY] = SslKeyResetCount;
 

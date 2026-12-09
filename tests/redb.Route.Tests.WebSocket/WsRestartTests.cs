@@ -46,6 +46,6 @@ public sealed class WsRestartTests : IAsyncLifetime
 
         await _ctx.Stop();
         await _ctx.Start();
-        (await EchoAsync(port, "second")).Should().Be("echo:second", "WebSocket-приёмник после рестарта отвечает");
+        (await EchoAsync(port, "second")).Should().Be("echo:second", "the WebSocket receiver replies after a restart");
     }
 }

@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.Firebase.Integration;
 
 /// <summary>
-/// Wave А4 of docs/V4/11-FIREBASE.md: a faulted Firestore listener must not kill the
+/// A faulted Firestore listener must not kill the
 /// consumer silently — the error is recorded on the endpoint and the subscription is
 /// re-created. The fault is injected through the <c>SnapshotInterceptor</c> test seam
 /// (a throw from the snapshot callback faults <c>ListenerTask</c> in the SDK).
@@ -72,10 +72,10 @@ public sealed class FirestoreListenerRecoveryTests : IAsyncLifetime
         var ok = await Task.WhenAny(delivered.Task, Task.Delay(15_000)) == delivered.Task;
         await consumer.Stop();
 
-        ok.Should().BeTrue("после падения листенера консьюмер обязан переподписаться и доставить документ");
+        ok.Should().BeTrue("after the listener fails the consumer must subscribe again and deliver the document");
         received.Should().Contain("doc1");
         ((IEndpointStatistics)endpoint).Errors.Should().BeGreaterThanOrEqualTo(1,
-            "падение листенера обязано быть зафиксировано в статистике эндпоинта");
+            "the listener failure must be recorded in the endpoint statistics");
         _output.WriteLine($"Recovered after fault; errors={((IEndpointStatistics)endpoint).Errors}");
     }
 

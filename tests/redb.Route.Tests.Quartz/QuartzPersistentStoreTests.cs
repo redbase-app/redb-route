@@ -74,6 +74,38 @@ public sealed class QuartzPersistentStoreTests : IClassFixture<PostgresQuartzSto
     }
 
     [Fact]
+    public async Task AnOperatorsPause_SurvivesARestartOfTheRoute()
+    {
+        var scheduler = await _store.NewScheduler();
+        try
+        {
+            var fires = 0;
+            await using var ctx = new RouteContext();
+            ctx.AddService(typeof(IScheduler), scheduler);
+            ctx.AddComponent(new QuartzTimerComponent());
+            ctx.AddRoutes(r => r.From("qtimer://pg-held?period=200").RouteId("pg-held")
+                .Process(_ => Interlocked.Increment(ref fires)));
+            await ctx.Start();
+            await WaitFor(() => Volatile.Read(ref fires) >= 1);
+
+            // The operator pauses the job on the shared store (a host's panel, CLI or API); the route restarts.
+            await scheduler.PauseJob(new JobKey("pg-held", "redb"));
+            await ctx.StopRoute("pg-held");
+            await ctx.StartRoute("pg-held");
+
+            (await scheduler.GetTriggerState(new TriggerKey("pg-held", "redb"))).Should().Be(TriggerState.Paused,
+                "a restart of the route on a node is not a decision to resume the schedule the store shares");
+            var before = Volatile.Read(ref fires);
+            await Task.Delay(1500);
+            Volatile.Read(ref fires).Should().Be(before, "a paused job does not fire");
+        }
+        finally
+        {
+            await scheduler.Shutdown(waitForJobsToComplete: false);
+        }
+    }
+
+    [Fact]
     public async Task AFireWithoutItsConsumerOnThisNode_IsSkipped_NotDeleted()
     {
         var scheduler = await _store.NewScheduler();

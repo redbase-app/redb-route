@@ -5,7 +5,7 @@ using redb.Route.Xml;
 namespace redb.Route.Tests.Xml.Examples;
 
 /// <summary>
-/// Route-XML Ф3 §4: every shipped example loads through the real loader (stub schemes, mapped
+/// Every shipped example loads through the real loader (stub schemes, mapped
 /// bean types, the examples directory as the resource root) and its description matches the
 /// committed golden file. A golden is NEVER updated to make a test green: a diff means either
 /// an intended semantic change (explained in the commit) or a parser regression. Regenerate

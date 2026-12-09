@@ -11,7 +11,7 @@ using static redb.Route.Tests.As2.As2TestKit;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// Bounds and lifecycle (REVIEW-2026-09-28 R4, R13, R14): a request or response larger than the endpoint allows is
+/// Bounds and lifecycle: a request or response larger than the endpoint allows is
 /// refused before it is buffered, and the MDN receiver drains, traces and labels its exchanges as the message
 /// receiver does.
 /// </summary>
@@ -35,6 +35,9 @@ public class As2LimitsTests
 
         response.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
         routed.Should().Be(0);
+        ((redb.Route.Abstractions.IEndpointStatistics)context.GetEndpoint(
+                As2Dsl.Receive("/in").Host("127.0.0.1").Port(port).ConnectionFactory("recv").MaxRequestBodySize(4096)))
+            .LastErrorMessage.Should().Contain("maxRequestBodySize", "the dashboard shows why the request was refused");
     }
 
     [Fact]
@@ -161,6 +164,9 @@ public class As2LimitsTests
 
         response.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
         routed.Should().Be(0);
+        ((redb.Route.Abstractions.IEndpointStatistics)context.GetEndpoint(
+                As2Dsl.ReceiveMdn("/mdn").Host("127.0.0.1").Port(port).ConnectionFactory("them").MaxRequestBodySize(4096)))
+            .LastErrorMessage.Should().Contain("maxRequestBodySize", "the dashboard shows why the receipt was refused");
     }
 
     [Fact]

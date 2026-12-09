@@ -70,7 +70,7 @@ internal sealed class ElasticsearchConsumer : DrainableConsumer
             catch (Exception ex)
             {
                 Logger?.LogError(ex, "Elasticsearch consumer poll error on index {Index}", _endpoint.IndexName);
-                _endpoint.RecordError();
+                _endpoint.RecordError(ex);
             }
 
             try
@@ -200,7 +200,7 @@ internal sealed class ElasticsearchConsumer : DrainableConsumer
             // Create exchange with document body
             var bodyJson = hit.Source?.ToJsonString() ?? "{}";
             var message = new Message { Body = bodyJson, ContentType = "application/json" };
-            var exchange = new Exchange(message);
+            var exchange = Exchange.Create(message, _endpoint.ScopeFactory);
 
             // Set headers
             var headers = exchange.In.Headers;

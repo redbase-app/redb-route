@@ -10,8 +10,8 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.S3;
 
 /// <summary>
-/// Failure semantics of the S3 polling consumer against MinIO (:9000) — Ф11 волна S-А,
-/// findings S-1..S-4 of docs/V4/REVIEW-S3.md: a failed exchange must never lose the object
+/// Failure semantics of the S3 polling consumer against MinIO (:9000) —
+/// findings S-1..S-4 of the S3 review: a failed exchange must never lose the object
 /// (S-1); the idempotent mark must be written after success, never at filter time — objects
 /// beyond MaxMessagesPerPoll and failed objects must be re-offered (S-2); exchanges must
 /// carry the endpoint's ScopeFactory so per-exchange DI scopes work (S-4).
@@ -69,7 +69,7 @@ public sealed class S3ConsumerFailureTests : IAsyncLifetime
         await consumer.Stop();
 
         (await ObjectExists(prefix + "victim.txt")).Should().BeTrue(
-            "объект с упавшей обработкой не имеет права быть удалённым");
+            "an object whose processing failed must not be deleted");
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class S3ConsumerFailureTests : IAsyncLifetime
         await consumer.Stop();
 
         all.Should().BeTrue(
-            "объекты сверх MaxMessagesPerPoll не имеют права помечаться «seen» на этапе фильтра");
+            "objects over MaxMessagesPerPoll must not be marked \"seen\" at the filter stage");
         processor.DistinctKeys.Should().Be(15);
         _output.WriteLine($"Processed {processor.DistinctKeys} distinct keys");
     }
@@ -154,7 +154,7 @@ public sealed class S3ConsumerFailureTests : IAsyncLifetime
         var ok = await Task.WhenAny(processor.FirstSuccess.Task, Task.Delay(8000)) == processor.FirstSuccess.Task;
         await consumer.Stop();
 
-        ok.Should().BeTrue("упавший объект не должен быть помечен «seen» и обязан быть доставлен повторно");
+        ok.Should().BeTrue("a failed object must not be marked \"seen\" and must be delivered again");
         processor.TotalAttempts.Should().BeGreaterThanOrEqualTo(2);
     }
 
@@ -181,7 +181,7 @@ public sealed class S3ConsumerFailureTests : IAsyncLifetime
 
         seen.Should().BeTrue();
         processor.HadServiceProvider.Should().BeTrue(
-            "exchange консьюмера обязан создаваться с ScopeFactory эндпоинта — иначе per-exchange DI-скоупы мертвы");
+            "the consumer's exchange must be created with the endpoint's ScopeFactory - otherwise per-exchange DI scopes are dead");
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -201,7 +201,7 @@ public sealed class S3ConsumerFailureTests : IAsyncLifetime
         var deleted = await WaitUntilAsync(async () => !await ObjectExists(prefix + "victim.txt"), 6000);
         await consumer.Stop();
 
-        deleted.Should().BeTrue("успешно обработанный объект при DeleteAfterRead удаляется");
+        deleted.Should().BeTrue("a successfully processed object is deleted under DeleteAfterRead");
     }
 
     // ═══════════════════════════════════════════════════════════════════

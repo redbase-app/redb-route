@@ -7,8 +7,8 @@ using redb.Route.Xml;
 namespace redb.Route.Tests.Xml;
 
 /// <summary>
-/// Route-XML Ф2, container batch: handlers on &lt;routes&gt; for every route of the file, the
-/// Р21 extension channel exercised from outside the core, expression-escaping equivalence and
+/// Container batch: handlers on &lt;routes&gt; for every route of the file, the
+/// extension channel exercised from outside the core, expression-escaping equivalence and
 /// the glob loading overload.
 /// </summary>
 public class XmlContainerAndLoadingTests : IAsyncLifetime
@@ -115,13 +115,13 @@ public class XmlContainerAndLoadingTests : IAsyncLifetime
             .WithMessage("*skipSendToOriginalEndpoint*only*interceptSendToEndpoint*");
     }
 
-    // ── the Р21 extension channel from outside the core ──────────────────────
+    // ── the extension channel from outside the core ──────────────────────────
 
     private sealed class StampContribution : IXmlElementContribution
     {
         public string Name => "stamp";
         public XmlElementKind Kind => XmlElementKind.Step;
-        // The spec is what admits the attribute past the generated schema (Ф4 §3.4):
+        // The spec is what admits the attribute past the generated schema:
         // an opaque contribution parses, but its attributes fail validation — by design.
         public ElementSpec Spec => ElementSpec.Leaf("stamp", new AttributeSpec("value", AttributeType.String));
         public IRouteDefinition Apply(XElement element, IRouteDefinition current, XmlParseContext context)
@@ -180,7 +180,7 @@ public class XmlContainerAndLoadingTests : IAsyncLifetime
         act.Should().Throw<InvalidOperationException>().WithMessage("*'to' is already registered*");
     }
 
-    // ── expression escaping equivalence (Ф0 §6.2) ────────────────────────────
+    // ── expression escaping equivalence ──────────────────────────────────────
 
     [Fact]
     public async Task EscapedAndBareGreaterThan_AreTheSameExpression()

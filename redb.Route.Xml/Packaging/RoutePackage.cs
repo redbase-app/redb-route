@@ -10,9 +10,9 @@ using redb.Route.Core;
 namespace redb.Route.Xml.Packaging;
 
 /// <summary>
-/// The package manifest (Route-XML Ф5.1): the four fields Tsak modules always had, the three
-/// the XML artifacts add, and the required-configuration-keys manifest (эскиз 11 §1.4 —
-/// every <c>{{key}}</c> without a default; the value legitimately arrives from ANY layer of
+/// The package manifest: the four fields Tsak modules always had, the three
+/// the XML artifacts add, and the required-configuration-keys manifest
+/// (every <c>{{key}}</c> without a default; the value legitimately arrives from ANY layer of
 /// the merged context configuration at deploy time, so packaging records the requirement
 /// instead of demanding a value).
 /// </summary>
@@ -49,9 +49,9 @@ public sealed record PackageResult(
 }
 
 /// <summary>
-/// Builds a route package from a project directory (Route-XML Ф5, the Tsak-independent half):
-/// the Ф5.1 layout — <c>manifest.json</c>, the L4 identity config, the XML artifacts, the
-/// resources — with the Ф5.4 packaging checks run first, so a broken reference is a build
+/// Builds a route package from a project directory (the Tsak-independent half):
+/// the package layout — <c>manifest.json</c>, the L4 identity config, the XML artifacts, the
+/// resources — with the packaging checks run first, so a broken reference is a build
 /// error, never a deployment surprise. The layout is exactly what the Tsak module loader will
 /// consume; nothing here depends on Tsak.
 /// </summary>
@@ -156,7 +156,7 @@ public static partial class RoutePackage
 
     /// <summary>
     /// Runs the packaging checks for a project directory without producing anything — the CI
-    /// gate form (Ф5.4: «без гейта проверки будут пропускаться локально на бегу»).
+    /// gate form (without a gate the checks would be skipped locally in a hurry).
     /// <paramref name="typeResolver"/> — when the built assemblies are at hand (the tool's
     /// <c>--bin</c>) — turns the bean checks DEEP: a renamed type, a non-public type, a typo in
     /// a property or a <c>method=</c> becomes a build error instead of a first-message surprise.
@@ -217,7 +217,7 @@ public static partial class RoutePackage
     }
 
     /// <summary>
-    /// Builds the package: checks first (errors refuse the build), then the Ф5.1 layout in
+    /// Builds the package: checks first (errors refuse the build), then the package layout in
     /// <paramref name="outDir"/>, then the <c>.tpkg</c> zip beside it. Returns the result with
     /// the manifest and every finding.
     /// </summary>
@@ -246,7 +246,7 @@ public static partial class RoutePackage
         File.WriteAllText(Path.Combine(stage, "manifest.json"),
             JsonSerializer.Serialize(manifest, ManifestJson));
 
-        // L4 — the identity stub only (эскиз 11 §1.4: secrets never ride inside the package).
+        // L4 — the identity stub only (secrets never ride inside the package).
         var l4Source = FindPackageConfig(projectDir, name);
         File.WriteAllText(Path.Combine(stage, $"{name}.config.json"),
             l4Source is not null
@@ -330,7 +330,7 @@ public static partial class RoutePackage
             findings.Add(new PackageFinding(true, RoutesDir, "the routes directory is missing — a route package carries at least one .route.xml."));
             return [];
         }
-        // Deterministic ordinal order — the manifest is the explicit, checkable list (Ф5.1).
+        // Deterministic ordinal order — the manifest is the explicit, checkable list.
         return [.. Directory.GetFiles(routesDir, "*.route.xml")
             .Select(f => Path.GetRelativePath(projectDir, f).Replace('\\', '/'))
             .OrderBy(f => f, StringComparer.Ordinal)];
@@ -363,18 +363,25 @@ public static partial class RoutePackage
         };
     }
 
-    // ── Ф5.4 — the packaging checks ─────────────────────────────────────────
+    // ── The packaging checks ────────────────────────────────────────────────
 
     private static readonly Regex Placeholder = new(@"\{\{([^{}:]+)(:[^{}]*)?\}\}", RegexOptions.Compiled);
     private static readonly Regex PasswordLikeOption = new(@"(?i)(password|passwd|pwd|secret)\s*=\s*(?!\{\{|\$\{)[^&\s""']+", RegexOptions.Compiled);
 
     private static readonly Regex BeanMethodOption = new(@"(?i)[?&]method=([A-Za-z0-9_]+)", RegexOptions.Compiled);
 
-    private static readonly Regex LeadingReference = new(@"^#([A-Za-z0-9_.\-]+)", RegexOptions.Compiled);
+    /// <summary>
+    /// Registry names the engine's own packages register at start, so no <c>&lt;bean&gt;</c> declares them: <c>redb</c>, the
+    /// <c>sql:</c> data source of redb.Route.Core (<c>dataSource=redb</c>; <c>dataSource=#redb:orders</c> reads as
+    /// <c>redb</c> by the position rule, and a bare <c>redb:orders</c> is no plain registry name).
+    /// </summary>
+    private static readonly HashSet<string> RegisteredByTheEngine = new(StringComparer.Ordinal) { "redb" };
+
+    private static readonly Regex LeadingReference =new(@"^#([A-Za-z0-9_.\-]+)", RegexOptions.Compiled);
     private static readonly Regex UriScheme = new(@"^[A-Za-z][A-Za-z0-9+.\-]*:(//)?", RegexOptions.Compiled);
 
     /// <summary>
-    /// Registry references by POSITION (Ф0 §2.1: a reference is a value that STARTS with '#'):
+    /// Registry references by POSITION (a reference is a value that STARTS with '#'):
     /// the whole attribute value, the path right after the scheme (<c>bean:#x</c>) and every URI
     /// option value (<c>dataSource=#main-db</c>). A '#' anywhere else is text — the sql parameter
     /// <c>:#name</c> must not read as a dangling bean.
@@ -506,12 +513,13 @@ public static partial class RoutePackage
                 foreach (var attribute in element.Attributes())
                     markedReferences.CheckAttribute(file, element, attribute);
 
-        // The registry is one per context (Ф0 §2.1), so a #name may be declared in ANY artifact
+        // The registry is one per context, so a #name may be declared in ANY artifact
         // of the package; what remains unresolved is either external (module code) — a warning —
-        // or a typo. Without the module's code we cannot tell, so the finding names both.
+        // or a typo. Without the module's code we cannot tell, so the finding names both. Names the
+        // engine's own packages register (RegisteredByTheEngine) are known and need no <bean>.
         foreach (var (file, name) in referencedBeans.DistinctBy(r => r.Name))
         {
-            if (!declaredBeans.Contains(name))
+            if (!declaredBeans.Contains(name) && !RegisteredByTheEngine.Contains(name))
                 findings.Add(new PackageFinding(false, file,
                     $"'#{name}' is not declared by any <bean> of this package — either module code registers it at startup (fine), or it is a dangling reference."));
         }
@@ -579,7 +587,7 @@ public static partial class RoutePackage
     }
 
     /// <summary>
-    /// The assembly-backed half of Ф5.4: bean types resolve and are public, declared properties
+    /// The assembly-backed half of the packaging checks: bean types resolve and are public, declared properties
     /// are writable, and every <c>bean:#x?method=M</c> names an existing public method.
     /// </summary>
     /// <summary>

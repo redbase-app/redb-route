@@ -86,11 +86,11 @@ internal class InternalBean
     public void Handle(IExchange exchange) { }
 }
 
-/// <summary>Ф1.6 param-binding targets: ordinary typed parameters, overloads, ct, async.</summary>
+/// <summary>Param-binding targets: ordinary typed parameters, overloads, ct, async.</summary>
 public class CalcBean
 {
     public int Add(int a, int b) => a + b;
-    public string Add(string a, string b, string c) => a + b + c;      // другой счёт аргументов
+    public string Add(string a, string b, string c) => a + b + c;      // a different argument count
     public string Upper(string text) => text.ToUpperInvariant();
     public async Task<string> Fetch(string id, CancellationToken ct)
     {
@@ -99,15 +99,15 @@ public class CalcBean
     }
     public int Answer() => 42;
 
-    // Амбиентные параметры: обмен, его In-сообщение и токен подставляются по типу и не считаются
-    // среди аргументов.
+    // Ambient parameters: the exchange, its In message and the token are bound by type and are not counted
+    // among the arguments.
     public string Require(IExchange exchange, string permission) => $"{permission}:{exchange.In.Body}";
     public string Describe(IMessage message, string suffix) => $"{message.Body}+{suffix}";
     public string Stamp(CancellationToken ct, string tag) => $"{tag}:{ct.CanBeCanceled}";
 }
 
 /// <summary>
-/// Route-XML Ф1.2: the <c>bean:</c> component. Both URI forms, method selection, return-value
+/// The <c>bean:</c> component. Both URI forms, method selection, return-value
 /// semantics, property binding through the shared converter, [Sensitive] redaction, instance
 /// caching by normalized URI, and the loud errors the plan demands.
 /// </summary>
@@ -335,7 +335,7 @@ public class BeanComponentTests : IAsyncLifetime
             "equal URIs share one endpoint (and instance); a different parameter set is another endpoint");
     }
 
-    // ── Ф1.6: Camel-style parameter binding — method=name(arg, ...) ──────────
+    // ── Camel-style parameter binding — method=name(arg, ...) ────────────────
 
     [Fact]
     public async Task Binding_TypedParameters_FromHeaderExpressions()

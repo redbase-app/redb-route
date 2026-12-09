@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.Firebase.Integration;
 
 /// <summary>
-/// Ф11 волна Д (Д1–Д3): new Firebase Storage producer operations against fake-gcs —
+/// New Firebase Storage producer operations against fake-gcs —
 /// CopyObject, signed download links, bucket operations. Parity with the S3 sibling
 /// and camel-google-storage.
 /// </summary>
@@ -49,7 +49,7 @@ public sealed class StorageOperationsTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    // ═══ Д1: CopyObject ═══
+    // ═══ CopyObject ═══
 
     [Fact]
     public async Task Copy_SameBucket_SourceIntactDestinationCreated()
@@ -66,7 +66,7 @@ public sealed class StorageOperationsTests : IAsyncLifetime
         await producer.Stop();
 
         (await ReadAsync(dest)).Should().Be("copy-me");
-        (await ReadAsync(src)).Should().Be("copy-me", "copy не трогает источник");
+        (await ReadAsync(src)).Should().Be("copy-me", "copy does not touch the source");
         exchange.In.Headers[FirebaseStorageHeaders.ObjectName].Should().Be(dest);
     }
 
@@ -88,7 +88,7 @@ public sealed class StorageOperationsTests : IAsyncLifetime
         (await ReadAsync(dest)).Should().Be("via-headers");
     }
 
-    // ═══ Д2: CreateDownloadLink (signed URL) ═══
+    // ═══ CreateDownloadLink (signed URL) ═══
 
     [Fact]
     public async Task CreateDownloadLink_ProducesWellFormedSignedUrl()
@@ -108,7 +108,7 @@ public sealed class StorageOperationsTests : IAsyncLifetime
         var url = exchange.Out!.Body as string;
         url.Should().NotBeNullOrEmpty();
         url.Should().Contain(TestBucket).And.Contain(name);
-        url.Should().Contain("X-Goog-Signature", "подписанный URL обязан нести подпись");
+        url.Should().Contain("X-Goog-Signature", "a signed URL must carry a signature");
         exchange.Out.Headers[FirebaseStorageHeaders.DownloadUrl].Should().Be(url);
         _output.WriteLine($"Signed URL: {url![..Math.Min(120, url.Length)]}...");
     }
@@ -126,7 +126,7 @@ public sealed class StorageOperationsTests : IAsyncLifetime
 
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .Where(e => e.Message.Contains("sign"),
-                    "без сервис-аккаунта подписывать нечем — ошибка обязана это объяснять");
+                    "without a service account there is nothing to sign with - the error must explain it");
             await producer.Stop();
         }
         finally
@@ -135,7 +135,7 @@ public sealed class StorageOperationsTests : IAsyncLifetime
         }
     }
 
-    // ═══ Д3: bucket operations ═══
+    // ═══ Bucket operations ═══
 
     [Fact]
     public async Task CreateBucket_ThenDeleteBucket_Roundtrip()
@@ -188,7 +188,7 @@ public sealed class StorageOperationsTests : IAsyncLifetime
         await consumer.Stop();
 
         (await _rawGcs!.GetBucketAsync(bucket)).Should().NotBeNull(
-            "autoCreateBucket=true обязан создавать бакет на старте консьюмера (паритет с S3)");
+            "autoCreateBucket=true must create the bucket at consumer start (parity with S3)");
     }
 
     // ═══ Helpers ═══

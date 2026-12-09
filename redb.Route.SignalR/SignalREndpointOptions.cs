@@ -99,7 +99,7 @@ public class SignalREndpointOptions : EndpointOptions
 
     /// <summary>
     /// Client-mode producer only: accept any server certificate, including a self-signed one.
-    /// Off by default and never implied by another option — until Ф14 this fired whenever
+    /// Off by default and never implied by another option — earlier this fired whenever
     /// <c>ssl=false</c>, which silently disabled validation for the whole transport.
     /// </summary>
     public bool TrustAllCertificates { get; set; }
@@ -118,7 +118,7 @@ public class SignalREndpointOptions : EndpointOptions
     [Sensitive]
     public string? AccessToken { get; set; }
 
-    // ── Admission limits (HTTP_CONCURRENCY_LIMITS_PLAN, волна В4) ──
+    // ── Admission limits ───────────────────────────────────────────
 
     /// <summary>
     /// Maximum hub connections this endpoint accepts (server mode). 0 (default) = unlimited.

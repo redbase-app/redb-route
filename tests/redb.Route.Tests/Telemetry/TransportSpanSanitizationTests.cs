@@ -27,9 +27,9 @@ public class TransportSpanSanitizationTests
         var span = probe.Activities.Should().ContainSingle().Subject;
         var destination = RouteTelemetryProbe.Tag(span, "messaging.destination.name");
         destination.Should().NotBeNull();
-        destination.Should().NotContain("s3cr3t", "userinfo-пароль не должен уезжать в спаны");
-        destination.Should().NotContain("k123", "чувствительный query-параметр тоже маскируется");
-        destination.Should().Contain("partner.example/orders", "маскировка сохраняет формат, а не стирает адрес");
+        destination.Should().NotContain("s3cr3t", "the userinfo password must not go into spans");
+        destination.Should().NotContain("k123", "a sensitive query parameter is masked too");
+        destination.Should().Contain("partner.example/orders", "masking keeps the format, it does not erase the address");
     }
 
     [Fact]
@@ -45,6 +45,6 @@ public class TransportSpanSanitizationTests
 
         var span = probe.Activities.Should().ContainSingle().Subject;
         RouteTelemetryProbe.Tag(span, "messaging.destination.name").Should().Be("orders",
-            "не-URI назначения (имена очередей/топиков) должны оставаться байт-в-байт");
+            "non-URI destinations (queue/topic names) must stay byte for byte");
     }
 }

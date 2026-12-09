@@ -60,9 +60,20 @@ internal sealed class IbmMqXmsConsumerEngine
     private readonly InflightDrainGuard _drain = new();
     private readonly bool _transacted;
 
-    private IConnection? _connection;
-    private readonly List<XmsWorker> _workers = new();
+    // The open connection with its sessions; replaced as a whole by a reconnect.
+    private XmsConnection? _open;
+    private readonly object _openLock = new();
+    private int _workerCount;
     private volatile bool _stopping;
+
+    // Connection supervision: a lost connection (the exception listener) is closed and opened again in the background on
+    // the supervisor's schedule, while the endpoint's health says so.
+    private ConnectionSupervisor? _supervisor;
+    private CancellationTokenSource? _reconnectCts;
+    private Task? _reconnectTask;
+
+    /// <summary>One XMS connection and the workers whose sessions it carries.</summary>
+    private sealed record XmsConnection(IConnection Connection, List<XmsWorker> Workers);
 
     /// <summary>
     /// One competing consumer: an XMS session (single-threaded — delivers one message at a time) plus its
@@ -98,90 +109,211 @@ internal sealed class IbmMqXmsConsumerEngine
     {
         _drain.Start(ct);
 
+        var isTopic = _options.DestinationType == IbmMqDestinationType.Topic;
+        _workerCount = Math.Max(1, _options.ResolvedConcurrentConsumers);
+
+        // Topics can't be load-balanced across competing subscribers: each non-durable subscription
+        // gets its OWN copy of every message, so N subscribers would DUPLICATE delivery, not share it.
+        // Clamp to one subscriber and tell the operator why — same rule as the poll path.
+        if (isTopic && _workerCount > 1)
+        {
+            _logger?.LogWarning(
+                "IBM MQ: ConcurrentConsumers({N}) ignored for TOPIC destination {Destination} — parallel " +
+                "subscribers would each receive a full copy of every message (duplicate delivery), not share " +
+                "the load. Running a single subscriber. Use a QUEUE destination for competing consumers.",
+                _workerCount, _endpoint.Destination);
+            _workerCount = 1;
+        }
+
+        _supervisor = _endpoint.Supervise($"wmq:{_endpoint.Destination} listener", _logger);
+        _reconnectCts = new CancellationTokenSource();
+
         // XMS connection/session setup is synchronous and blocking (socket handshake). Push it to a
         // thread-pool worker so async callers don't block on it, mirroring IbmMqComponent's queue-manager
         // creation.
-        await Task.Run(() =>
-        {
-            _connection = _endpoint.XmsConnectionSource();
+        var open = await Task.Run(OpenConnection, ct).ConfigureAwait(false);
+        lock (_openLock) _open = open;
 
-            _connection.ExceptionListener = OnConnectionException;
+        _logger?.LogInformation(
+            "IBM MQ consumer started (XMS listener): destination={Destination}, type={Type}, concurrent={Concurrent}",
+            _endpoint.Destination, _options.DestinationType, open.Workers.Count);
+    }
+
+    /// <summary>
+    /// Opens a connection with one session and consumer per worker and starts delivery; a failure part-way closes what
+    /// came up and rethrows, so no half-open connection is left behind.
+    /// </summary>
+    private XmsConnection OpenConnection()
+    {
+        var connection = _endpoint.XmsConnectionSource();
+        var open = new XmsConnection(connection, new List<XmsWorker>());
+        try
+        {
+            connection.ExceptionListener = ex => OnConnectionException(connection, ex);
 
             var isTopic = _options.DestinationType == IbmMqDestinationType.Topic;
-            var workerCount = Math.Max(1, _options.ResolvedConcurrentConsumers);
-
-            // Topics can't be load-balanced across competing subscribers: each non-durable subscription
-            // gets its OWN copy of every message, so N subscribers would DUPLICATE delivery, not share it.
-            // Clamp to one subscriber and tell the operator why — same rule as the poll path.
-            if (isTopic && workerCount > 1)
-            {
-                _logger?.LogWarning(
-                    "IBM MQ: ConcurrentConsumers({N}) ignored for TOPIC destination {Destination} — parallel " +
-                    "subscribers would each receive a full copy of every message (duplicate delivery), not share " +
-                    "the load. Running a single subscriber. Use a QUEUE destination for competing consumers.",
-                    workerCount, _endpoint.Destination);
-                workerCount = 1;
-            }
-
-            for (var i = 0; i < workerCount; i++)
+            for (var i = 0; i < _workerCount; i++)
             {
                 // Transacted → SESSION_TRANSACTED (commit/rollback via IbmMqXmsAckAction); otherwise
                 // AutoAcknowledge settles the message destructively when the listener returns. Each worker
                 // owns its own session so the transacted syncpoint stays per-consumer.
                 var session = _transacted
-                    ? _connection.CreateSession(transacted: true, AcknowledgeMode.SessionTransacted)
-                    : _connection.CreateSession(transacted: false, AcknowledgeMode.AutoAcknowledge);
+                    ? connection.CreateSession(transacted: true, AcknowledgeMode.SessionTransacted)
+                    : connection.CreateSession(transacted: false, AcknowledgeMode.AutoAcknowledge);
 
-                IDestination destination = isTopic
-                    ? session.CreateTopic(_endpoint.Destination)
-                    : session.CreateQueue(_endpoint.Destination);
+                IMessageConsumer consumer;
+                try
+                {
+                    IDestination destination = isTopic
+                        ? session.CreateTopic(_endpoint.Destination)
+                        : session.CreateQueue(_endpoint.Destination);
 
-                var consumer = string.IsNullOrEmpty(_options.Selector)
-                    ? session.CreateConsumer(destination)
-                    : session.CreateConsumer(destination, _options.Selector);
+                    consumer = string.IsNullOrEmpty(_options.Selector)
+                        ? session.CreateConsumer(destination)
+                        : session.CreateConsumer(destination, _options.Selector);
+                }
+                catch
+                {
+                    try { session.Close(); }
+                    catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ XMS: error closing session"); }
+                    throw;
+                }
 
                 // Capture THIS worker's session so commit/rollback binds to the session that delivered.
                 consumer.MessageListener = m => OnMessage(m, session);
 
-                _workers.Add(new XmsWorker { Session = session, Consumer = consumer });
+                open.Workers.Add(new XmsWorker { Session = session, Consumer = consumer });
             }
 
             // Nothing is delivered until the connection is started.
-            _connection.Start();
-        }, ct).ConfigureAwait(false);
-
-        _logger?.LogInformation(
-            "IBM MQ consumer started (XMS listener): destination={Destination}, type={Type}, concurrent={Concurrent}",
-            _endpoint.Destination, _options.DestinationType, _workers.Count);
+            connection.Start();
+            return open;
+        }
+        catch
+        {
+            CloseConnection(open, stop: false);
+            throw;
+        }
     }
 
-    public async Task StopAsync(CancellationToken ct)
+    /// <summary>Closes the consumers, the sessions and the connection; errors are logged at debug level only.</summary>
+    private void CloseConnection(XmsConnection open, bool stop)
     {
-        _stopping = true;
+        if (stop)
+        {
+            try { open.Connection.Stop(); }
+            catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ XMS: error stopping connection"); }
+        }
 
-        // Stop delivery first so no new callbacks fire, then drain the in-flight one (the listener may
-        // still be running the route synchronously), then close the XMS objects.
-        try { _connection?.Stop(); }
-        catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ XMS: error stopping connection"); }
-
-        await _drain.DrainAsync(ct, _logger, $"xms:{_endpoint.Destination}").ConfigureAwait(false);
-
-        foreach (var w in _workers)
+        foreach (var w in open.Workers)
         {
             try { w.Consumer.Close(); }
             catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ XMS: error closing consumer"); }
             try { w.Session.Close(); }
             catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ XMS: error closing session"); }
         }
-        _workers.Clear();
 
-        try { _connection?.Close(); }
+        try { open.Connection.Close(); }
         catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ XMS: error closing connection"); }
+    }
 
-        _connection = null;
+    public async Task StopAsync(CancellationToken ct)
+    {
+        _stopping = true;
+
+        // A reconnect in progress ends first, so it does not open a connection behind the stop.
+        _reconnectCts?.Cancel();
+        if (_reconnectTask is { } reconnecting)
+        {
+            try { await reconnecting.ConfigureAwait(false); }
+            catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ XMS: reconnect ended with an error during stop"); }
+        }
+
+        XmsConnection? open;
+        lock (_openLock)
+        {
+            open = _open;
+            _open = null;
+        }
+
+        // Stop delivery first so no new callbacks fire, then drain the in-flight one (the listener may
+        // still be running the route synchronously), then close the XMS objects.
+        if (open is not null)
+        {
+            try { open.Connection.Stop(); }
+            catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ XMS: error stopping connection"); }
+        }
+
+        await _drain.DrainAsync(ct, _logger, $"xms:{_endpoint.Destination}").ConfigureAwait(false);
+
+        if (open is not null)
+            CloseConnection(open, stop: false);
+
         _drain.Dispose();
+        _reconnectCts?.Dispose();
+        _reconnectCts = null;
+        _reconnectTask = null;
+        if (_supervisor is not null)
+        {
+            _endpoint.Unsupervise(_supervisor);
+            _supervisor = null;
+        }
 
         _logger?.LogInformation("IBM MQ consumer stopped (XMS listener): destination={Destination}", _endpoint.Destination);
+    }
+
+    /// <summary>
+    /// The XMS connection failed: a queue manager restart or a network cut. A failure of the current connection starts
+    /// one background reconnect (a late report from a connection already replaced is ignored); while the consumer stops,
+    /// nothing is done.
+    /// </summary>
+    private void OnConnectionException(IConnection connection, Exception ex)
+    {
+        if (_stopping) return;
+        var supervisor = _supervisor;
+        if (supervisor is null) return;
+
+        XmsConnection? lost;
+        lock (_openLock)
+        {
+            if (_open is null || !ReferenceEquals(_open.Connection, connection))
+                return;
+            lost = _open;
+            _open = null;
+        }
+
+        supervisor.Lost(ex);
+        var stop = _reconnectCts?.Token ?? CancellationToken.None;
+        _reconnectTask = Task.Run(() => ReconnectAsync(lost, supervisor, stop), CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Closes the lost connection (messages in flight on it are not settled: transacted ones return to the queue) and
+    /// opens a new one on the supervisor's schedule, one bounded attempt at a time, until it succeeds or the consumer stops.
+    /// </summary>
+    private async Task ReconnectAsync(XmsConnection lost, ConnectionSupervisor supervisor, CancellationToken stop)
+    {
+        CloseConnection(lost, stop: false);
+
+        await supervisor.ReconnectAsync(async c =>
+        {
+            var open = await supervisor.AttemptAsync(
+                a => Task.Run(OpenConnection, a),
+                late => CloseConnection(late, stop: true), c).ConfigureAwait(false);
+
+            bool keep;
+            lock (_openLock)
+            {
+                keep = !_stopping;
+                if (keep) _open = open;
+            }
+
+            if (!keep)
+            {
+                CloseConnection(open, stop: true);
+                throw new OperationCanceledException(stop);
+            }
+        }, stop).ConfigureAwait(false);
     }
 
     // ── Listener callback (XMS dispatch thread) ──
@@ -374,7 +506,7 @@ internal sealed class IbmMqXmsConsumerEngine
 
             // targetClient=Mq promises raw MQMD+body on EVERY leg: without this, XMS attaches an
             // MQRFH2 (jms/mcd folders) to the reply and the legacy requester's body parser breaks
-            // - the exact thing the option exists to prevent (ревью дуги, M11).
+            // - the exact thing the option exists to prevent.
             if (_options.TargetClient == IbmMqTargetClient.Mq)
                 replyDest.SetIntProperty(XMSC.WMQ_TARGET_CLIENT, XMSC.WMQ_TARGET_DEST_MQ);
 
@@ -452,11 +584,5 @@ internal sealed class IbmMqXmsConsumerEngine
     {
         try { return message.PropertyExists(name) ? message.GetStringProperty(name) : null; }
         catch { return null; }
-    }
-
-    private void OnConnectionException(Exception ex)
-    {
-        if (!_stopping)
-            _logger?.LogWarning(ex, "IBM MQ XMS connection error: destination={Destination}", _endpoint.Destination);
     }
 }

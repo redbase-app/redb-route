@@ -70,7 +70,7 @@ public sealed class BuiltInComponentRestartTests : IAsyncLifetime
         await BeforeAndAfterRestartAsync(async round =>
         {
             await SendAsync("direct://in", "x");
-            Volatile.Read(ref received).Should().Be(round, "direct после рестарта доставляет");
+            Volatile.Read(ref received).Should().Be(round, "direct delivers after a restart");
         });
     }
 
@@ -83,7 +83,7 @@ public sealed class BuiltInComponentRestartTests : IAsyncLifetime
         await BeforeAndAfterRestartAsync(async round =>
         {
             await SendAsync("seda://in", "x");
-            await WaitForAsync(() => Volatile.Read(ref received) == round, "seda после рестарта доставляет");
+            await WaitForAsync(() => Volatile.Read(ref received) == round, "seda delivers after a restart");
         });
     }
 
@@ -96,7 +96,7 @@ public sealed class BuiltInComponentRestartTests : IAsyncLifetime
         await BeforeAndAfterRestartAsync(async round =>
         {
             await SendAsync("vm://in", "x");
-            await WaitForAsync(() => Volatile.Read(ref received) == round, "vm после рестарта доставляет");
+            await WaitForAsync(() => Volatile.Read(ref received) == round, "vm delivers after a restart");
         });
     }
 
@@ -109,7 +109,7 @@ public sealed class BuiltInComponentRestartTests : IAsyncLifetime
         await BeforeAndAfterRestartAsync(async round =>
         {
             await SendAsync("direct-vm://in", "x");
-            Volatile.Read(ref received).Should().Be(round, "direct-vm после рестарта доставляет");
+            Volatile.Read(ref received).Should().Be(round, "direct-vm delivers after a restart");
         });
     }
 
@@ -122,7 +122,7 @@ public sealed class BuiltInComponentRestartTests : IAsyncLifetime
         await BeforeAndAfterRestartAsync(async _ =>
         {
             var before = Volatile.Read(ref fired);
-            await WaitForAsync(() => Volatile.Read(ref fired) > before, "timer после рестарта срабатывает");
+            await WaitForAsync(() => Volatile.Read(ref fired) > before, "timer fires after a restart");
         });
     }
 
@@ -136,7 +136,7 @@ public sealed class BuiltInComponentRestartTests : IAsyncLifetime
         await BeforeAndAfterRestartAsync(async round =>
         {
             await SendAsync("direct://log", "x");
-            Volatile.Read(ref after).Should().Be(round, "log после рестарта пропускает обмен дальше");
+            Volatile.Read(ref after).Should().Be(round, "log passes the exchange on after a restart");
         });
     }
 
@@ -149,7 +149,7 @@ public sealed class BuiltInComponentRestartTests : IAsyncLifetime
         {
             await SendAsync("direct://mock", "x");
             ((MockEndpoint)_context.GetEndpoint("mock://result")).ReceivedCount.Should().Be(round,
-                "mock после рестарта принимает");
+                "mock accepts after a restart");
         });
     }
 
@@ -165,7 +165,7 @@ public sealed class BuiltInComponentRestartTests : IAsyncLifetime
         _context.AddRoutes(r => r.From("direct://bean").To("bean:#greeter?method=Greet"));
 
         await BeforeAndAfterRestartAsync(async _ =>
-            (await SendAsync("direct://bean", "bob")).In.Body.Should().Be("hi bob", "bean после рестарта вызывается"));
+            (await SendAsync("direct://bean", "bob")).In.Body.Should().Be("hi bob", "bean is called after a restart"));
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class BuiltInComponentRestartTests : IAsyncLifetime
 
         await BeforeAndAfterRestartAsync(async _ =>
             (await SendAsync("direct://control", "x")).In.Body.Should().Be("Started",
-                "controlbus после рестарта видит маршрут нового запуска"));
+                "controlbus sees the route of the new start after a restart"));
     }
 
     [Fact]
@@ -194,10 +194,10 @@ public sealed class BuiltInComponentRestartTests : IAsyncLifetime
         await BeforeAndAfterRestartAsync(async _ =>
         {
             (await SendAsync("direct://validate", """{ "name": "bob" }""")).Exception.Should().BeNull(
-                "validator после рестарта пропускает верный документ");
+                "validator passes a valid document after a restart");
             var invalid = () => SendAsync("direct://validate", """{ "age": 3 }""");
             await invalid.Should().ThrowAsync<redb.Route.Validation.ValidationException>(
-                "validator после рестарта отклоняет неверный документ");
+                "validator rejects an invalid document after a restart");
         });
     }
 
@@ -215,6 +215,6 @@ public sealed class BuiltInComponentRestartTests : IAsyncLifetime
 
         await BeforeAndAfterRestartAsync(async _ =>
             (await SendAsync("direct://xslt", "<a>x</a>")).In.Body?.ToString().Should().Be("<b>x</b>",
-                "xslt после рестарта преобразует"));
+                "xslt transforms after a restart"));
     }
 }

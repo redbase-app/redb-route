@@ -36,7 +36,7 @@ internal sealed class S3Consumer : DrainableConsumer
     private ConcurrentDictionary<string, bool>? _idempotentRepo;
     private ConcurrentDictionary<string, bool>? _previousIdempotentRepo;
 
-    // Named repository (Д4): the shared IIdempotentRepository contract of the route-level
+    // Named repository: the shared IIdempotentRepository contract of the route-level
     // IdempotentConsumer EIP — dedup survives consumer restarts (and process restarts with
     // a persistent implementation).
     private IIdempotentRepository? _sharedRepo;
@@ -117,7 +117,7 @@ internal sealed class S3Consumer : DrainableConsumer
             catch (Exception ex)
             {
                 Logger?.LogError(ex, "S3 consumer poll error on bucket {Bucket}", _endpoint.BucketName);
-                _endpoint.RecordError(ex); // с деталями — иначе LastErrorMessage пуст (S-11)
+                _endpoint.RecordError(ex); // with its details, or LastErrorMessage stays empty
             }
 
             // Wait between polls
@@ -291,7 +291,7 @@ internal sealed class S3Consumer : DrainableConsumer
 
     private async Task ProcessObjectAsync(S3Object obj, CancellationToken ct)
     {
-        // Named repo (Д4): two-phase claim BEFORE the download — Add is atomic, so a
+        // Named repo: two-phase claim BEFORE the download — Add is atomic, so a
         // concurrent consumer cannot take the same object twice; released on any failure.
         if (_sharedRepo is not null
             && !await _sharedRepo.Add(BuildIdempotentKey(obj), ct).ConfigureAwait(false))
@@ -321,7 +321,7 @@ internal sealed class S3Consumer : DrainableConsumer
             catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
                 Logger?.LogDebug("S3: Skipping {Key} — done file {DoneKey} not found", obj.Key, doneKey);
-                // Release the Д4 claim: the object must be re-offered once the done file appears.
+                // Release the claim: the object must be re-offered once the done file appears.
                 await ReleaseSharedClaimAsync(obj, ct).ConfigureAwait(false);
                 return;
             }
@@ -392,7 +392,7 @@ internal sealed class S3Consumer : DrainableConsumer
         }
     }
 
-    /// <summary>Releases the two-phase claim so a failed object is offered again (Д4).</summary>
+    /// <summary>Releases the two-phase claim so a failed object is offered again.</summary>
     private async Task ReleaseSharedClaimAsync(S3Object obj, CancellationToken ct)
     {
         if (_sharedRepo is null) return;

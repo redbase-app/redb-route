@@ -35,7 +35,7 @@ public class As2RestartTests
             await producer.Start();
             var exchange = new Exchange(new Message(payload) { ContentType = "application/edi-x12" });
             await producer.Process(exchange);
-            exchange.Exception.Should().BeNull("AS2-отправка после рестарта доходит и получает MDN");
+            exchange.Exception.Should().BeNull("an AS2 send after a restart arrives and gets an MDN");
         }
 
         await context.Start();
@@ -45,6 +45,6 @@ public class As2RestartTests
         await context.Start();
         await SendAsync("ISA*second~");
 
-        lock (received) received.Should().Equal(["ISA*first~", "ISA*second~"], "AS2-приёмник после рестарта принимает");
+        lock (received) received.Should().Equal(["ISA*first~", "ISA*second~"], "the AS2 receiver accepts after a restart");
     }
 }

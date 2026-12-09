@@ -11,7 +11,7 @@ namespace redb.Route.Soap;
 /// SOAP / WSDL transport component (oriented to Apache Camel <c>camel-cxf</c>). Schemes: <c>soap</c> (HTTP)
 /// and <c>soaps</c> (HTTPS). Producer calls a service; consumer hosts a SOAP endpoint on the shared Kestrel
 /// host. Baseline is in-box (HttpClient + Http.Hosting + System.Security.Cryptography.Xml); typed WSDL (Pojo)
-/// and CoreWCF <c>?wsdl</c> publishing are optional later modes. See <c>docs/SOAP_CONNECTOR_PLAN.md</c>.
+/// and CoreWCF <c>?wsdl</c> publishing are not part of it.
 /// </summary>
 public sealed class SoapComponent : ComponentBase
 {
@@ -21,7 +21,7 @@ public sealed class SoapComponent : ComponentBase
     /// <summary>HTTPS variant of the SOAP scheme.</summary>
     public override IReadOnlyList<string> AlternateSchemes => ["soaps"];
 
-    /// <summary>Shared Kestrel host for the SOAP receive endpoint (set from DI; used by the Ф2 consumer).</summary>
+    /// <summary>Shared Kestrel host for the SOAP receive endpoint (set from DI; used by the consumer).</summary>
     public SharedHttpServerManager? ServerManager { get; set; }
 
     private readonly Lazy<SharedHttpServerManager> _ownServer = new(() => new SharedHttpServerManager());
@@ -169,7 +169,7 @@ public sealed class SoapEndpointOptions : EndpointOptions
     /// <inheritdoc />
     public override void Validate()
     {
-        // Ф0: minimal. Full fail-fast (version/operation/cert checks) lands with the producer/consumer.
+        // Minimal. Full fail-fast (version/operation/cert checks) lands with the producer/consumer.
         ConcurrencyLimitOptions.ValidateShape(MaxConcurrentRequests, RequestQueueLimit, RejectStatusCode, RetryAfterSeconds);
         if (MaxRequestBodySize < 0)
             throw new ArgumentOutOfRangeException(nameof(MaxRequestBodySize), MaxRequestBodySize, "SOAP maxRequestBodySize must not be negative.");

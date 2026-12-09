@@ -65,7 +65,7 @@ public sealed class TcpTransportSecurityTests : IAsyncLifetime
         var act = () => consumer.Start();
 
         (await act.Should().ThrowAsync<InvalidOperationException>(
-            "падать на каждом соединении ArgumentNullException'ом — не тот способ сообщить о missing сертификате"))
+            "failing every connection with an ArgumentNullException is not the way to report a missing certificate"))
             .WithMessage("*certificate*");
     }
 
@@ -81,7 +81,7 @@ public sealed class TcpTransportSecurityTests : IAsyncLifetime
         using var client = new TcpClient();
         var connect = () => client.ConnectAsync(IPAddress.Loopback, port);
         await connect.Should().ThrowAsync<SocketException>(
-            "слушатель принимал соединения, чтобы тут же их убить — порт снаружи выглядел живым");
+            "the listener accepted connections only to kill them at once - from outside the port looked alive");
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class TcpTransportSecurityTests : IAsyncLifetime
                 (_, _, _, _) => true);
             var handshake = () => ssl.AuthenticateAsClientAsync("localhost");
             await handshake.Should().NotThrowAsync(
-                "сертификат читается один раз на старте, а не на каждое принятое соединение");
+                "the certificate is read once at start, not for every accepted connection");
         }
     }
 
@@ -161,7 +161,7 @@ public sealed class TcpTransportSecurityTests : IAsyncLifetime
         using var client = new TcpClient();
         await client.ConnectAsync("localhost", port);
         client.Connected.Should().BeTrue(
-            "IPAddress.Parse(\"localhost\") роняло консьюмера FormatException'ом, хотя продюсер то же имя резолвит");
+            "IPAddress.Parse(\"localhost\") brought the consumer down with a FormatException, though the producer resolves the same name");
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public sealed class TcpTransportSecurityTests : IAsyncLifetime
         await producer.Process(new Exchange(new Message("self-signed")));
 
         (await received.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be("self-signed",
-            "у продюсера не было способа принять самоподписанный сертификат вовсе: staging недостижим");
+            "the producer had no way at all to accept a self-signed certificate: staging is unreachable");
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public sealed class TcpTransportSecurityTests : IAsyncLifetime
         // The specific type matters: ThrowAsync<Exception> passed on ANY failure (a dead consumer,
         // a socket error) and could not tell "refused the certificate" from "never connected".
         await act.Should().ThrowAsync<System.Security.Authentication.AuthenticationException>(
-            "отключение проверки сертификата обязано быть явным решением, а не поведением по умолчанию");
+            "turning off the certificate check must be an explicit decision, not the default behaviour");
     }
 
     // ── Producer mTLS: presenting a client certificate ──
@@ -281,7 +281,7 @@ public sealed class TcpTransportSecurityTests : IAsyncLifetime
 
         (await presented.Task.WaitAsync(TimeSpan.FromSeconds(10)))
             .Should().Contain("tcp-client",
-                "продюсер не умел предъявлять клиентский сертификат вовсе — сервер с mTLS был недостижим");
+                "the producer could not present a client certificate at all - an mTLS server was unreachable");
 
         await accept;
         listener.Stop();

@@ -8,7 +8,7 @@ using redb.Route.Definitions;
 namespace redb.Route.Xml;
 
 /// <summary>
-/// Loads a <c>context.xml</c> document (Ф0 эскиз 11, принят владельцем): the context-level
+/// Loads a <c>context.xml</c> document: the context-level
 /// sections a package carries besides its routes — an explicit <c>&lt;components&gt;</c> list,
 /// context-wide <c>&lt;bean&gt;</c> declarations, and the <c>&lt;onInit&gt;</c> pipeline of
 /// ordinary format steps, run ONCE at <see cref="IRouteLifecycleListener.OnContextStarting"/> —
@@ -63,7 +63,7 @@ public sealed class XmlContextLoader
         if (onInits.Count > 1)
             ctx.AddError(onInits[1], "<context> takes at most one <onInit>.");
 
-        // Context-level contributions (Р21): a package element beside <components>/<bean>/<onInit>
+        // Context-level contributions: a package element beside <components>/<bean>/<onInit>
         // (the redb bridge above all) applies to the context AFTER beans — a contribution may
         // reference #names — and BEFORE <onInit> parsing, whose steps may rely on what the
         // contribution set up.

@@ -8,7 +8,7 @@ using Xunit;
 namespace redb.Route.Tests.Hosting;
 
 /// <summary>
-/// Per-registration admission limits (план HTTP_CONCURRENCY_LIMITS_PLAN, волна В1). Kestrel
+/// Per-registration admission limits. Kestrel
 /// executes as many handlers as requests arrive; a registration with a limit runs at most
 /// maxConcurrentRequests of them, queues up to requestQueueLimit, and sheds the rest with
 /// 429 + Retry-After BEFORE any pipeline work — strictly per registration, so a saturated
@@ -72,9 +72,9 @@ public sealed class SharedHostConcurrencyLimitTests : IAsyncLifetime
         var responses = await Task.WhenAll(tasks);
 
         responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK,
-            "с достаточной очередью никто не отбрасывается — все дожидаются пермита");
+            "with a large enough queue nobody is rejected - all wait for a permit");
         probe.Max.Should().BeLessThanOrEqualTo(2,
-            "без лимита Kestrel исполнил бы все 8 разом — потолок обязан держать 2");
+            "without the limit Kestrel would run all 8 at once - the ceiling must hold 2");
     }
 
     [Fact]
@@ -102,10 +102,10 @@ public sealed class SharedHostConcurrencyLimitTests : IAsyncLifetime
 
         var second = await client.GetAsync($"http://127.0.0.1:{port}/shed");
         second.StatusCode.Should().Be(HttpStatusCode.TooManyRequests,
-            "сверх лимита при пустой очереди — немедленный отказ, а не ожидание");
+            "over the limit with an empty queue - an immediate rejection, not a wait");
         second.Headers.RetryAfter.Should().NotBeNull();
         second.Headers.RetryAfter!.Delta.Should().Be(TimeSpan.FromSeconds(1));
-        rejections.Should().Be(1, "OnRejected — ровно один вызов на один отказ");
+        rejections.Should().Be(1, "OnRejected - exactly one call per rejection");
 
         gate.SetResult();
         (await first).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -130,11 +130,11 @@ public sealed class SharedHostConcurrencyLimitTests : IAsyncLifetime
 
         var second = client.GetAsync($"http://127.0.0.1:{port}/queued");
         await Task.Delay(200);
-        second.IsCompleted.Should().BeFalse("второй запрос обязан ЖДАТЬ в очереди, а не отброситься");
+        second.IsCompleted.Should().BeFalse("the second request must WAIT in the queue, not be rejected");
 
         gate.SetResult();
         (await first).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await second).StatusCode.Should().Be(HttpStatusCode.OK, "очередь дождалась пермита");
+        (await second).StatusCode.Should().Be(HttpStatusCode.OK, "the queue got the permit");
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed class SharedHostConcurrencyLimitTests : IAsyncLifetime
 
         var neighbor = await client.GetAsync($"http://127.0.0.1:{port}/free");
         neighbor.StatusCode.Should().Be(HttpStatusCode.OK,
-            "лимит строго per-registration: насыщенный сосед не трогает чужой бюджет");
+            "the limit is strictly per registration: a saturated neighbour does not touch another's budget");
 
         gate.SetResult();
         await held;
@@ -188,7 +188,7 @@ public sealed class SharedHostConcurrencyLimitTests : IAsyncLifetime
 
         var second = await client.GetAsync($"http://127.0.0.1:{port}/custom");
         second.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-        second.Headers.RetryAfter.Should().BeNull("retryAfterSeconds=0 — заголовок не шлётся");
+        second.Headers.RetryAfter.Should().BeNull("retryAfterSeconds=0 - the header is not sent");
 
         gate.SetResult();
         await first;

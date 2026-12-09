@@ -85,7 +85,7 @@ public sealed class KafkaConnectionFactory
     /// <summary>
     /// Isolation level: ReadUncommitted, ReadCommitted. ReadCommitted hides records of aborted
     /// transactions, including those of this connector's transactional producers
-    /// (transactionalIdPrefix; see docs/KAFKA_EOS_2026_09_19.md).
+    /// (transactionalIdPrefix).
     /// </summary>
     public string? IsolationLevel { get; set; }
 
@@ -222,7 +222,7 @@ public sealed class KafkaConnectionFactory
 
     // ── Helpers ──
 
-    // Волна A1: strict parses shared with the endpoint options — a typo throws instead of
+    // Strict parses shared with the endpoint options — a typo throws instead of
     // silently keeping the default (for securityProtocol the default is plaintext).
     private Confluent.Kafka.AutoOffsetReset ParseAutoOffsetReset() =>
         KafkaOptionParsers.ParseOrThrow<Confluent.Kafka.AutoOffsetReset>(AutoOffsetReset, "autoOffsetReset");

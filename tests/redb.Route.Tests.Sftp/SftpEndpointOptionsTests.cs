@@ -77,7 +77,7 @@ public sealed class SftpEndpointOptionsTests
         opts.Idempotent.Should().BeFalse();
         opts.IdempotentKey.Should().BeEmpty();
         opts.DoneFileName.Should().BeEmpty();
-        // Binary and StepWise removed in часть B of the options sweep: SFTP has no text mode and no cd
+        // Binary and StepWise removed in the options sweep: SFTP has no text mode and no cd
         opts.Charset.Should().Be("utf-8");
         opts.Separator.Should().Be(SftpSeparator.Auto);
         opts.IgnoreFileNotFoundOrPermissionError.Should().BeFalse();

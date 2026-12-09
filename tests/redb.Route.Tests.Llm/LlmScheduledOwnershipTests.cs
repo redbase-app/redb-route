@@ -31,14 +31,39 @@ public sealed class LlmScheduledOwnershipTests
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (sink.ReceivedCount == 0 && DateTime.UtcNow < deadline)
             await Task.Delay(50);
-        sink.ReceivedCount.Should().BeGreaterThan(0, "хотя бы один тик должен доехать до маршрута");
+        sink.ReceivedCount.Should().BeGreaterThan(0, "at least one tick must reach the route");
 
         var ep = (IEndpointStatistics)host.Context.GetEndpoint(uri);
         // The pipeline leg is the core's: MessagesIn per tick from StatisticsProcessor.
-        ep.MessagesIn.Should().BeGreaterThan(0, "MessagesIn пишет StatisticsProcessor вокруг From()");
+        ep.MessagesIn.Should().BeGreaterThan(0, "MessagesIn is written by StatisticsProcessor around From()");
         // Nothing produces THROUGH the scheduled endpoint - self-recording a MessagesOut per
         // tick doubled the picture (core wrote its own success number on the same endpoint).
-        ep.MessagesOut.Should().Be(0, "MessagesOut — продюсерский счётчик, тик им не является");
-        ep.Errors.Should().Be(0, "успешные тики не должны приносить ошибок");
+        ep.MessagesOut.Should().Be(0, "MessagesOut is a producer counter, a tick is not one");
+        ep.Errors.Should().Be(0, "successful ticks must bring no errors");
+    }
+
+    [Fact]
+    public async Task A_tick_whose_model_call_failed_is_recorded_with_its_text()
+    {
+        var fake = new FakeProvider { ThrowOnCall = new InvalidOperationException("model refused by the test") };
+        await using var host = LiveLlmHost.Build();
+        host.AddFactory("fake", new LlmConnectionFactory
+        {
+            Name = "fake",
+            Provider = "fake",
+            ModelId = fake.ModelId,
+            PrebuiltProvider = fake
+        });
+
+        const string uri = "llm://fake?schedule=200ms&initialBodyRef=go";
+        await host.StartAsync(r => r.From(uri).To("mock:llm-failed-ticks"));
+
+        var ep = (IEndpointStatistics)host.Context.GetEndpoint(uri);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (ep.Errors == 0 && DateTime.UtcNow < deadline)
+            await Task.Delay(50);
+
+        ep.Errors.Should().BeGreaterThan(0, "a tick that failed before the pipeline is the consumer's to count");
+        ep.LastErrorMessage.Should().Contain("model refused by the test");
     }
 }

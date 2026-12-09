@@ -49,5 +49,5 @@ public enum SftpSeparator
     // No Windows member: the SFTP protocol defines "/" as the path separator (SSH_FXP requests
     // carry canonical paths; servers on Windows accept "/" too). A backslash mode could never be
     // honest - the jail check, mkdir splitting, and recursive listing all speak "/" - so it was
-    // removed the same way Binary/StepWise were (арка-ревью, H6).
+    // removed the same way Binary/StepWise were.
 }

@@ -10,8 +10,9 @@ namespace redb.Route.Tests.IbmMq;
 /// End-to-end regression tests for the consumer-concurrency fix: <c>ConcurrentConsumers(N)</c> must
 /// actually process up to N messages in parallel (it used to be a dead semaphore on a serial MQGET
 /// loop). Each worker runs its own dedicated MQQueueManager, so N workers on a queue opened
-/// INPUT_SHARED are real competing consumers. Expects IBM MQ at localhost:1414 (QM1,
-/// DEV.APP.SVRCONN, app/admin).
+/// INPUT_SHARED are real competing consumers. The bound itself (two at a time under a slow route) is a case of
+/// <see cref="IbmMqConformanceTests"/>; here every message is processed exactly once. Expects IBM MQ at
+/// localhost:1414 (QM1, DEV.APP.SVRCONN, app/admin).
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("IbmMqIntegration")]
@@ -59,90 +60,6 @@ public sealed class IbmMqConcurrencyTests
         await Task.Delay(2500);
         await consumer.Stop();
         await ep.Stop();
-    }
-
-    [Fact]
-    public async Task ConcurrentConsumers_ProcessesInParallel()
-    {
-        // Before the fix: a single serial MQGET loop awaited Process inline, so max concurrency was
-        // always 1 regardless of ConcurrentConsumers. Now N workers (each its own queue-manager
-        // connection) are real competing consumers on the INPUT_SHARED queue.
-        const int concurrency = 5;
-        const int messageCount = 20;
-        const string queue = "DEV.QUEUE.2";
-
-        await DrainAsync(queue);
-        await PublishAsync(queue, Enumerable.Range(0, messageCount).Select(i => $"msg-{i}"));
-
-        var epCons = CreateEndpoint(queue, $"concurrentConsumers={concurrency}&waitInterval=2000");
-        var current = 0;
-        var maxConcurrent = 0;
-        var processed = 0;
-        var gate = new object();
-        var allDone = new TaskCompletionSource();
-
-        var processor = Substitute.For<IProcessor>();
-        processor.Process(Arg.Any<IExchange>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                var now = Interlocked.Increment(ref current);
-                lock (gate) { if (now > maxConcurrent) maxConcurrent = now; }
-                await Task.Delay(300);
-                Interlocked.Decrement(ref current);
-                if (Interlocked.Increment(ref processed) >= messageCount) allDone.TrySetResult();
-            });
-
-        var consumer = (IbmMqConsumer)epCons.CreateConsumer(processor);
-        await consumer.Start();
-        await Task.WhenAny(allDone.Task, Task.Delay(40_000));
-        await consumer.Stop();
-        await epCons.Stop();
-
-        _output.WriteLine($"processed={processed}, maxConcurrent={maxConcurrent}");
-        processed.Should().BeGreaterThanOrEqualTo(messageCount);
-        maxConcurrent.Should().BeGreaterThan(1,
-            "ConcurrentConsumers(5) must process messages in parallel — the serial-loop bug caps this at 1");
-        maxConcurrent.Should().BeGreaterThanOrEqualTo(3,
-            "with 5 competing consumers on an INPUT_SHARED queue, several should run at once");
-    }
-
-    [Fact]
-    public async Task ConcurrentConsumersOne_ProcessesSerially()
-    {
-        // Lower bound: the default (1) must stay strictly serial, proving the knob gates parallelism.
-        const int messageCount = 8;
-        const string queue = "DEV.QUEUE.3";
-
-        await DrainAsync(queue);
-        await PublishAsync(queue, Enumerable.Range(0, messageCount).Select(i => $"msg-{i}"));
-
-        var epCons = CreateEndpoint(queue, "concurrentConsumers=1&waitInterval=2000");
-        var current = 0;
-        var maxConcurrent = 0;
-        var processed = 0;
-        var gate = new object();
-        var allDone = new TaskCompletionSource();
-
-        var processor = Substitute.For<IProcessor>();
-        processor.Process(Arg.Any<IExchange>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                var now = Interlocked.Increment(ref current);
-                lock (gate) { if (now > maxConcurrent) maxConcurrent = now; }
-                await Task.Delay(150);
-                Interlocked.Decrement(ref current);
-                if (Interlocked.Increment(ref processed) >= messageCount) allDone.TrySetResult();
-            });
-
-        var consumer = (IbmMqConsumer)epCons.CreateConsumer(processor);
-        await consumer.Start();
-        await Task.WhenAny(allDone.Task, Task.Delay(30_000));
-        await consumer.Stop();
-        await epCons.Stop();
-
-        _output.WriteLine($"processed={processed}, maxConcurrent={maxConcurrent}");
-        processed.Should().BeGreaterThanOrEqualTo(messageCount);
-        maxConcurrent.Should().Be(1, "ConcurrentConsumers(1) must process strictly one message at a time");
     }
 
     [Fact]

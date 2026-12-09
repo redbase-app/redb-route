@@ -50,7 +50,7 @@ public sealed class TelegramComponent : ComponentBase
         // reference `connectionFactory=my-bot` and keep the token out of the URI entirely.
         if (!string.IsNullOrEmpty(options.ConnectionFactory))
         {
-            // A set-but-unknown name fails loud -- never a silent fallback to URI params (Ф11 Ж-1).
+            // A set-but-unknown name fails loud -- never a silent fallback to URI params.
             var factory = Context.GetRequiredFromRegistry<TelegramConnectionFactory>(options.ConnectionFactory);
             factory.ApplyTo(options, uri);
         }

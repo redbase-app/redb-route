@@ -9,7 +9,7 @@ using redb.Route.As4.Security;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф1: what we sign and encrypt, we decrypt and verify — through the wire format (serialized, parsed back),
+/// What we sign and encrypt, we decrypt and verify — through the wire format (serialized, parsed back),
 /// for every key reference form, and every tampering is refused for its own reason. Keys are generated
 /// in memory; no harness needed.
 /// </summary>

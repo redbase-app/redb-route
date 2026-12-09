@@ -45,7 +45,7 @@ public sealed class ProbeComponent : ComponentBase
 }
 
 /// <summary>
-/// Route-XML Ф2, context batch: <c>context.xml</c> — the components section, context beans with
+/// Context batch: <c>context.xml</c> — the components section, context beans with
 /// nested constructor beans, the onInit pipeline in the fail-fast bootstrap phase, and the
 /// {{...}}-aware <c>enabled=</c> on routes.
 /// </summary>

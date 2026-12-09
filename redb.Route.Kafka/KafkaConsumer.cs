@@ -30,7 +30,7 @@ public sealed class KafkaConsumer : DrainableConsumer
 
     private long _processedCount;
 
-    /// <summary>Number of messages successfully processed. Thread-safe (волна A7).</summary>
+    /// <summary>Number of messages successfully processed. Thread-safe.</summary>
     public long ProcessedCount => Interlocked.Read(ref _processedCount);
 
     /// <summary>Creates a Kafka consumer.</summary>
@@ -47,18 +47,45 @@ public sealed class KafkaConsumer : DrainableConsumer
     /// <inheritdoc />
     protected override Task OnStarting(CancellationToken ct)
     {
+        _supervisor = _endpoint.Supervise($"kafka:{_endpoint.TopicName} consumer", Logger);
+        try
+        {
+            _consumer = BuildConsumer();
+        }
+        catch
+        {
+            _endpoint.Unsupervise(_supervisor);
+            _supervisor = null;
+            throw;
+        }
+
+        // Log topic/partition metadata (leaders, replicas, ISR)
+        LogTopicMetadata();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Builds a client and subscribes it (or assigns its partition): at the start, and again after a fatal error, which
+    /// leaves a librdkafka instance unusable for good.
+    /// </summary>
+    private IConsumer<string, byte[]> BuildConsumer()
+    {
         var config = _options.BuildConsumerConfig(_endpoint.ResolvedFactory, _endpoint.Uri.RawParameters);
         KafkaOptionParsers.WarnIfPasswordInClear(config, Logger, $"kafka consumer {_endpoint.TopicName}");
 
-        _consumer = new ConsumerBuilder<string, byte[]>(config)
+        var consumer = new ConsumerBuilder<string, byte[]>(config)
             .SetValueDeserializer(Deserializers.ByteArray)
             .SetErrorHandler((_, e) =>
             {
-                // Log-only: a fatal error also surfaces as a ConsumeException on the poll loop's
-                // next Consume, and the loop records it there - recording here too made one
-                // fatal event count 2-3 times (ревью дуги, M2).
+                // Log-only for every error but one: a fatal error also surfaces as a ConsumeException on the poll
+                // loop's next Consume, which handles it there - recording here too made one fatal event count 2-3
+                // times. librdkafka reconnects to the brokers by itself; when none is left it reports
+                // _ALL_BROKERS_DOWN, the loss the supervisor shows in health. The _TRANSPORT of one broker of several
+                // is not a loss: the others still serve.
                 if (e.IsFatal)
                     Logger?.LogError("Kafka consumer fatal error: {Reason} (Code: {Code})", e.Reason, e.Code);
+                else if (e.Code == ErrorCode.Local_AllBrokersDown)
+                    ReportLost(new KafkaException(e));
                 else
                     Logger?.LogWarning("Kafka consumer event: {Reason} (Code: {Code})", e.Reason, e.Code);
             })
@@ -68,10 +95,10 @@ public sealed class KafkaConsumer : DrainableConsumer
                     partitions.Count,
                     string.Join(", ", partitions.Select(p => $"{p.Topic}[{p.Partition}]")));
 
-                // Волна A4: seekTo rides the assignment, because right after Subscribe() the
+                // seekTo rides the assignment, because right after Subscribe() the
                 // assignment is empty - the old post-Subscribe seek was a silent no-op for every
                 // group consumer.
-                // Ревью дуги (M1): "once" is per PARTITION, not per callback. The first callback
+                // "Once" is per PARTITION, not per callback. The first callback
                 // can be empty (more consumers than partitions), and CooperativeSticky delivers
                 // partitions incrementally across several callbacks - a whole-consumer one-shot
                 // flag either burned on an empty list or seeked only the first increment. Each
@@ -94,7 +121,7 @@ public sealed class KafkaConsumer : DrainableConsumer
                 Logger?.LogInformation("Kafka rebalance: revoked {Count} partitions: [{Partitions}]",
                     partitions.Count,
                     string.Join(", ", partitions.Select(p => $"{p.Topic}[{p.Partition}]")));
-                // Ревью дуги (H1): NO commit here. Commit(partitions) settles the consumer's
+                // NO commit here. Commit(partitions) settles the consumer's
                 // POSITION, which advances on Consume - not on processing. Rebalance callbacks
                 // run inside Consume, so during batch collection this handler used to commit
                 // records that were consumed but never processed: the new owner started past
@@ -122,37 +149,34 @@ public sealed class KafkaConsumer : DrainableConsumer
                 // directly into the assignment here.
                 var seek = SeekOffsetFor(tp);
                 if (seek is null)
-                    _consumer.Assign(new[] { tp });
+                    consumer.Assign(new[] { tp });
                 else
-                    _consumer.Assign(new[] { new TopicPartitionOffset(tp, seek.Value) });
+                    consumer.Assign(new[] { new TopicPartitionOffset(tp, seek.Value) });
             }
             else
             {
-                // Волна A2: librdkafka treats only a "^"-prefixed name as a regex. The flag used
+                // librdkafka treats only a "^"-prefixed name as a regex. The flag used
                 // to be read by nothing, so the only working form was writing the "^" by hand.
                 var topic = _options.TopicIsPattern && !_endpoint.TopicName.StartsWith('^')
                     ? "^" + _endpoint.TopicName
                     : _endpoint.TopicName;
-                _consumer.Subscribe(topic);
+                consumer.Subscribe(topic);
             }
-
-            // Log topic/partition metadata (leaders, replicas, ISR)
-            LogTopicMetadata();
         }
         catch (Exception ex)
         {
-            Logger?.LogError(ex, "Kafka consumer OnStarting failed for topic {Topic}", _endpoint.TopicName);
-            _consumer?.Dispose();
-            _consumer = null;
+            Logger?.LogError(ex, "Kafka consumer failed to subscribe to topic {Topic}", _endpoint.TopicName);
+            consumer.Dispose();
             throw;
         }
 
-        return Task.CompletedTask;
+        return consumer;
     }
 
     /// <inheritdoc />
     protected override Task RunAsync(CancellationToken pollCt, CancellationToken processingCt)
     {
+        _pollCt = pollCt;
         return Task.Factory.StartNew(
             () => PollLoop(pollCt, processingCt),
             pollCt,
@@ -163,10 +187,111 @@ public sealed class KafkaConsumer : DrainableConsumer
     /// <inheritdoc />
     protected override Task OnStopped()
     {
-        _consumer?.Close();
-        _consumer?.Dispose();
-        _consumer = null;
+        // Under the gate: a probe that is asking the brokers on this client's handle ends (within ProbeTimeout) before
+        // the client is closed under it.
+        lock (_clientGate)
+        {
+            _consumer?.Close();
+            _consumer?.Dispose();
+            _consumer = null;
+        }
+        if (_supervisor is { } supervisor)
+        {
+            _endpoint.Unsupervise(supervisor);
+            _supervisor = null;
+        }
         return Task.CompletedTask;
+    }
+
+    // ── Connection supervision ──
+
+    // librdkafka reconnects to the brokers by itself and has no "broker back" event, so the supervisor learns of the
+    // recovery from a probe on its schedule (a metadata request on this client's own connections, never a second
+    // client) or from the next record, whichever comes first. A fatal error is the one case the consumer rebuilds the
+    // client: librdkafka cannot use the instance again.
+    private ConnectionSupervisor? _supervisor;
+    private readonly object _clientGate = new();
+    private CancellationToken _pollCt;
+    private int _probing;
+
+    /// <summary>How long one probe waits for the brokers' answer.</summary>
+    internal static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Reports that no broker is left: the first report shows the loss in health and starts the probe that tells when
+    /// the brokers answer again. Called on librdkafka's thread, inside Consume: it only starts the probe.
+    /// </summary>
+    private void ReportLost(KafkaException cause)
+    {
+        if (_supervisor is not { } supervisor || !supervisor.Lost(cause))
+            return;
+        if (Interlocked.CompareExchange(ref _probing, 1, 0) != 0)
+            return;
+        var stop = _pollCt;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await supervisor.ReconnectAsync(ProbeAsync, stop).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Logger?.LogDebug(ex, "Kafka consumer on topic {Topic}: the probe of the brokers ended", _endpoint.TopicName);
+            }
+            finally
+            {
+                Volatile.Write(ref _probing, 0);
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>Restores the connection on traffic: a record came, so the brokers are there. Cheap while connected.</summary>
+    private void ReportTraffic()
+    {
+        if (_supervisor is { State: not ConnectionState.Connected } supervisor)
+            supervisor.Restored();
+    }
+
+    /// <summary>
+    /// One probe: asks the brokers for the metadata of the subscribed topic through this client's own handle, bounded by
+    /// <see cref="ProbeTimeout"/>. Asks nothing once the connection is back (a record restored it meanwhile).
+    /// </summary>
+    private Task ProbeAsync(CancellationToken ct)
+    {
+        if (_supervisor is not { State: not ConnectionState.Connected } supervisor)
+            return Task.CompletedTask;
+        return supervisor.AttemptAsync(_ => Task.Run(() =>
+        {
+            lock (_clientGate)
+            {
+                var consumer = _consumer ?? throw new OperationCanceledException("the consumer is stopping");
+                using var admin = new DependentAdminClientBuilder(consumer.Handle).Build();
+                // A pattern subscription has no single topic to name: ask for one it was assigned, or for the brokers.
+                var topic = _options.TopicIsPattern ? consumer.Assignment.FirstOrDefault()?.Topic : _endpoint.TopicName;
+                var metadata = topic is null ? admin.GetMetadata(ProbeTimeout) : admin.GetMetadata(topic, ProbeTimeout);
+                if (metadata.Brokers.Count == 0)
+                    throw new KafkaException(ErrorCode.Local_AllBrokersDown);
+                return true;
+            }
+        }, CancellationToken.None), static _ => { }, ct);
+    }
+
+    /// <summary>
+    /// Replaces a client a fatal error ended: closes nothing of it (it cannot be used), builds and subscribes a new one,
+    /// and returns once the brokers answer it. The group then hands it the partitions and their committed offsets; what
+    /// was read but not committed before the error is delivered again (at least once).
+    /// </summary>
+    private async Task RebuildAsync(CancellationToken ct)
+    {
+        lock (_clientGate)
+        {
+            var old = _consumer;
+            _consumer = null;
+            try { old?.Dispose(); }
+            catch (Exception ex) { Logger?.LogDebug(ex, "Kafka consumer: error disposing the client a fatal error ended"); }
+            _consumer = BuildConsumer();
+        }
+        await ProbeAsync(ct).ConfigureAwait(false);
     }
 
     // ── Poll loop ──
@@ -183,23 +308,22 @@ public sealed class KafkaConsumer : DrainableConsumer
                     await ProcessSingleMessage(pollCt, processingCt).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { break; }
+            catch (KafkaException ex) when (ex.Error.IsFatal && _supervisor is { } supervisor)
+            {
+                // A fatal librdkafka error ends this client instance for good: retrying Consume on it is noise
+                //, and leaving the loop left the route Started and deaf. The supervisor shows the loss and
+                // builds a new client on its schedule; the route reads on once the brokers answer it.
+                Logger?.LogError(ex, "Kafka consumer on topic {Topic}: fatal client error; building a new client",
+                    _endpoint.TopicName);
+                supervisor.Lost(ex);
+                if (!await supervisor.ReconnectAsync(RebuildAsync, pollCt).ConfigureAwait(false))
+                    break;
+            }
             catch (Exception ex)
             {
-                // Transport-level failure (consume error, broker gone) - invisible to the core's
-                // statistics wrappers, so the endpoint records it itself (волна A5).
+                // Transport-level failure (consume error) - invisible to the core's statistics wrappers, so the
+                // endpoint records it itself.
                 _endpoint.RecordError(ex);
-
-                // A fatal librdkafka error is unrecoverable for this client instance - retrying
-                // it forever at one log line per second is noise, not resilience (волна A7).
-                if (ex is KafkaException { Error.IsFatal: true })
-                {
-                    Logger?.LogCritical(ex,
-                        "Kafka consumer stopping: fatal client error on topic {Topic}. " +
-                        "The endpoint's error statistics carry the failure; restart the route to recover",
-                        _endpoint.TopicName);
-                    break;
-                }
-
                 Logger?.LogError(ex, "Error in Kafka poll loop for topic {Topic}", _endpoint.TopicName);
                 try { await Task.Delay(1000, pollCt).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
@@ -211,6 +335,7 @@ public sealed class KafkaConsumer : DrainableConsumer
     {
         var result = _consumer!.Consume(pollCt);
         if (result?.Message is null) return;
+        ReportTraffic();
 
         using var span = StartReceiveSpan(result);
 
@@ -245,7 +370,7 @@ public sealed class KafkaConsumer : DrainableConsumer
             }
             catch (Exception ex)
             {
-                // Волна A2: an unhandled processing failure used to escape to the poll loop, and
+                // An unhandled processing failure used to escape to the poll loop, and
                 // the NEXT successful commit then covered this record's offset - a Kafka commit is
                 // a position, not a per-record mark - so the message was effectively lost with
                 // nothing but a log line.
@@ -321,7 +446,7 @@ public sealed class KafkaConsumer : DrainableConsumer
     {
         // Deliberately NOT RecordError here: in a routed consumer the processor chain is wrapped
         // in the core's StatisticsProcessor, which has already recorded this escaping exception
-        // against the same endpoint - recording again would double-count (принцип 0, волна A5).
+        // against the same endpoint - recording again would double-count.
         // The connector records only what the core cannot see: transport-level poll errors.
         if (_options.BreakOnFirstError)
         {
@@ -426,6 +551,7 @@ public sealed class KafkaConsumer : DrainableConsumer
                 var result = _consumer!.Consume(remaining < PollSlice ? remaining : PollSlice);
                 if (result?.Message is not null)
                 {
+                    ReportTraffic();
                     into.Add(result);
                     return ValueTask.FromResult(1);
                 }
@@ -635,10 +761,10 @@ public sealed class KafkaConsumer : DrainableConsumer
 
         try
         {
-            // Волна A6.2: the admin client carries the SAME security as the consumer. It used to
+            // The admin client carries the SAME security as the consumer. It used to
             // be built from bare brokers, so on a SASL/SSL cluster every consumer start paid a 5s
             // timeout for a log line that never appeared - while the factory's ready
-            // BuildAdminConfig() sat unused (принцип 0 плана).
+            // BuildAdminConfig() sat unused.
             var adminConfig = _endpoint.ResolvedFactory?.BuildAdminConfig()
                 ?? _options.BuildAdminConfig();
             if (!string.IsNullOrWhiteSpace(_options.Brokers))
@@ -697,7 +823,7 @@ internal sealed class KafkaCommitAction
     }
 
     /// <summary>
-    /// Batch settle (волна A6.4): the position of EVERY partition the batch touched. The single
+    /// Batch settle: the position of EVERY partition the batch touched. The single
     /// "commit the last result" used to settle one partition only, leaving the rest to the
     /// revoked-handler at clean shutdown — a kill -9 replayed far more than needed.
     /// A committed position is the NEXT offset to read, hence the +1.

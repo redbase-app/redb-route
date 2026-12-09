@@ -9,7 +9,7 @@ using redb.Route.RedbCore.Extensions;
 namespace redb.Route.Tests.Core;
 
 /// <summary>
-/// The declarative storage verbs (Route-XML Шаг 1): string/Type forms of get/save/delete over
+/// The declarative storage verbs (step 1): string/Type forms of get/save/delete over
 /// a substituted <see cref="IRedbService"/> — no database, pure verb semantics.
 /// </summary>
 public sealed class RedbStorageDslTests

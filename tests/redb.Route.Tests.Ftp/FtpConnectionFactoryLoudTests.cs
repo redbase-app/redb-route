@@ -4,7 +4,7 @@ using redb.Route.Ftp;
 namespace redb.Route.Tests.Ftp;
 
 /// <summary>
-/// Ф11 волна Ж (Ж-1): a set-but-unknown <c>connectionFactory</c> name must fail loud —
+/// A set-but-unknown <c>connectionFactory</c> name must fail loud —
 /// never silently fall back to URI parameters.
 /// </summary>
 public sealed class FtpConnectionFactoryLoudTests

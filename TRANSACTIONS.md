@@ -280,7 +280,7 @@ When the consumer settles is one option with the same name and meaning on every 
 
 | `ackMode` | Settled | Delivery | RabbitMQ | AMQP 1.0 | Kafka | SQS | Service Bus | Redis Streams |
 |---|---|---|---|---|---|---|---|---|
-| `manual` (default) | after the route, by its outcome | at-least-once | ack / nack-requeue | accept / release | offset commit | delete / visible again | PeekLock complete / abandon | `XACK` / stays pending |
+| `manual` (default) | after the route, by its outcome | at-least-once | ack / nack-requeue | accept / modified, delivery-failed | offset commit | delete / visible again | PeekLock complete / abandon | `XACK` / stays pending |
 | `auto` | on receipt, before the route | at-most-once | broker auto-ack | accept | offset commit | delete | ReceiveAndDelete | `XREADGROUP NOACK` |
 
 It replaces `autoAck` (RabbitMQ), `autoAccept` (AMQP), `enableAutoCommit` (Kafka), `deleteAfterRead` (SQS),

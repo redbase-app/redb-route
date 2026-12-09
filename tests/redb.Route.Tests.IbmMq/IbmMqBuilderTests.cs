@@ -221,7 +221,7 @@ public sealed class IbmMqBuilderTests
         uri.Should().NotContain("transacted");
     }
 
-    // DeadLetterQueue/MaxRedeliveries tests removed with the verbs (часть B): a second, dead
+    // DeadLetterQueue/MaxRedeliveries tests removed with the verbs (the options sweep): a second, dead
     // vocabulary for poison handling - the implemented one is BackoutThreshold/BackoutQueue.
     // These *_SetsParam tests are exactly the coverage that let dead options survive: they
     // asserted the URI string and nothing else.

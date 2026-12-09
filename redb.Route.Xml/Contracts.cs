@@ -5,7 +5,7 @@ namespace redb.Route.Xml;
 
 /// <summary>
 /// What kind of element a contribution declares. The kind is metadata for the schema and the
-/// catalog (Ф4) and for the editor; dispatch itself is uniform — every contribution gets full
+/// catalog and for the editor; dispatch itself is uniform — every contribution gets full
 /// control of its element through <see cref="IXmlElementContribution.Apply"/> and the traversal
 /// helpers on <see cref="XmlParseContext"/>.
 /// </summary>
@@ -68,7 +68,7 @@ public enum AttributeType
     TypeNameList,
 }
 
-/// <summary>One attribute of a format element — the schema/catalog/editor description (Ф4 §2).</summary>
+/// <summary>One attribute of a format element — the schema/catalog/editor description.</summary>
 public sealed record AttributeSpec(
     string Name,
     AttributeType Type,
@@ -121,7 +121,7 @@ public sealed record AttributeSpec(
 }
 
 /// <summary>
-/// The public description of one format element (Ф4 §2): the single source the parser hints,
+/// The public description of one format element: the single source the parser hints,
 /// the XSD generator and the catalog all read, so they cannot drift apart. Branch and
 /// configuration children (<c>&lt;when&gt;</c>, <c>&lt;param&gt;</c>, …) are nested specs —
 /// they are parsed inside their parent's contribution and have no registry entry of their own.
@@ -165,11 +165,11 @@ public sealed record ElementSpec(
 }
 
 /// <summary>
-/// One XML element of the route format (Р21): its name, kind, and the parse action that turns the
+/// One XML element of the route format: its name, kind, and the parse action that turns the
 /// element into calls on the existing fluent DSL. The core registers its own elements through
 /// this same contract; a package with DSL of its own (`Cache`, `Templates`, …) registers its
 /// elements via <see cref="XmlRouteLoaderOptions.Extensions"/>. A contribution only calls DSL —
-/// it never carries semantics of its own (Р1).
+/// it never carries semantics of its own.
 /// </summary>
 public interface IXmlElementContribution
 {
@@ -180,7 +180,7 @@ public interface IXmlElementContribution
     XmlElementKind Kind { get; }
 
     /// <summary>
-    /// The element's public description for the schema, the catalog and the editor (Ф4 §2). The
+    /// The element's public description for the schema, the catalog and the editor. The
     /// default is an opaque spec (name and kind, nothing else) so existing contributions keep
     /// working; a contribution that wants autocompletion and validation declares the full shape.
     /// </summary>
@@ -197,7 +197,7 @@ public interface IXmlElementContribution
     IRouteDefinition Apply(XElement element, IRouteDefinition current, XmlParseContext context);
 
     /// <summary>
-    /// Prints the element as the fluent C# it parses into (Ф6) — the third face of the
+    /// Prints the element as the fluent C# it parses into — the third face of the
     /// contribution beside <see cref="Apply"/> and <see cref="Spec"/>, so the parser, the
     /// schema and the generator cannot drift apart. The default refuses LOUDLY: a package
     /// element without a printer is an explicit generator error, never a silent skip.
@@ -238,14 +238,14 @@ public interface IXmlContextContribution : IXmlElementContribution
     void ApplyContext(XElement element, redb.Route.Core.RouteContext context, XmlParseContext parseContext);
 }
 
-/// <summary>Options of the loader. Extensions are the Р21 registration channel for packages.</summary>
+/// <summary>Options of the loader. Extensions are the registration channel for packages.</summary>
 public sealed class XmlRouteLoaderOptions
 {
     /// <summary>Element contributions supplied by packages, merged into the core registry.</summary>
     public IReadOnlyList<IXmlElementContribution> Extensions { get; init; } = [];
 
     /// <summary>
-    /// Validates every document against the registry's generated XSD during load (Ф4 §3.4, on
+    /// Validates every document against the registry's generated XSD during load (on
     /// by default). The parser's own findings win on a shared line; the schema adds what the
     /// parser deliberately leaves to it — an unqualified attribute typo above all. Turn off for
     /// documents that carry a newer schema's <c>##other</c> extensions on purpose.

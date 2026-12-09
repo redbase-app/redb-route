@@ -3,16 +3,14 @@ using System.Globalization;
 namespace redb.Route.Core;
 
 /// <summary>
-/// One resolver for every consumer-concurrency option that accepts <c>auto</c>
-/// (план HTTP_CONCURRENCY_LIMITS_PLAN, решение В-7). The industry default for broker consumers
-/// is 1 — ordering is preserved and handlers need not be thread-safe (Camel JMS/SQS, Spring,
-/// the Azure SDK all ship 1) — so the default stays 1 and parallelism is an explicit opt-in:
-/// a number, or <c>auto</c> = <c>max(CPU count, 2)</c>, the NServiceBus formula.
+/// One resolver for every consumer-concurrency option that accepts <c>auto</c>. The industry default
+/// for broker consumers is 1 — ordering is preserved and handlers need not be thread-safe (Camel
+/// JMS/SQS, Spring, the Azure SDK all ship 1) — so the default stays 1 and parallelism is an explicit
+/// opt-in: a number, or <c>auto</c> = <c>max(CPU count, 2)</c>, the NServiceBus formula.
 /// <para>
-/// The option is a STRING on purpose: the URI binder silently turns an unconvertible value into
-/// the default for an int property, so <c>concurrentConsumers=auto</c> on an int option would
-/// quietly mean 1 — the worst possible outcome. A string binds verbatim and this resolver fails
-/// loud on anything that is neither a positive integer nor <c>auto</c>.
+/// The option is a string because it accepts the word <c>auto</c> beside a number, which an int
+/// property cannot hold. The string binds verbatim and this resolver fails loud on anything that is
+/// neither a positive integer nor <c>auto</c>.
 /// </para>
 /// </summary>
 public static class ConcurrencyOption

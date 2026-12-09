@@ -6,8 +6,8 @@ namespace redb.Route.Tests.Core;
 
 /// <summary>
 /// <see cref="IExchange.Context"/> — Apache Camel's <c>exchange.getContext()</c>, the seam that
-/// lets a processor reach measurements and services without capturing the context into a lambda
-/// (METRICS_IN_ROUTE_PLAN, П1). Stamped by the route wrapper on entry, restored on exit, so
+/// lets a processor reach measurements and services without capturing the context into a lambda.
+/// Stamped by the route wrapper on entry, restored on exit, so
 /// "current" always means the route actually executing — inside a <c>direct:</c> sub-route the
 /// inner route's context, and the caller's own again after the sub-route returns.
 /// </summary>

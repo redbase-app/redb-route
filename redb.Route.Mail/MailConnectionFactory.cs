@@ -116,7 +116,7 @@ public sealed class MailConnectionFactory
         if (string.IsNullOrEmpty(options.ConnectionFactory))
             return;
 
-        // A set-but-unknown name fails loud — never a silent fallback to URI params (Ф11 Ж-1).
+        // A set-but-unknown name fails loud — never a silent fallback to URI params.
         var factory = context.GetRequiredFromRegistry<MailConnectionFactory>(options.ConnectionFactory);
         factory.ApplyTo(options, uri);
     }

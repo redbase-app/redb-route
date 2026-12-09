@@ -123,7 +123,7 @@ public sealed class AmqpEndpointOptions : EndpointOptions
             : null;
 
     /// <summary>Concurrent consumer workers: a number or "auto" (= max(CPU, 2)). Default 1 (serial, ordering preserved).</summary>
-    // A string so "auto" binds verbatim instead of silently degrading to the int default (В-7).
+    // A string so "auto" binds verbatim instead of silently degrading to the int default.
     public string? ConcurrentConsumers { get; set; }
 
     /// <summary>Resolved consumer parallelism (see <see cref="ConcurrencyOption"/>).</summary>
@@ -332,7 +332,7 @@ public sealed class AmqpEndpointOptions : EndpointOptions
     /// <summary>
     /// Maps the ExpiryPolicy string to the AMQP symbol value. A typo throws instead of silently
     /// becoming session-end — on a durable subscription that silent fallback meant the broker
-    /// dropped the subscription between restarts (принцип A1 свипа; ревью дуги, M12).
+    /// dropped the subscription between restarts.
     /// </summary>
     internal AmqpSymbol ResolveExpiryPolicy()
     {

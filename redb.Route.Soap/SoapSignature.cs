@@ -5,10 +5,10 @@ using System.Xml;
 namespace redb.Route.Soap;
 
 /// <summary>
-/// WS-Security XML-Signature over the SOAP Body (Ф4b), using in-box <see cref="SignedXml"/>. The signature
+/// WS-Security XML-Signature over the SOAP Body, using in-box <see cref="SignedXml"/>. The signature
 /// lands inside the <c>&lt;wsse:Security&gt;</c> header with an embedded X.509 certificate (KeyInfo). This is
 /// loopback-grade message signing; full WSS policy interop (STR references, exclusive-c14n inclusive prefixes,
-/// encryption) is validated against a real stack at Ф8.
+/// encryption) is validated against a real stack.
 /// </summary>
 internal static class SoapSignature
 {

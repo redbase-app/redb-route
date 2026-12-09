@@ -99,8 +99,8 @@ public sealed class RabbitMQEndpointOptions : EndpointOptions
     /// semaphore. This is the single knob for consumer-side parallelism: <c>ConcurrentConsumers(N)</c>
     /// yields up to N messages processed concurrently on the queue. Default: 1 (serial).
     /// </summary>
-    // A string so that "auto" binds verbatim instead of silently degrading to the int default
-    // (план лимитов, решение В-7); resolved once via ConcurrencyOption.Resolve.
+    // A string so that "auto" binds verbatim instead of silently degrading to the int default;
+    // resolved once via ConcurrencyOption.Resolve.
     public string? ConcurrentConsumers { get; set; }
 
     /// <summary>Resolved consumer parallelism: 1 by default, N, or auto = max(CPU, 2).</summary>

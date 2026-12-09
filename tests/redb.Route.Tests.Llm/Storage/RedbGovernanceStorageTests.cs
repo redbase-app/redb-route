@@ -34,8 +34,8 @@ public sealed class RedbGovernanceStorageTests
     //
     // All three helpers use the OBJECT-side filter (WhereRedb): it narrows _objects and touches nothing
     // else. A props-typed predicate (Where) is server-side too, but it resolves through the values table,
-    // where the condition sits above GROUP BY unless the PVT prefilter cuts the scan first — see
-    // docs/PVT_PREFILTER_PLAN.md. The fixture turns that prefilter on for every Pro provider, so on this
+    // where the condition sits above GROUP BY unless the PVT prefilter cuts the scan first.
+    // The fixture turns that prefilter on for every Pro provider, so on this
     // path a mixed chain would get its value-side work narrowed too; the base-only form stays the cheapest,
     // which is why these helpers use it.
     // The tool name rides a base field on purpose: for the audit row it is the row name, for the cache the

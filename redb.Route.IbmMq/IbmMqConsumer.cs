@@ -41,11 +41,24 @@ public sealed partial class IbmMqConsumer : IConsumer
     /// <summary>Number of messages successfully processed (summed across all worker loops).</summary>
     public long ProcessedCount => Interlocked.Read(ref _processedCount);
 
-    /// <summary>One competing consumer: its own queue-manager connection, destination handle and loop.</summary>
+    /// <summary>
+    /// One competing consumer: its own queue-manager connection, destination handle and loop. A reconnect replaces the
+    /// connection and the handle; the loop stays.
+    /// </summary>
     private sealed class Worker
     {
-        public Worker(MQQueueManager qm) { Qm = qm; }
-        public MQQueueManager Qm { get; }
+        public Worker(int index, MQQueueManager qm, ConnectionSupervisor supervisor)
+        {
+            Index = index;
+            Qm = qm;
+            Supervisor = supervisor;
+        }
+
+        public int Index { get; }
+
+        /// <summary>The supervisor of this worker's connection, registered with the endpoint while the worker lives.</summary>
+        public ConnectionSupervisor Supervisor { get; }
+        public MQQueueManager Qm { get; set; }
         public MQQueue? Queue { get; set; }
         public MQTopic? Topic { get; set; }
         public Task? Loop { get; set; }
@@ -121,28 +134,15 @@ public sealed partial class IbmMqConsumer : IConsumer
                 var qm = await _endpoint
                     .CreateDedicatedQueueManagerAsync($"consumer:{_endpoint.Destination}#{i}", ct)
                     .ConfigureAwait(false);
-                var worker = new Worker(qm);
-
-                if (isTopic)
-                {
-                    var subName = $"REDB.{_endpoint.Destination}.{Guid.NewGuid():N}";
-                    worker.Topic = qm.AccessTopic(
-                        _endpoint.Destination, null,
-                        MQC.MQSO_CREATE | MQC.MQSO_NON_DURABLE | MQC.MQSO_MANAGED,
-                        null, subName);
-                }
-                else
-                {
-                    // INQUIRE: the poison chain reads the queue's BOTHRESH and BOQNAME.
-                    var openOptions = MQC.MQOO_INPUT_SHARED | MQC.MQOO_INQUIRE | MQC.MQOO_FAIL_IF_QUIESCING;
-                    worker.Queue = qm.AccessQueue(_endpoint.Destination, openOptions);
-                }
+                var worker = new Worker(i, qm,
+                    _endpoint.Supervise($"wmq:{_endpoint.Destination} consumer worker {i}", _logger));
+                _workers.Add(worker); // a failure below still closes this worker's connection with the others
+                OpenWorkerDestination(worker);
 
                 if (i == 0)
                     _poison = ResolvePoisonChain(qm, worker.Queue);
 
                 worker.Loop = Task.Run(() => ReceiveLoopAsync(worker, _cts.Token), _cts.Token);
-                _workers.Add(worker);
             }
         }
         catch
@@ -202,6 +202,7 @@ public sealed partial class IbmMqConsumer : IConsumer
 
             try { if (w.Qm.IsConnected) w.Qm.Disconnect(); }
             catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ: error disconnecting consumer queue manager during stop"); }
+            _endpoint.Unsupervise(w.Supervisor);
         }
         _workers.Clear();
     }
@@ -265,12 +266,12 @@ public sealed partial class IbmMqConsumer : IConsumer
                     // MQGMO_CONVERT can't convert binary (MQFMT_NONE) data — proceed with unconverted payload
                     gotMessage = true;
                 }
-                catch (MQException ex) when (ex.ReasonCode == MQC.MQRC_Q_MGR_QUIESCING ||
-                                              ex.ReasonCode == MQC.MQRC_CONNECTION_BROKEN)
+                catch (MQException ex) when (IbmMqConnectionLoss.IsConnectionLost(ex.ReasonCode))
                 {
-                    if (!ct.IsCancellationRequested)
-                        _logger?.LogWarning("IBM MQ connection interrupted: RC={ReasonCode}", ex.ReasonCode);
-                    break;
+                    // A queue manager restart or a network cut: connect again rather than end the worker.
+                    if (ct.IsCancellationRequested || !await ReconnectWorkerAsync(worker, ex, ct).ConfigureAwait(false))
+                        break;
+                    continue;
                 }
                 finally
                 {
@@ -504,7 +505,7 @@ public sealed partial class IbmMqConsumer : IConsumer
 
             // Round-trip user headers via RFH2 (matches producer-side BuildOutgoingMessage).
             // targetClient=Mq promises raw MQMD+body on EVERY leg: a legacy requester that asked
-            // for no properties must not get an RFH2 on the reply either (ревью дуги, M11).
+            // for no properties must not get an RFH2 on the reply either.
             if (_options.TargetClient != IbmMqTargetClient.Mq)
             {
                 var headerSource = exchange.HasOut ? exchange.Out! : exchange.In;
@@ -658,6 +659,57 @@ public sealed partial class IbmMqConsumer : IConsumer
                 _endpoint.Destination, _options.QueueManager);
         using var queue = worker.Qm.AccessQueue(target, MQC.MQOO_OUTPUT | MQC.MQOO_FAIL_IF_QUIESCING);
         queue.Put(mqMsg, new MQPutMessageOptions { Options = MQC.MQPMO_SYNCPOINT });
+    }
+
+    /// <summary>Opens the worker's destination on its connection: the queue, or a managed subscription for a topic.</summary>
+    private void OpenWorkerDestination(Worker worker)
+    {
+        if (_options.DestinationType == IbmMqDestinationType.Topic)
+        {
+            var subName = $"REDB.{_endpoint.Destination}.{Guid.NewGuid():N}";
+            worker.Topic = worker.Qm.AccessTopic(
+                _endpoint.Destination, null,
+                MQC.MQSO_CREATE | MQC.MQSO_NON_DURABLE | MQC.MQSO_MANAGED,
+                null, subName);
+        }
+        else
+        {
+            // INQUIRE: the poison chain reads the queue's BOTHRESH and BOQNAME.
+            var openOptions = MQC.MQOO_INPUT_SHARED | MQC.MQOO_INQUIRE | MQC.MQOO_FAIL_IF_QUIESCING;
+            worker.Queue = worker.Qm.AccessQueue(_endpoint.Destination, openOptions);
+        }
+    }
+
+    /// <summary>
+    /// Reconnects a worker whose connection was lost: records the loss on the endpoint, closes what is left of the old
+    /// connection, and connects again and reopens the destination on the schedule of the worker's
+    /// <see cref="ConnectionSupervisor"/>, one bounded attempt at a time, until it succeeds or the consumer stops. While it
+    /// is away the endpoint's health says so. Returns false when the consumer stopped first.
+    /// </summary>
+    private async Task<bool> ReconnectWorkerAsync(Worker worker, MQException lost, CancellationToken ct)
+    {
+        var supervisor = worker.Supervisor;
+        supervisor.Lost(lost);
+        CloseWorkerDestination(worker);
+        IbmMqConnectionLoss.DisconnectQuietly(worker.Qm, _logger);
+
+        return await supervisor.ReconnectAsync(async c =>
+        {
+            var qm = await supervisor.AttemptAsync(
+                a => _endpoint.CreateDedicatedQueueManagerAsync($"consumer:{_endpoint.Destination}#{worker.Index}", a),
+                late => IbmMqConnectionLoss.DisconnectQuietly(late, _logger), c).ConfigureAwait(false);
+            worker.Qm = qm;
+            try
+            {
+                OpenWorkerDestination(worker);
+            }
+            catch
+            {
+                CloseWorkerDestination(worker);
+                IbmMqConnectionLoss.DisconnectQuietly(qm, _logger);
+                throw;
+            }
+        }, ct).ConfigureAwait(false);
     }
 
     private void CloseWorkerDestination(Worker w)

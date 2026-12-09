@@ -7,7 +7,7 @@ using redb.Route.Core;
 
 namespace redb.Route.Xml;
 
-/// <summary>How the generated C# is shaped (Ф6 §2).</summary>
+/// <summary>How the generated C# is shaped.</summary>
 public enum CodeGenStyle
 {
     /// <summary>For a human taking the code over: comments from descriptions, clean layout.</summary>
@@ -17,7 +17,7 @@ public enum CodeGenStyle
 }
 
 /// <summary>
-/// The emitting side of the Ф6 generator: indentation, fluent-verb lines, literal rules
+/// The emitting side of the code generator: indentation, fluent-verb lines, literal rules
 /// (§3.2 — raw strings for anything with quotes or templates, never manual escaping) and typed
 /// arguments (§3.3 — <see cref="TimeSpan"/>s, enums and types print as code, not strings).
 /// Contributions print their element through this writer and recurse into children via
@@ -110,7 +110,7 @@ public sealed class XmlCodeWriter
     // ── the statement model ──────────────────────────────────────────────────
     // Generated code is STATEMENTS against receiver variables, never one long chain: a chain
     // dies at the first scope closer (End* returns the IRouteDefinition facade and the concrete
-    // members vanish), which is exactly why the Ф3 equivalence twins were written with
+    // members vanish), which is exactly why the equivalence tests were written with
     // variables. A scope introduces a fresh variable; a typed section (ofType) does too and
     // simply never closes — the siblings keep using the parent receiver.
 
@@ -213,7 +213,7 @@ public sealed class XmlCodeWriter
     }
 
     /// <summary>
-    /// The trailing identity the parser applies (Р12): <c>Id()</c>/<c>Description()</c> on the
+    /// The trailing identity the parser applies: <c>Id()</c>/<c>Description()</c> on the
     /// receiver target its LAST output — the step just printed — exactly like the loader.
     /// </summary>
     public XmlCodeWriter PrintIdentity(XElement element)

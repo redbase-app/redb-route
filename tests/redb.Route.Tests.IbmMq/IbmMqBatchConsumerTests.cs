@@ -9,9 +9,9 @@ namespace redb.Route.Tests.IbmMq;
 
 /// <summary>
 /// The batch contract on the IBM MQ consumer against the broker: batches read with MQGET under syncpoint, collected by
-/// size and idle timeout, the body shape, Split, commit once after the route, a failed batch backed out until its
-/// messages reach backoutThreshold and go to the backout queue, a request moved to the backout queue (batched with
-/// disableReplyTo), a stop with a half-collected batch, and concurrency bounded by concurrentConsumers.
+/// size and idle timeout, the body shape, Split, a request moved to the backout queue (batched with disableReplyTo),
+/// and concurrency bounded by concurrentConsumers. A batch accepted, rejected to the backout queue and returned at
+/// stop are cases of <see cref="IbmMqConformanceTests"/>.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("IbmMqIntegration")]
@@ -126,30 +126,6 @@ public sealed class IbmMqBatchConsumerTests
     }
 
     [Fact]
-    public async Task A_failed_batch_is_backed_out_until_its_messages_reach_the_threshold_and_go_to_the_backout_queue()
-    {
-        Reset();
-        IbmMqPoisonTests.Put(Queue, "a", "b", "c");
-        var runs = 0;
-
-        await using (await Start("maxBatchMessages=3&pollTimeoutMs=1500&backoutThreshold=2", _ =>
-        {
-            Interlocked.Increment(ref runs);
-            throw new InvalidOperationException("the batch fails");
-        }))
-        {
-            var moved = new List<string>();
-            var deadline = DateTime.UtcNow.AddSeconds(60);
-            while (moved.Count < 3 && DateTime.UtcNow < deadline)
-                moved.AddRange(IbmMqPoisonTests.Drain(BackoutQueue, waitMs: 2000));
-            moved.Should().BeEquivalentTo(["a", "b", "c"]);
-        }
-
-        runs.Should().Be(2, "the batch ran at backout counts 0 and 1; at 2 its messages went to the backout queue");
-        IbmMqPoisonTests.Drain(Queue).Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task A_request_goes_to_the_backout_queue_and_the_others_run()
     {
         Reset();
@@ -191,26 +167,6 @@ public sealed class IbmMqBatchConsumerTests
         }
 
         IbmMqPoisonTests.Drain(BackoutQueue).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_batch_half_collected_at_stop_is_not_run_and_its_messages_go_back()
-    {
-        Reset();
-        IbmMqPoisonTests.Put(Queue, "a", "b");
-        var runs = 0;
-
-        var context = await Start("maxBatchMessages=10&pollTimeoutMs=60000", _ =>
-        {
-            Interlocked.Increment(ref runs);
-            return Task.CompletedTask;
-        });
-        await Task.Delay(TimeSpan.FromSeconds(4));
-        await context.Stop();
-        await context.DisposeAsync();
-
-        runs.Should().Be(0);
-        IbmMqPoisonTests.Drain(Queue).Should().BeEquivalentTo(["a", "b"], "the unit of work was backed out");
     }
 
     [Fact]

@@ -11,7 +11,7 @@ using redb.Route.RedbCore.Query;
 namespace redb.Route.Tests.Core;
 
 /// <summary>
-/// The <c>RedbQuery</c> verb (Route-XML Шаг 2): the where-string rides the engine's ONE
+/// The <c>RedbQuery</c> verb (step 2): the where-string rides the engine's ONE
 /// expression AST into redb LINQ. The queryable is substituted and the predicate that reaches
 /// <c>Where</c> is COMPILED and probed against sample props — semantic checks, no database.
 /// </summary>

@@ -8,7 +8,7 @@ using redb.Route.Xml;
 namespace redb.Route.Tests.Xml;
 
 /// <summary>
-/// Route-XML Ф2, DI surface: XML routes registered inside <c>AddRedbRoute(...)</c> load through
+/// DI surface: XML routes registered inside <c>AddRedbRoute(...)</c> load through
 /// the standard <see cref="IRouteContextConfigurator"/> hook — the way an ordinary ASP.NET host
 /// runs them, no Tsak involved.
 /// </summary>

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <PackageId>redb.Route.Core</PackageId>
     <Description>Bridge package connecting redb.Route ESB framework with redb.Core typed props storage. Provides RedbIdempotentRepository, typed access to IRedbService from route pipelines, and extension methods for redb.Core integration.</Description>
-    <PackageTags>esb;messaging;redb;core;eav;bridge;idempotent</PackageTags>
+    <PackageTags>esb;messaging;redb;core;props;bridge;idempotent</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
@@ -12,6 +12,7 @@
     <ProjectReference Include="..\redb.Route\redb.Route.csproj" />
     <ProjectReference Include="..\redb.Route.Controllers\redb.Route.Controllers.csproj" />
     <ProjectReference Include="..\redb.Route.Xml\redb.Route.Xml.csproj" />
+    <ProjectReference Include="..\redb.Route.Sql\redb.Route.Sql.csproj" />
     <PackageReference Include="redb.Core" />
   </ItemGroup>
   <ItemGroup>

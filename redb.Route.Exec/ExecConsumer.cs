@@ -99,10 +99,10 @@ public sealed class ExecConsumer : IConsumer
                 await FireOnceAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // The tick's own span carries the failure. Continue — one failed tick must not kill the consumer.
-                _endpoint.RecordError();
+                _endpoint.RecordError(ex);
             }
         }
     }

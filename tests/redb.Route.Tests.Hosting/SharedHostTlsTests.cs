@@ -57,7 +57,7 @@ public sealed class SharedHostTlsTests : IAsyncLifetime
         var act = () => manager.EnsureStarted("127.0.0.1", port);
 
         (await act.Should().ThrowAsync<InvalidOperationException>(
-            "открытый сокет под вывеской https:// — это не «TLS выключен», это молчаливый даунгрейд"))
+            "a plain socket under an https:// sign is not \"TLS off\", it is a silent downgrade"))
             .WithMessage("*certificate*");
     }
 
@@ -73,7 +73,7 @@ public sealed class SharedHostTlsTests : IAsyncLifetime
 
         using var client = new HttpClient();
         var plain = () => client.GetStringAsync($"http://127.0.0.1:{port}/x");
-        await plain.Should().ThrowAsync<HttpRequestException>("порт вообще не должен был открыться");
+        await plain.Should().ThrowAsync<HttpRequestException>("the port must not have opened at all");
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public sealed class SharedHostTlsTests : IAsyncLifetime
         using var client = new HttpClient(handler);
         await client.GetStringAsync($"https://127.0.0.1:{port}/x");
 
-        subject.Should().Contain("endpoint", "явный сертификат маршрута перекрывает дефолт хоста");
+        subject.Should().Contain("endpoint", "the route's explicit certificate overrides the host default");
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed class SharedHostTlsTests : IAsyncLifetime
         var manager = Manager(options);
         manager.RegisterRoute("127.0.0.1", port, "/x", "GET", ctx => ctx.Response.WriteAsync("x"));
 
-        // ssl был и остаётся явным решением: дефолтный сертификат ничего не включает сам по себе.
+        // ssl was and stays an explicit decision: the default certificate turns nothing on by itself.
         var act = () => manager.EnsureStarted("127.0.0.1", port);
         // The assertion used to be fire-and-forget (no await): it raced the actual bind.
         await act.Should().NotThrowAsync();

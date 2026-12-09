@@ -95,7 +95,7 @@ internal sealed partial class SqsConsumer : DrainableConsumer
             catch (Exception ex)
             {
                 Logger?.LogError(ex, "SQS receive error on queue {Queue}", _endpoint.QueueName);
-                _endpoint.RecordError();
+                _endpoint.RecordError(ex);
                 try { await Task.Delay(1000, pollCt).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
             }

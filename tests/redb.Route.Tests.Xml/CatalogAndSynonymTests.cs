@@ -22,7 +22,7 @@ public sealed class CatEndpointOptions : EndpointOptions
 }
 
 /// <summary>
-/// The test connector of the Ф4 anti-copy-paste criterion: Options, a Scheme, and ONE line of
+/// The test connector of the anti-copy-paste criterion: Options, a Scheme, and ONE line of
 /// §7.2 metadata — and it must appear in the structured form, the catalog and the generated
 /// XSD without a single line of XML-specific code.
 /// </summary>
@@ -68,7 +68,7 @@ public sealed class DogsComponent : DogComponent
 }
 
 /// <summary>
-/// Route-XML Ф4 §4 + §7.2 metadata: the component catalog is reflection over what a connector
+/// Component catalog metadata: the component catalog is reflection over what a connector
 /// already has, the path synonym is read FROM the component, and the catalog-aware XSD makes
 /// the structured endpoint children strict and enum-hinted.
 /// </summary>

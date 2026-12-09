@@ -46,19 +46,12 @@ public sealed class ConsumerStartRetryOptions
     /// </summary>
     public bool ErroredRouteIsUnhealthy(bool retryPending) => retryPending ? UnhealthyOnRestarting : UnhealthyOnExhausted;
 
+    /// <summary>The pauses between retries: <see cref="Delay"/>, grown by <see cref="Multiplier"/> up to <see cref="MaxDelay"/>.</summary>
+    internal Core.BackoffSchedule Schedule => new(Delay, Multiplier, MaxDelay);
+
     internal void Validate()
     {
-        if (Delay <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(Delay), Delay, "ConsumerStartRetry.Delay must be positive.");
-        if (MaxDelay < Delay)
-            throw new ArgumentOutOfRangeException(nameof(MaxDelay), MaxDelay,
-                "ConsumerStartRetry.MaxDelay must not be shorter than Delay.");
-        if (MaxDelay.TotalMilliseconds > int.MaxValue)
-            throw new ArgumentOutOfRangeException(nameof(MaxDelay), MaxDelay,
-                "ConsumerStartRetry.MaxDelay must not exceed 24 days.");
-        if (double.IsNaN(Multiplier) || Multiplier < 1.0)
-            throw new ArgumentOutOfRangeException(nameof(Multiplier), Multiplier,
-                "ConsumerStartRetry.Multiplier must be 1 or more.");
+        Core.BackoffSchedule.Validate("ConsumerStartRetry", Delay, Multiplier, MaxDelay);
         if (MaxAttempts < 0)
             throw new ArgumentOutOfRangeException(nameof(MaxAttempts), MaxAttempts,
                 "ConsumerStartRetry.MaxAttempts must be 0 (no limit) or more.");

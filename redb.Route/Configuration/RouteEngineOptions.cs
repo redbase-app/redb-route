@@ -75,6 +75,12 @@ public sealed class RouteEngineOptions
     public ConsumerStartRetryOptions ConsumerStartRetry { get; set; } = new();
 
     /// <summary>
+    /// Reconnect of a connection lost while a route runs (<c>RedbRoute:Reconnect</c>), for the connectors that report their
+    /// connections to a <see cref="Core.ConnectionSupervisor"/>: pauses, the bound of one connect, the warning period.
+    /// </summary>
+    public ReconnectOptions Reconnect { get; set; } = new();
+
+    /// <summary>
     /// The profile every detached step (<c>WireTap</c>, asynchronous <c>OnCompletion</c>) builds its own pool from when
     /// it names none (<c>RedbRoute:DefaultThreadPoolProfile</c>): 20 at a time, 1000 waiting, the caller runs a branch
     /// that finds both full. Apache Camel's default thread pool profile.

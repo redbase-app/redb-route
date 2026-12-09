@@ -10,7 +10,7 @@ using static redb.Route.Tests.As2.As2TestKit;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// What a receipt proves (REVIEW-2026-09-28 R2, R3): a transfer is confirmed only by a positive MDN whose
+/// What a receipt proves: a transfer is confirmed only by a positive MDN whose
 /// Received-Content-MIC is the one we sent and whose signature the agreement's policy accepts. A missing MIC, an
 /// unknown message, or an unsigned receipt where a signed one is agreed is not a confirmation.
 /// </summary>
@@ -232,6 +232,8 @@ public class As2MdnVerdictTests
 
         forged.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         delivered.Should().BeEmpty("a receipt the agreement does not accept is not delivered as one");
+        ((redb.Route.Abstractions.IEndpointStatistics)context.GetEndpoint(As2Dsl.ReceiveMdn("/mdn").Host("127.0.0.1").Port(port).ConnectionFactory("them")))
+            .LastErrorMessage.Should().Contain("<sent-4@kit>", "the dashboard shows which receipt was refused");
 
         // The partner's genuine receipt still confirms the transfer.
         (await PostMdn(port, Mdn("<sent-4@kit>", SentMic))).StatusCode.Should().Be(HttpStatusCode.OK);

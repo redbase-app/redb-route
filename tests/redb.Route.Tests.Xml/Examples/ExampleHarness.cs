@@ -4,7 +4,7 @@ using redb.Route.Core;
 
 namespace redb.Route.Tests.Xml.Examples;
 
-// ── Doubles for the Ф0.3 examples (Ф3 §1: thin sugar in the TEST project, never shipped) ──
+// ── Doubles for the examples (thin sugar in the TEST project, never shipped) ──────────────
 // The examples reference demo types by name (`Acme.*`, connector factories). The doubles carry
 // the same shapes — methods the bean: URIs call, properties the <bean> sections bind — and a
 // mapping type resolver serves them under the example's exact type names.

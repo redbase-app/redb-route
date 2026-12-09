@@ -41,13 +41,13 @@ public sealed class HttpRestartTests : IAsyncLifetime
         async Task CheckAsync(int round)
         {
             (await _client.GetStringAsync($"http://127.0.0.1:{port}/ping")).Should().Be("pong",
-                "HTTP-приёмник после рестарта отвечает");
+                "the HTTP receiver replies after a restart");
 
             var producer = _ctx.GetEndpoint("direct://call").CreateProducer();
             await producer.Start();
             var exchange = new Exchange(new Message("x"));
             await producer.Process(exchange);
-            exchange.Exception.Should().BeNull("HTTP-отправка после рестарта доходит");
+            exchange.Exception.Should().BeNull("an HTTP send after a restart arrives");
             Volatile.Read(ref calls).Should().Be(round * 2);
         }
 
@@ -56,7 +56,7 @@ public sealed class HttpRestartTests : IAsyncLifetime
 
         await _ctx.Stop();
         var stopped = () => _client.GetAsync($"http://127.0.0.1:{port}/ping");
-        await stopped.Should().ThrowAsync<HttpRequestException>("остановленный контекст отпускает порт");
+        await stopped.Should().ThrowAsync<HttpRequestException>("a stopped context releases the port");
 
         await _ctx.Start();
         await CheckAsync(2);

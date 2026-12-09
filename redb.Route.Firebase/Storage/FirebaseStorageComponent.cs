@@ -124,7 +124,7 @@ internal sealed class FirebaseStorageEndpoint : EndpointBase<FirebaseStorageEndp
 
     private IFirebaseCredentialProvider ResolveCredentialProvider()
     {
-        // A set-but-unknown name fails loud -- never a silent fallback (Ф11 Ж-1).
+        // A set-but-unknown name fails loud -- never a silent fallback.
         if (!string.IsNullOrEmpty(Options.ConnectionFactory))
             return StorageComponent.Context
                 .GetRequiredFromRegistry<IFirebaseCredentialProvider>(Options.ConnectionFactory);

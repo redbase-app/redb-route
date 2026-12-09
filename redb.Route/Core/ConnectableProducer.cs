@@ -73,8 +73,118 @@ public abstract class ConnectableProducer : IProducer
         try { await startInFlight.ConfigureAwait(false); } catch { /* start failed */ }
 
         if (Interlocked.CompareExchange(ref _started, 0, 1) != 1) return;
-        await DisconnectAsync(ct).ConfigureAwait(false);
+
+        // A reconnect in flight finishes first, so a connection it opens is closed here rather than left open after the
+        // stop; a send that waits for one finds the producer stopped.
+        await _reconnectLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await DisconnectAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _reconnectLock.Release();
+        }
+        ReleaseSupervisor();
         Logger?.LogInformation("{Producer} stopped.", EndpointUri.ForLog(ProducerName, Logger));
+    }
+
+    // ── Lost connection ──
+
+    private ConnectionSupervisor? _supervisor;
+    private readonly object _supervisorLock = new();
+    private readonly SemaphoreSlim _reconnectLock = new(1, 1);
+
+    /// <summary>
+    /// The supervisor of this producer's connection, created on first use with the context's reconnect options
+    /// (<c>RedbRoute:Reconnect</c>) and registered with the endpoint, so a lost connection shows in the endpoint's health.
+    /// A producer that never calls <see cref="MarkConnectionLost"/> behaves as before; a stop removes the supervisor.
+    /// </summary>
+    protected ConnectionSupervisor Supervisor
+    {
+        get
+        {
+            lock (_supervisorLock)
+            {
+                return _supervisor ??= ProducerEndpoint is ISupervisingEndpoint endpoint
+                    ? endpoint.Supervise(ProducerName, Logger)
+                    : new ConnectionSupervisor(ProducerName, new Configuration.ReconnectOptions(), Logger);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reports that the connection is lost: from a send, a reply loop, a transacted action's commit or a client callback.
+    /// The first report of a loss calls <see cref="OnConnectionLost"/>, so the producer fails what waits on the connection
+    /// once; the next <see cref="EnsureConnectedAsync"/> reconnects. Nothing is sent again: a send that failed this way may
+    /// or may not have arrived.
+    /// </summary>
+    protected internal void MarkConnectionLost(Exception cause)
+    {
+        if (Supervisor.Lost(cause))
+            OnConnectionLost(cause);
+    }
+
+    /// <summary>Fails what waits on the lost connection, such as pending request-reply calls. Default: nothing.</summary>
+    protected virtual void OnConnectionLost(Exception cause) { }
+
+    /// <summary>
+    /// Called by <see cref="Process"/> before it sends: when the connection was marked lost, either fails at once while
+    /// the next attempt is not due yet ("the next reconnect attempt is due in N s"), or runs <see cref="DisconnectAsync"/>
+    /// and <see cref="ConnectAsync"/> again, one caller at a time; concurrent sends wait for that attempt. A failed attempt
+    /// grows the pause; a successful one reports the connection restored. Returns at once while connected.
+    /// </summary>
+    protected async Task EnsureConnectedAsync(CancellationToken ct)
+    {
+        var supervisor = Volatile.Read(ref _supervisor);
+        if (supervisor is null || supervisor.State == ConnectionState.Connected)
+            return;
+
+        await _reconnectLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            EnsureStarted(); // stopped while this send waited: no reconnect behind the stop
+            if (supervisor.State == ConnectionState.Connected)
+                return;
+
+            var dueIn = supervisor.DueIn;
+            if (dueIn > TimeSpan.Zero)
+                throw new InvalidOperationException(
+                    $"{ProducerName}: the connection was lost; the next reconnect attempt is due in {ConnectionSupervisor.FormatDuration(dueIn)}." +
+                    (supervisor.LastFailure is { Length: > 0 } failure ? $" Last failure: {failure}" : string.Empty));
+
+            await DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await ConnectAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                await DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+                if (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                    supervisor.Failed(ex);
+                throw;
+            }
+
+            supervisor.Restored();
+        }
+        finally
+        {
+            _reconnectLock.Release();
+        }
+    }
+
+    private void ReleaseSupervisor()
+    {
+        ConnectionSupervisor? supervisor;
+        lock (_supervisorLock)
+        {
+            supervisor = _supervisor;
+            _supervisor = null;
+        }
+
+        if (supervisor is not null && ProducerEndpoint is ISupervisingEndpoint endpoint)
+            endpoint.Unsupervise(supervisor);
     }
 
     // ── Abstract / virtual hooks ──

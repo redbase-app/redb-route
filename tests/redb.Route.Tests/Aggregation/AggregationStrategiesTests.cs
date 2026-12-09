@@ -182,7 +182,7 @@ public class AggregationStrategiesTests
         await ctx.Mock("mock://mc-plain-out").ExpectBodies("orig").AssertIsSatisfiedAsync(Wait);
     }
 
-    /// <summary>Code review 2026-09-01 (В7): bodies are cloned by reference, so a strategy must never append to a list it did not create.</summary>
+    /// <summary>Code review 2026-09-01: bodies are cloned by reference, so a strategy must never append to a list it did not create.</summary>
     [Fact]
     public async Task Multicast_GroupedBody_DoesNotMutateAnIncomingList()
     {
@@ -206,7 +206,7 @@ public class AggregationStrategiesTests
         grouped[1].Should().Be("B");
     }
 
-    /// <summary>Code review 2026-09-01 (В8): the clone whose body the strategy handed to the original must not be disposed together with that body.</summary>
+    /// <summary>Code review 2026-09-01: the clone whose body the strategy handed to the original must not be disposed together with that body.</summary>
     [Fact]
     public async Task Multicast_UseLatest_DoesNotDisposeTheAdoptedStreamBody()
     {

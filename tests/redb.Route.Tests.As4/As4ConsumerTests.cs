@@ -16,7 +16,7 @@ using As4Dsl = redb.Route.As4.Fluent.As4;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф4: the AS4 receiver on the shared Kestrel host. Loopback (our producer → our consumer) proves the whole
+/// The AS4 receiver on the shared Kestrel host. Loopback (our producer → our consumer) proves the whole
 /// round trip and the receipt; raw requests prove every refusal answers with its ebMS code, the partner never
 /// reads the text of one of our exceptions, and a failed unit of work — rollback-only included — is never
 /// acknowledged with a receipt.
@@ -99,7 +99,7 @@ public class As4ConsumerTests
     [Fact]
     public async Task Principal_IsTheEnvelopeSigner_WithTheAgreementItAuthenticated()
     {
-        // docs/as4/09 No. 10, as camel-cxf with WSS4J: the principal comes from the signature.
+        // As camel-cxf with WSS4J: the principal comes from the signature.
         System.Security.Claims.ClaimsPrincipal? principal = null;
         await using var stand = await Stand.StartAsync(e => { principal = ExchangePrincipal.Get(e); return Task.CompletedTask; });
 
@@ -159,7 +159,7 @@ public class As4ConsumerTests
         (await act.Should().ThrowAsync<As4ErrorSignalException>()).Which.ErrorCode.Should().Be("EBMS:0001");
     }
 
-    // ── Duplicate detection (Ф5) ─────────────────────────────────────────────
+    // ── Duplicate detection ──────────────────────────────────────────────────
 
     [Fact]
     public async Task Resend_OfADeliveredMessage_GetsAReceiptAgain_AndIsNotDeliveredTwice()

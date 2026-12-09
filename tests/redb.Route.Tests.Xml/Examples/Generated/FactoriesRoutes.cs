@@ -22,23 +22,23 @@ public sealed class FactoriesRoutes : RouteBuilder
         Context!.AddToRegistry("corp-smtp", XmlBeans.Create(Context!, "redb.Route.Mail.MailConnectionFactory, redb.Route.Mail", [], [("Host", "{{mail.host}}"), ("Port", "{{mail.port:587}}"), ("Security", "Auto"), ("Username", "{{mail.user}}"), ("Password", "{{mail.password}}")]));
         Context!.AddToRegistry("main-db", XmlBeans.Create(Context!, "redb.Route.Sql.Connection.SqlConnectionFactory, redb.Route.Sql", [XmlBeans.Create(Context!, "redb.Route.Sql.Connection.SqlConnectionOptions, redb.Route.Sql", [], [("ConnectionString", "{{db.main.connection}}")])], []));
 
-        // LDAP-аутентификация с выдачей JWT
+        // LDAP authentication issuing a JWT
         var route0 = From("http:{{api.listen:0.0.0.0:5090}}/auth/login?inOut=true");
         route0.RouteId("auth-login");
-        route0.Description("LDAP-аутентификация с выдачей JWT");
+        route0.Description("LDAP authentication issuing a JWT");
         route0.To("ldap://{{ldap.base.dn}}?action=bind&connectionFactory=#corp-ldap");
         route0.To("bean:#auth-processor?method=IssueToken");
 
-        // Аудит входов в main-db
+        // Login audit into main-db
         var route1 = From("direct://auth-audit");
         route1.RouteId("auth-audit");
-        route1.Description("Аудит входов в main-db");
+        route1.Description("Login audit into main-db");
         route1.To("sql:INSERT INTO auth_log(login, at) VALUES (:#login, :#at)?dataSource=#main-db&param.login=${header.login}&param.at=${dateformat(now(), 'o')}");
 
-        // Уведомление о заказе по SMTP
+        // Order notification over SMTP
         var route2 = From("direct://notify-mail");
         route2.RouteId("notify-mail");
-        route2.Description("Уведомление о заказе по SMTP");
+        route2.Description("Order notification over SMTP");
         route2.SetHeader("mail.subject", Expr("Order ${header.orderId}: ${header.status}"));
         route2.To("smtp://{{mail.from}}?to={{mail.to}}&connectionFactory=#corp-smtp");
     }

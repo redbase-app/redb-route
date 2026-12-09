@@ -200,6 +200,7 @@ public sealed class RedisProducer : ConnectableProducer
                     await _db!.StringSetAsync(key, value, TimeSpan.FromSeconds(_options.Ttl)).ConfigureAwait(false);
                 else
                     await _db!.StringSetAsync(key, value).ConfigureAwait(false);
+                RecordWritten(value);
                 SetResult(exchange, "OK");
                 break;
 
@@ -241,6 +242,7 @@ public sealed class RedisProducer : ConnectableProducer
                     wasSet = await _db!.StringSetAsync(key, setnxValue, TimeSpan.FromSeconds(_options.Ttl), When.NotExists).ConfigureAwait(false);
                 else
                     wasSet = await _db!.StringSetAsync(key, setnxValue, when: When.NotExists).ConfigureAwait(false);
+                RecordWritten(setnxValue);   // sent whether or not the key was free
                 SetResult(exchange, wasSet ? "OK" : null);
                 break;
         }
@@ -257,6 +259,7 @@ public sealed class RedisProducer : ConnectableProducer
         var message = BodyToRedisValue(exchange.In.Body);
         var recipients = await _subscriber!.PublishAsync(
             new RedisChannel(channel, RedisChannel.PatternMode.Literal), message).ConfigureAwait(false);
+        RecordWritten(message);
 
         SetResult(exchange, recipients);
         exchange.In.Headers[RedisHeaders.PublishRecipients] = recipients;
@@ -279,12 +282,20 @@ public sealed class RedisProducer : ConnectableProducer
             streamName, fields.ToArray(),
             maxLength: maxLength,
             useApproximateMaxLength: _options.StreamApproximate).ConfigureAwait(false);
+        foreach (var entry in fields)
+            RecordWritten(entry.Value);
 
         SetResult(exchange, messageId.ToString());
         exchange.In.Headers[RedisHeaders.StreamMessageId] = messageId.ToString();
 
         Logger?.LogDebug("Redis XADD: stream={Stream}, messageId={Id}", streamName, messageId);
     }
+
+    /// <summary>
+    /// Counts a value a write command carried (SET, SETNX, PUBLISH, XADD and HMSET values, LPUSH, RPUSH, HSET, SADD,
+    /// ZADD) in the endpoint's BytesOut, once the command succeeded. Keys, field names and read commands are not counted.
+    /// </summary>
+    private void RecordWritten(RedisValue value) => _endpoint.RecordBytesOut(value.GetByteCount());
 
     /// <summary>
     /// Coerces an exchange Body to a <see cref="RedisValue"/> suitable for Redis commands.
@@ -312,11 +323,15 @@ public sealed class RedisProducer : ConnectableProducer
         switch (_endpoint.OperationType)
         {
             case RedisOperationType.LPUSH:
-                var lpushLen = await _db!.ListLeftPushAsync(key, BodyToRedisValue(exchange.In.Body)).ConfigureAwait(false);
+                var lpushValue = BodyToRedisValue(exchange.In.Body);
+                var lpushLen = await _db!.ListLeftPushAsync(key, lpushValue).ConfigureAwait(false);
+                RecordWritten(lpushValue);
                 SetResult(exchange, lpushLen);
                 break;
             case RedisOperationType.RPUSH:
-                var rpushLen = await _db!.ListRightPushAsync(key, BodyToRedisValue(exchange.In.Body)).ConfigureAwait(false);
+                var rpushValue = BodyToRedisValue(exchange.In.Body);
+                var rpushLen = await _db!.ListRightPushAsync(key, rpushValue).ConfigureAwait(false);
+                RecordWritten(rpushValue);
                 SetResult(exchange, rpushLen);
                 break;
             case RedisOperationType.LPOP:
@@ -352,7 +367,9 @@ public sealed class RedisProducer : ConnectableProducer
         {
             case RedisOperationType.HSET:
                 var field = RequireField(exchange);
-                var wasSet = await _db!.HashSetAsync(key, field, BodyToRedisValue(exchange.In.Body)).ConfigureAwait(false);
+                var hsetValue = BodyToRedisValue(exchange.In.Body);
+                var wasSet = await _db!.HashSetAsync(key, field, hsetValue).ConfigureAwait(false);
+                RecordWritten(hsetValue);
                 SetResult(exchange, wasSet);
                 break;
             case RedisOperationType.HGET:
@@ -363,6 +380,8 @@ public sealed class RedisProducer : ConnectableProducer
             case RedisOperationType.HMSET:
                 var hashFields = GetHashFields(exchange);
                 await _db!.HashSetAsync(key, hashFields.ToArray()).ConfigureAwait(false);
+                foreach (var entry in hashFields)
+                    RecordWritten(entry.Value);
                 SetResult(exchange, "OK");
                 break;
             case RedisOperationType.HMGET:
@@ -397,7 +416,9 @@ public sealed class RedisProducer : ConnectableProducer
         switch (_endpoint.OperationType)
         {
             case RedisOperationType.SADD:
-                var added = await _db!.SetAddAsync(key, BodyToRedisValue(exchange.In.Body)).ConfigureAwait(false);
+                var saddValue = BodyToRedisValue(exchange.In.Body);
+                var added = await _db!.SetAddAsync(key, saddValue).ConfigureAwait(false);
+                RecordWritten(saddValue);
                 SetResult(exchange, added);
                 break;
             case RedisOperationType.SREM:
@@ -431,7 +452,9 @@ public sealed class RedisProducer : ConnectableProducer
         {
             case RedisOperationType.ZADD:
                 var score = _options.Score ?? throw new InvalidOperationException("Score is required for ZADD (use ?score=N).");
-                var zadded = await _db!.SortedSetAddAsync(key, BodyToRedisValue(exchange.In.Body), score).ConfigureAwait(false);
+                var zaddValue = BodyToRedisValue(exchange.In.Body);
+                var zadded = await _db!.SortedSetAddAsync(key, zaddValue, score).ConfigureAwait(false);
+                RecordWritten(zaddValue);
                 SetResult(exchange, zadded);
                 break;
             case RedisOperationType.ZREM:

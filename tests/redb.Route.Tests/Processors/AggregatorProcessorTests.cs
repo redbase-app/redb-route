@@ -105,8 +105,7 @@ public class AggregatorProcessorTests
         aggregator.PendingGroupCount.Should().Be(0);
     }
 
-    // ────────────────── DSL compilation (Phase 0 / T0.3 fixators) ──────────────────
-    // See redb.Route/docs/EIP_SCOPE_FIX_PLAN.md § 1.3.
+    // ────────────────── DSL compilation ──────────────────
 
     /// <summary>
     /// T0.3a — Symptom A: completed aggregate must reach the next step in the route.

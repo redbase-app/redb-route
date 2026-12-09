@@ -94,7 +94,7 @@ internal sealed class RedbBridgeHub(SignalREndpoint endpoint) : Hub
         var consumer = ResolveConsumer();
         if (consumer is null) { await base.OnConnectedAsync(); return; }
 
-        // Admission (волна В4 плана лимитов): a connection over maxConnections is aborted here —
+        // Admission: a connection over maxConnections is aborted here —
         // no group membership, no Connected event, nothing reaches the pipeline. The marker keeps
         // OnDisconnected from releasing a slot this connection never held.
         if (!consumer.TryAcquireConnection())

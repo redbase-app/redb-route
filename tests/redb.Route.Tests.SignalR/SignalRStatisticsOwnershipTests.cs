@@ -51,6 +51,6 @@ public sealed class SignalRStatisticsOwnershipTests : IAsyncLifetime
         // Exactly TWO exchanges reached the route: the Connected lifecycle event and the
         // invocation. The core counts each once; with the old self-recording this was 4.
         ((IEndpointStatistics)_context.GetEndpoint(uri)).MessagesIn.Should().Be(2,
-            "ядро считает каждый обмен один раз; самозапись коннектора давала 4");
+            "the core counts every exchange once; the connector's own write gave 4");
     }
 }

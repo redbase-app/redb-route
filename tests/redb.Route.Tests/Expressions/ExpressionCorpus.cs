@@ -263,7 +263,7 @@ internal static class ExpressionCorpus
         new("-header.a", "arithmetic"),
         new("header.a + header.b > 40", "arithmetic"),
         new("header.a+header.b>40", "arithmetic"),
-        // Route-XML Ф1.5: modulo, in every spacing, with negatives, by zero, and as a condition.
+        // Modulo, in every spacing, with negatives, by zero, and as a condition.
         new("header.a % 5", "arithmetic"),
         new("header.a%5", "arithmetic"),
         new("header.neg % 3", "arithmetic"),
@@ -292,7 +292,7 @@ internal static class ExpressionCorpus
         new("logical(header.worded == 'x AND y')", "functions"),
         new("jpath($.order.id)", "functions", Fixture.Json),
         new("xpath(/order/id)", "functions", Fixture.Xml),
-        // Route-XML Ф1.5: datediff over literal dates (deterministic; uuid() is impure and is
+        // Datediff over literal dates (deterministic; uuid() is impure and is
         // pinned by LanguageAdditionsF15Tests instead of the snapshot).
         new("datediff('2026-01-03', '2026-01-01', 'days')", "functions"),
         new("datediff('2026-01-01', '2026-01-03', 'hours')", "functions"),

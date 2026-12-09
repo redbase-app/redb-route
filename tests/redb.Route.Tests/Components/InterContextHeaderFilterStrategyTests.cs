@@ -8,7 +8,7 @@ namespace redb.Route.Tests.Components;
 
 /// <summary>
 /// <c>headerFilterStrategy=#name</c> on the calling side of <c>direct-vm:</c> and <c>vm:</c>
-/// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md, §4.4). <c>direct-vm:</c> then runs the called context on a copy:
+/// <c>direct-vm:</c> then runs the called context on a copy:
 /// the callee sees the headers the strategy lets out, and the caller keeps its own headers and takes the reply's body,
 /// the reply headers the strategy lets in, the properties and the outcome. <c>vm:</c> filters the copy it hands over.
 /// </summary>

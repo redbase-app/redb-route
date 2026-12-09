@@ -11,7 +11,7 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.Firebase.Integration;
 
 /// <summary>
-/// Ф11 Д4: the polling consumer can use a NAMED <see cref="IIdempotentRepository"/> from the
+/// The polling consumer can use a NAMED <see cref="IIdempotentRepository"/> from the
 /// context registry (the same contract the route-level IdempotentConsumer EIP uses) instead
 /// of its per-consumer in-memory dictionary — deduplication survives consumer restarts and,
 /// with a persistent repository (RedbIdempotentRepository), process restarts and scale-out.
@@ -79,7 +79,7 @@ public sealed class StorageSharedIdempotencyTests : IAsyncLifetime
         await second.Stop();
 
         received.Should().HaveCount(1,
-            "именованный репозиторий обязан переживать рестарт консьюмера — иначе он не отличим от in-memory");
+            "a named repository must survive a consumer restart - otherwise it is no different from in-memory");
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class StorageSharedIdempotencyTests : IAsyncLifetime
         var ok = await Task.WhenAny(processor.FirstSuccess.Task, Task.Delay(8000)) == processor.FirstSuccess.Task;
         await consumer.Stop();
 
-        ok.Should().BeTrue("упавший объект обязан сниматься из репозитория (Remove) и ретраиться");
+        ok.Should().BeTrue("a failed object must be removed from the repository (Remove) and retried");
         processor.TotalAttempts.Should().BeGreaterThanOrEqualTo(2);
     }
 

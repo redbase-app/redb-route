@@ -11,7 +11,7 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.S3;
 
 /// <summary>
-/// Ф11 Д4 (S3): the polling consumer can use a NAMED <see cref="IIdempotentRepository"/>
+/// The S3 polling consumer can use a NAMED <see cref="IIdempotentRepository"/>
 /// from the context registry — deduplication survives consumer restarts and, with a
 /// persistent repository, process restarts and scale-out.
 /// </summary>
@@ -82,7 +82,7 @@ public sealed class S3SharedIdempotencyTests : IAsyncLifetime
         await second.Stop();
 
         received.Should().HaveCount(1,
-            "именованный репозиторий обязан переживать рестарт консьюмера");
+            "a named repository must survive a consumer restart");
     }
 
     [Fact]

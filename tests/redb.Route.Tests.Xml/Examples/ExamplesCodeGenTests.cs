@@ -5,7 +5,7 @@ using redb.Route.Xml;
 namespace redb.Route.Tests.Xml.Examples;
 
 /// <summary>
-/// Route-XML Ф6: every shipped example generates C# that is committed next to the tests
+/// Every shipped example generates C# that is committed next to the tests
 /// (Generated/*.cs), compiled as part of this project, and — in <c>ExamplesGeneratedEquivalenceTests</c> —
 /// executed to prove the generated tree is byte-identical to the loaded XML. The committed file
 /// is a golden: regenerate deliberately with REDB_XML_CODEGEN_REGEN=1, never to make a diff go

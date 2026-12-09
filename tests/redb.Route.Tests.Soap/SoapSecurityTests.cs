@@ -10,7 +10,7 @@ using SoapDsl = redb.Route.Soap.Fluent.Soap;
 
 namespace redb.Route.Tests.Soap;
 
-/// <summary>Ф4a: WS-Security UsernameToken flows producer → wire → consumer.</summary>
+/// <summary>WS-Security UsernameToken flows producer → wire → consumer.</summary>
 public class SoapSecurityTests
 {
     private static int FreePort() => global::redb.Route.Tests.Shared.TestPorts.Next();

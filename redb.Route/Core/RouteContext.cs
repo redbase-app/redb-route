@@ -68,6 +68,9 @@ public class RouteContext : IRouteContext, IAsyncDisposable
     /// <summary>The engine's attachment options (<see cref="RouteEngineOptions.Attachments"/>).</summary>
     internal Configuration.AttachmentOptions AttachmentOptions => _options.Attachments;
 
+    /// <summary>The engine's reconnect options (<see cref="RouteEngineOptions.Reconnect"/>), read by connection supervisors.</summary>
+    internal Configuration.ReconnectOptions ReconnectOptions => _options.Reconnect;
+
     // The static targets of the route being compiled (To, WireTap, Enrich, load-balancer targets, fixed recipients):
     // their endpoints are created once the route compiles, as Camel resolves a static to(...) at route startup.
     private List<string>? _compilingStaticEndpoints;
@@ -118,13 +121,14 @@ public class RouteContext : IRouteContext, IAsyncDisposable
     // another listener from a callback) never races an enumeration.
     private IRouteLifecycleListener[] _lifecycleListeners = [];
     private readonly object _lifecycleListenersLock = new();
+    private ConnectionEventDispatcher? _connectionEvents;
     private readonly List<IRoutePolicyFactory> _policyFactories = [];
 
     private readonly SemaphoreSlim _routeLock = new(1, 1);
 
     // Replay checkpoints: compiled marker body per (routeId, markerName). Populated at compile time
     // so ReplayAsync can re-run the tail directly (no synthetic endpoint) and Tsak can list markers
-    // before any traffic. See docs/REPLAY_CHECKPOINTS_PLAN.md.
+    // before any traffic.
     private readonly Dictionary<(string RouteId, string Marker), (IProcessor Body, bool Exposed)> _checkpoints
         = new();
     // Route currently being compiled — set around definition.CreateProcessor so a nested
@@ -186,6 +190,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
         _logger = loggerFactory?.CreateLogger<RouteContext>();
         _options = options ?? new RouteEngineOptions();
         _options.ConsumerStartRetry.Validate();
+        _options.Reconnect.Validate();
         _options.DefaultThreadPoolProfile.Validate("default");
         foreach (var (name, profile) in _options.ThreadPoolProfiles)
             AddThreadPoolProfile(name, profile);
@@ -1258,8 +1263,8 @@ public class RouteContext : IRouteContext, IAsyncDisposable
                     wrappedPipeline.Add(new StreamCachingTransformer(Extensions.RouteContextExtensions.GetStreamCacheOptions(this)));
                 wrappedPipeline.AddRange(pipeline.Processors);
 
-                // Resolve route policy: explicit definition wins, then a registry name
-                // (Route-XML Ф1.3), then the factory chain.
+                // Resolve route policy: explicit definition wins, then a registry name,
+                // then the factory chain.
                 IRoutePolicy? routePolicy = definition.GetRoutePolicy();
                 if (routePolicy is null && definition.GetRoutePolicyName() is { } policyName)
                 {
@@ -1600,7 +1605,8 @@ public class RouteContext : IRouteContext, IAsyncDisposable
     private async Task RetryConsumerStartLoopAsync(CompiledRoute route, ILogger? logger, CancellationToken stopToken)
     {
         var retry = _options.ConsumerStartRetry;
-        var delay = retry.Delay;
+        var schedule = retry.Schedule;
+        var delay = schedule.First;
 
         for (var attempt = 1; ; attempt++)
         {
@@ -1653,7 +1659,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
                         return;
                     }
 
-                    delay = TimeSpan.FromTicks((long)Math.Min(delay.Ticks * retry.Multiplier, retry.MaxDelay.Ticks));
+                    delay = schedule.Next(delay);
                     logger?.LogWarning(
                         "Route '{RouteId}': consumer start retry {Attempt} failed: {Error}. Next retry in {Delay:F0}s",
                         route.RouteId, attempt, ex.Message, delay.TotalSeconds);
@@ -1917,6 +1923,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
         await DisposeProcessorsAsync().ConfigureAwait(false);
         await DisposeComponentsAsync().ConfigureAwait(false);
 
+        _connectionEvents?.Complete();
         ClearAll();
         GC.SuppressFinalize(this);
     }
@@ -1932,6 +1939,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
         DisposeProcessorsAsync().AsTask().GetAwaiter().GetResult();
         DisposeComponentsAsync().AsTask().GetAwaiter().GetResult();
 
+        _connectionEvents?.Complete();
         ClearAll();
         GC.SuppressFinalize(this);
     }
@@ -2021,7 +2029,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
         if (inner is null)
             return inner;
 
-        // Review Ф1 (2026-09-02): processors owning background resources (the aggregator's and
+        // Processors owning background resources (the aggregator's and
         // resequencer's timers) declare IAsyncDisposable, but nothing ever disposed them — the
         // resequencer's DisposeAsync was dead code and the aggregator's periodic scan timer
         // outlived the context. This seam is the one place every compiled node flows through,
@@ -2219,6 +2227,52 @@ public class RouteContext : IRouteContext, IAsyncDisposable
         if (errors is { Count: > 0 })
             throw new AggregateException($"One or more lifecycle listeners failed in {phase}", errors);
     }
+
+    // ── Connection events ──
+
+    /// <summary>Connection events dropped because lifecycle listeners fell too far behind.</summary>
+    internal long DroppedConnectionEvents => Volatile.Read(ref _connectionEvents)?.Dropped ?? 0;
+
+    /// <summary>The background reader of the connection events, if one started; it ends when the context is disposed.</summary>
+    internal Task? ConnectionEventReader => Volatile.Read(ref _connectionEvents)?.Reader;
+
+    /// <summary>
+    /// Queues a connection supervisor's event for the lifecycle listeners and returns at once; without listeners it is
+    /// dropped here. The listeners get it from one background reader, in order, after the change.
+    /// </summary>
+    internal void PostConnectionEvent(ConnectionEvent change, IEndpoint endpoint)
+    {
+        if (Volatile.Read(ref _lifecycleListeners).Length == 0)
+            return;
+
+        var dispatcher = Volatile.Read(ref _connectionEvents);
+        if (dispatcher is null)
+        {
+            Interlocked.CompareExchange(ref _connectionEvents,
+                new ConnectionEventDispatcher(DeliverConnectionEvent, _logger), null);
+            dispatcher = _connectionEvents!;
+        }
+        dispatcher.Post(change.RouteId is null ? change with { RouteId = ConsumerRouteOf(endpoint) } : change);
+    }
+
+    // The route whose consumer reads from the endpoint, when exactly one does; producers and shared endpoints get null.
+    private string? ConsumerRouteOf(IEndpoint endpoint)
+    {
+        string? found = null;
+        foreach (var route in _routes.ToArray())
+        {
+            if (!ReferenceEquals(route.Consumer?.Endpoint, endpoint))
+                continue;
+            if (found is not null)
+                return null;
+            found = route.RouteId;
+        }
+        return found;
+    }
+
+    private Task DeliverConnectionEvent(ConnectionEvent change) =>
+        InvokeListenersAsync(nameof(IRouteLifecycleListener.OnConnectionEvent),
+            l => l.OnConnectionEvent(change, CancellationToken.None), failFast: false);
 
     // Sole fail-fast phase — bootstrap.
     private Task NotifyContextStarting(CancellationToken ct) =>

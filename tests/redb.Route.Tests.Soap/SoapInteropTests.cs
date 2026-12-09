@@ -9,7 +9,7 @@ using SoapDsl = redb.Route.Soap.Fluent.Soap;
 namespace redb.Route.Tests.Soap;
 
 /// <summary>
-/// Ф8 live interop against an independent SOAP stack — the Node.js <c>soap</c> library, a mature
+/// Live interop against an independent SOAP stack — the Node.js <c>soap</c> library, a mature
 /// implementation with no shared code with this connector (profile <c>soap</c> of <c>docker-compose.tests.yml</c>). This proves what
 /// loopback e2e cannot: that a foreign SOAP implementation accepts our on-the-wire envelope, and that we
 /// accept its. CoreWCF was rejected as the reference stack because every version carries an unpatched

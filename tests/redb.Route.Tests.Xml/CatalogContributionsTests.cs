@@ -13,7 +13,7 @@ public class CatalogOrder
 }
 
 /// <summary>
-/// Route-XML Ф2, catalog batch: the rest of the Ф0 §4 element set — leaves, scopes, branch
+/// Catalog batch: the rest of the element set — leaves, scopes, branch
 /// children and the schema errors the format promises. Behavioral spot-checks plus one
 /// anti-drift document that exercises every element at once.
 /// </summary>
@@ -347,7 +347,7 @@ public class CatalogContributionsTests : IAsyncLifetime
     [Fact]
     public async Task OfType_IsATypedSection_ConvertingNotGuarding()
     {
-        // Ф1.3: OfType converts the body to the target type; an incompatible body is a
+        // OfType converts the body to the target type; an incompatible body is a
         // conversion failure on the exchange, never a silent skip.
         var hits = 0;
         _context.AddRoutes(r => r.From("direct://cat-oftype-out").Process(_ => hits++));

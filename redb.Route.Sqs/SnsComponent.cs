@@ -98,7 +98,7 @@ public sealed class SnsEndpoint : EndpointBase<SnsEndpointOptions>, IDisposable
 
             if (!string.IsNullOrEmpty(Options.ConnectionFactory))
             {
-                // A set-but-unknown name fails loud — never a silent fallback (Ф11 Ж-1).
+                // A set-but-unknown name fails loud — never a silent fallback.
                 var context = (Component as SnsComponent)?.Context;
                 _client = context.GetRequiredFromRegistry<AwsConnectionFactory>(Options.ConnectionFactory).BuildSns();
             }

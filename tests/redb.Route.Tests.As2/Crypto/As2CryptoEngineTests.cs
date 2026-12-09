@@ -8,9 +8,9 @@ using redb.Route.As2.Crypto;
 namespace redb.Route.Tests.As2.Crypto;
 
 /// <summary>
-/// Ф1 crypto tests: S/MIME sign/encrypt/compress round-trips across every AS2 profile, MIC determinism
+/// Crypto tests: S/MIME sign/encrypt/compress round-trips across every AS2 profile, MIC determinism
 /// (RFC 4130 §7.3.1), and negative cases. Certificates are generated in-process — no PFX files in the repo.
-/// These prove self-consistency; interop against real AS2 implementations is Ф8.
+/// These prove self-consistency; interop against real AS2 implementations is in As2InteropTests.
 /// </summary>
 public class As2CryptoEngineTests
 {
@@ -118,7 +118,7 @@ public class As2CryptoEngineTests
         withHeaders.Matches(contentOnly).Should().BeFalse();
     }
 
-    // ── Algorithm matrix (Ф6) ────────────────────────────────────────────────
+    // ── Algorithm matrix ─────────────────────────────────────────────────────
 
     [Theory]
     [InlineData("sha-1", "3des", false)]

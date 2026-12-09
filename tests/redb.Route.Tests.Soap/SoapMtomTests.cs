@@ -10,7 +10,7 @@ using SoapDsl = redb.Route.Soap.Fluent.Soap;
 namespace redb.Route.Tests.Soap;
 
 /// <summary>
-/// Ф6 MTOM/XOP (camel-cxf <c>mtom-enabled</c> parity): binary attachments as multipart/related, exposed as
+/// MTOM/XOP (camel-cxf <c>mtom-enabled</c> parity): binary attachments as multipart/related, exposed as
 /// the message attachments. Unit round-trip of the packer plus a full producer→consumer loopback carrying
 /// attachments in both directions.
 /// </summary>

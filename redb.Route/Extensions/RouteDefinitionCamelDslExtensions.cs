@@ -292,7 +292,7 @@ public static class RouteDefinitionCamelDslExtensions
     // member always wins over an extension — and, until the template engines were unified, they
     // led into a different dialect than the members did. Removed 2026-08-28.
     //
-    // TransformExpression(string) went the same way in 4.0 (docs/V4/09-BREAKING.md §4, option б):
+    // TransformExpression(string) went the same way in 4.0:
     // the suffix means "takes an IExpression" everywhere else in the DSL, and a string form of the
     // same thing is a second way to say it. Write Transform(Expr("${...}")).
 
@@ -340,7 +340,7 @@ public static class RouteDefinitionCamelDslExtensions
         => throw new InvalidOperationException(
             "Property() must be called inside a Log() scope.");
 
-    // ── Route-XML Ф1.3: string overloads for the remaining lambda-only EIPs ───
+    // ── String overloads for the remaining lambda-only EIPs ───────────────────
     // The rule set by the 4.0 breaking bundle: the string form lives on the verb itself, never
     // under an *Expression name. Every string compiles at declaration (StringExpression), so a
     // malformed expression fails while the route is built, not on the first message.
@@ -459,7 +459,7 @@ public static class RouteDefinitionCamelDslExtensions
     }
 
     /// <summary>
-    /// Non-generic <c>OfType</c> (Route-XML Ф1.3): opens the same guarded section as
+    /// Non-generic <c>OfType</c>: opens the same guarded section as
     /// <c>OfType&lt;T&gt;()</c> for a type known only at load time — following steps run only for
     /// matching bodies, exactly like the generic form. Cold path: the generic method is closed by
     /// reflection once, while the route is being built.

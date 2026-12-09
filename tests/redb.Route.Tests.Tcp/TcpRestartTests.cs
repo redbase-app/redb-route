@@ -35,13 +35,13 @@ public sealed class TcpRestartTests
 
         async Task CheckAsync(string body)
         {
-            (await AskAsync(port, body)).Should().Be("re:" + body, "TCP-приёмник после рестарта отвечает");
+            (await AskAsync(port, body)).Should().Be("re:" + body, "the TCP receiver replies after a restart");
 
             var producer = ctx.GetEndpoint("direct://call").CreateProducer();
             await producer.Start();
             var exchange = new Exchange(new Message(body + "-p"));
             await producer.Process(exchange);
-            exchange.Exception.Should().BeNull("TCP-отправка после рестарта доходит");
+            exchange.Exception.Should().BeNull("a TCP send after a restart arrives");
             (exchange.HasOut ? exchange.Out! : exchange.In).Body?.ToString().Should().Be("re:" + body + "-p");
         }
 

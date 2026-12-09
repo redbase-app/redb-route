@@ -15,9 +15,9 @@ public sealed class KafkaStubComponent : ComponentBase
 }
 
 /// <summary>
-/// Route-XML Ф3.1: an XML route is tested the same way a C# route is — the existing TestKit
-/// (advice, endpoint mocking, weaving, one-line send) over the Ф2 loader, with no test host of
-/// our own (Ф3 §1–2). Includes the two guarantees the phase names explicitly: WeaveById finds
+/// An XML route is tested the same way a C# route is — the existing TestKit
+/// (advice, endpoint mocking, weaving, one-line send) over the XML loader, with no test host of
+/// our own. Includes the two guarantees the phase names explicitly: WeaveById finds
 /// steps by the XML id attribute, and a URI password never surfaces in mock names or reports.
 /// </summary>
 public class TestKitOverXmlTests : IAsyncLifetime

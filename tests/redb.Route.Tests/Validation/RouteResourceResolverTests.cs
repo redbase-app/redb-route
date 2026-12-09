@@ -5,7 +5,7 @@ using redb.Route.Core;
 namespace redb.Route.Tests.Validation;
 
 /// <summary>
-/// Route-XML Ф1.4: resource resolution for file-reading endpoint components. The default chain is
+/// Resource resolution for file-reading endpoint components. The default chain is
 /// absolute path → <c>ResourceRoot</c> → <c>AppContext.BaseDirectory</c> → working directory
 /// (last, preserving the pre-resolver behaviour), and a miss names every probed location.
 /// </summary>

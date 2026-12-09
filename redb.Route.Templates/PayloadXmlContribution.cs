@@ -6,7 +6,7 @@ using redb.Route.Xml;
 namespace redb.Route.Templates;
 
 /// <summary>
-/// The <c>&lt;payload&gt;</c> element (Route-XML Ф0 §4.1, V4 phase 02 package): a Scriban
+/// The <c>&lt;payload&gt;</c> element: a Scriban
 /// template — referenced by a locator or inline in the content — rendered into the body (the
 /// default), a header or an exchange property; <c>&lt;arg name=… expr=…/&gt;</c> /
 /// <c>&lt;arg name=… value=…/&gt;</c> children feed the template model.
@@ -23,7 +23,7 @@ public sealed class PayloadXmlContribution : IXmlElementContribution
     public ElementSpec Spec => new(Name, Kind,
         [
             new AttributeSpec("template", AttributeType.String) { Resource = true },
-            // Ф0 §4.1 spells the values lowercase (json/xml/text); parsing is case-insensitive.
+            // The format spells the values lowercase (json/xml/text); parsing is case-insensitive.
             new AttributeSpec("mediaType", AttributeType.Enum, Required: true, EnumValues: ["json", "xml", "text"]),
             new AttributeSpec("target", AttributeType.String),
         ],

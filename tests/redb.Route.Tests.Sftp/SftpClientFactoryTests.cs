@@ -165,7 +165,7 @@ public sealed class SftpClientFactoryTests
         client.Should().NotBeNull();
     }
 
-    // ── Часть B плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN ──
+    // ── The options sweep: separator ──
 
     [Fact]
     public void Compression_PrefersZlibInTheNegotiationList()
@@ -180,9 +180,9 @@ public sealed class SftpClientFactoryTests
         using var client = SftpClientFactory.Create(options);
 
         client.ConnectionInfo.CompressionAlgorithms.Keys.First().Should().Be("zlib@openssh.com",
-            "compression=true обязан ставить zlib первым в списке переговоров");
+            "compression=true must put zlib first in the negotiation list");
         client.ConnectionInfo.CompressionAlgorithms.Keys.Should().Contain("none",
-            "сервер без компрессии всё ещё должен договориться");
+            "a server without compression must still negotiate");
     }
 
     [Fact]
@@ -195,7 +195,7 @@ public sealed class SftpClientFactoryTests
     }
 }
 
-/// <summary>Часть B: the separator option shapes remote path building; Auto also normalizes.</summary>
+/// <summary>The separator option shapes remote path building; Auto also normalizes.</summary>
 public sealed class SftpSeparatorTests
 {
     private static SftpFileOperations Ops(SftpSeparator separator) =>
@@ -206,7 +206,7 @@ public sealed class SftpSeparatorTests
     {
         var ops = Ops(SftpSeparator.Auto);
         ops.CombinePath(@"upload\in", @"sub\file.txt").Should().Be("upload/in/sub/file.txt",
-            "Auto обязан переваривать windows-разделители во входе");
+            "Auto must handle Windows separators in the input");
     }
 
     [Fact]

@@ -9,10 +9,10 @@ namespace redb.Route.Tests.RabbitMQ;
 
 /// <summary>
 /// The batch contract on the RabbitMQ consumer against the broker: collection by size and by idle timeout, the body
-/// shape, Split, settlement after the route, a failed batch tried again and then dead-lettered, a delivery with a
-/// reply-to refused from a batch (batched with disableReplyTo), a stop with a half-collected batch, and concurrency
-/// bounded by concurrentConsumers. Queues are durable (RabbitMQ 4.3 refuses transient non-exclusive ones), with a real
-/// dead letter exchange and queue.
+/// shape, Split, settlement after the route, a delivery with a reply-to refused from a batch (batched with
+/// disableReplyTo), a stop during the pause between attempts, and concurrency bounded by concurrentConsumers; a failed
+/// batch dead-lettered and a stop with a half-collected batch are cases of RabbitMQConformanceTests. Queues are
+/// durable (RabbitMQ 4.3 refuses transient non-exclusive ones), with a real dead letter exchange and queue.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class RabbitMQBatchConsumerTests
@@ -177,26 +177,6 @@ public sealed class RabbitMQBatchConsumerTests
     }
 
     [Fact]
-    public async Task A_failed_batch_is_tried_again_and_then_every_delivery_goes_to_the_dead_letter_queue()
-    {
-        await using var topology = await Topology.CreateAsync();
-        await topology.PublishAsync("a", "b", "c");
-        var attempts = 0;
-
-        await using (await Start(topology.Queue, "maxBatchMessages=3&pollTimeoutMs=2000&maximumRetryAttempts=2&retryDelay=100", null, _ =>
-        {
-            Interlocked.Increment(ref attempts);
-            throw new InvalidOperationException("the batch fails");
-        }))
-        {
-            (await topology.DeadLettersAsync(3, TimeSpan.FromSeconds(30))).Should().BeEquivalentTo(["a", "b", "c"]);
-        }
-
-        attempts.Should().Be(2, "maximumRetryAttempts=2 runs the batch twice before it is rejected");
-        (await topology.ReadyAsync(topology.Queue)).Should().Be(0);
-    }
-
-    [Fact]
     public async Task A_delivery_with_a_reply_to_is_rejected_from_the_batch_and_the_others_run()
     {
         await using var topology = await Topology.CreateAsync();
@@ -237,26 +217,6 @@ public sealed class RabbitMQBatchConsumerTests
         }
 
         (await topology.DeadLettersAsync(1, TimeSpan.FromSeconds(1))).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_batch_half_collected_at_stop_is_not_run_and_its_deliveries_go_back()
-    {
-        await using var topology = await Topology.CreateAsync();
-        await topology.PublishAsync("a", "b");
-        var runs = 0;
-
-        var context = await Start(topology.Queue, "maxBatchMessages=10&pollTimeoutMs=60000", null, _ =>
-        {
-            Interlocked.Increment(ref runs);
-            return Task.CompletedTask;
-        });
-        await Task.Delay(TimeSpan.FromSeconds(3));
-        await context.Stop();
-        await context.DisposeAsync();
-
-        runs.Should().Be(0);
-        (await topology.ReadyAsync(topology.Queue)).Should().Be(2, "both deliveries went back to the queue");
     }
 
     [Fact]

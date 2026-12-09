@@ -965,7 +965,7 @@ public sealed class FtpIntegrationTests : IAsyncLifetime
         await CleanupDirAsync(rawClient, fullDir);
     }
 
-    // ── Часть B плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN: transferType ──
+    // ── The options sweep: transferType ──────────────────────────────────────
 
     [Fact]
     public async Task TransferTypeAscii_ReachesTheClientConfig()
@@ -982,7 +982,7 @@ public sealed class FtpIntegrationTests : IAsyncLifetime
         try
         {
             ops.Client!.Config.UploadDataType.Should().Be(FtpDataType.ASCII,
-                "transferType=Ascii обязан доехать до клиента, а не быть мёртвой опцией");
+                "transferType=Ascii must reach the client, not be a dead option");
             ops.Client.Config.DownloadDataType.Should().Be(FtpDataType.ASCII);
         }
         finally

@@ -344,7 +344,7 @@ public static partial class ExpressionResolver
     }
 
     /// <summary>
-    /// Modulo over the same numeric coercion as division (Route-XML Ф1.5): both operands convert
+    /// Modulo over the same numeric coercion as division: both operands convert
     /// invariantly, a zero divisor yields null (as division does), a whole result collapses to int.
     /// </summary>
     public static object? Ast_ApplyModulo(object? left, object? right)
@@ -363,7 +363,7 @@ public static partial class ExpressionResolver
     }
 
     /// <summary>
-    /// A fresh GUID as text (Route-XML Ф1.5). Impure by design: every evaluation yields a new value
+    /// A fresh GUID as text. Impure by design: every evaluation yields a new value
     /// (the expression cache stores compiled delegates, never results). The optional argument is the
     /// standard GUID format specifier (<c>'D'</c> default, <c>'N'</c> compact, <c>'B'</c>, <c>'P'</c>);
     /// an unknown specifier throws rather than falling back silently.
@@ -372,7 +372,7 @@ public static partial class ExpressionResolver
         => Guid.NewGuid().ToString(format?.ToString() ?? "D");
 
     /// <summary>
-    /// Difference between two dates, first minus second, in the requested unit (Route-XML Ф1.5).
+    /// Difference between two dates, first minus second, in the requested unit.
     /// Dates coerce exactly as <see cref="Ast_DateAdd"/> does (DateTime, DateTimeOffset, or an
     /// invariantly parsed string); the unit vocabulary is <see cref="Ast_DateAdd"/>'s plus
     /// milliseconds (<c>ms</c>); an unknown unit yields null, matching <see cref="Ast_DateAdd"/>.
@@ -499,7 +499,7 @@ public static partial class ExpressionResolver
 
     /// <summary>
     /// Evaluates <c>stats(target, metric)</c> — endpoint statistics as a value in the expression
-    /// language, so a route can branch on its own measurements (METRICS_IN_ROUTE_PLAN, П2):
+    /// language, so a route can branch on its own measurements:
     /// <c>Filter("stats('direct:target', 'health') != 'Critical'")</c>.
     /// </summary>
     /// <remarks>

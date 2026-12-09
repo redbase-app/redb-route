@@ -53,8 +53,8 @@ public sealed class WsStatisticsOwnershipTests : IAsyncLifetime
         // A double count would land a moment later: give it the time before the exact check.
         await Task.Delay(300);
         stats.MessagesIn.Should().Be(1,
-            "кадр один - ядро уже считает MessagesIn, самозапись коннектора задваивала");
-        stats.BytesIn.Should().Be(5, "и байты тоже задваивались");
+            "one frame - the core already counts MessagesIn, the connector's own write doubled it");
+        stats.BytesIn.Should().Be(5, "and the bytes were doubled too");
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class WsStatisticsOwnershipTests : IAsyncLifetime
         // A double count would land a moment later: give it the time before the exact check.
         await Task.Delay(300);
         stats.MessagesOut.Should().Be(1,
-            "отправка одна - маршрутный .To() уже считает через ToProcessor, самозапись задваивала");
-        stats.BytesOut.Should().Be(7, "wire-байты остаются за коннектором и пишутся один раз");
+            "one send - the route's .To() already counts through ToProcessor, the own write doubled it");
+        stats.BytesOut.Should().Be(7, "wire bytes stay with the connector and are written once");
     }
 }

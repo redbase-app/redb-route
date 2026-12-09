@@ -4,7 +4,7 @@ using redb.Route.Abstractions;
 namespace redb.Route.Diagnostics;
 
 /// <summary>
-/// Renders definition trees as a Mermaid flowchart (Route-XML Ф6 §6) — documentation diagrams
+/// Renders definition trees as a Mermaid flowchart — documentation diagrams
 /// generated from the same source as the running route, so they cannot go stale. Works over the
 /// definition tree, which means both spellings of a route — XML and fluent C# — draw
 /// identically. Deliberately simple: horizontal flow, node categories differ by shape,

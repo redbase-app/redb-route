@@ -264,7 +264,7 @@ public class ImapConsumer : DrainableConsumer
                 // fetchBody=false: envelope scanning - only the headers travel from the server.
                 // MimeKit keeps address/subject/date properties in sync with the header list, so
                 // filters, idempotency and the exchange headers all work; the body stays empty.
-                // (A dead option before часть B of the options sweep.)
+                // (A dead option before the options sweep.)
                 var headerList = await folder.GetHeadersAsync(uid, ct).ConfigureAwait(false);
                 mime = MailMessageHelper.FromHeadersOnly(headerList);
             }

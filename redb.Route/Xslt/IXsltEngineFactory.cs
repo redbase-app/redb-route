@@ -23,7 +23,7 @@ namespace redb.Route.Xslt;
 /// </para>
 /// <para>
 /// The default stays the BCL, XSLT 1.0, no dependencies — the same behaviour a route gets today.
-/// XSLT 2.0/3.0 needs a processor we cannot ship (see <c>docs/V4/12-XQUERY.md</c>): every .NET
+/// XSLT 2.0/3.0 needs a processor we cannot ship: every .NET
 /// implementation is commercial. What we can give is the contract, so someone who has bought one
 /// registers it in their own project, under their own licence.
 /// </para>

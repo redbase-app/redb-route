@@ -9,7 +9,7 @@ using redb.Route.Telemetry;
 
 namespace redb.Route.S3;
 
-/// <summary>Object operations and presigned URLs of <see cref="S3Producer"/> (S-12 распил).</summary>
+/// <summary>Object operations and presigned URLs of <see cref="S3Producer"/>.</summary>
 internal sealed partial class S3Producer
 {
     // ═══════════════════════════════════════════════════════════════════

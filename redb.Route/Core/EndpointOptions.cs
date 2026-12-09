@@ -504,7 +504,7 @@ public abstract class EndpointOptions
 
 /// <summary>
 /// The one string-to-typed-value converter behind <see cref="EndpointOptions.BindFromUri"/>,
-/// extracted for reuse (Route-XML Ф1: <c>bean:</c> property binding, the XML loader's value
+/// extracted for reuse (<c>bean:</c> property binding, the XML loader's value
 /// conversion). Invariant culture throughout; an unconvertible value yields null and the caller
 /// decides whether that is an error or an unmapped parameter.
 /// </summary>

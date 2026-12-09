@@ -271,7 +271,7 @@ public sealed class KafkaProducer : ConnectableProducer
                 result.Topic, result.Partition.Value, result.Offset.Value);
 
             // Wire-level bytes are the connector's to record: the core's ToProcessor counts
-            // MessagesOut/Errors for a routed producer but has no idea of payload sizes (волна A5).
+            // MessagesOut/Errors for a routed producer but has no idea of payload sizes.
             _endpoint.RecordBytesOut(message.Value.Length);
 
             if (_options.RecordMetadata)

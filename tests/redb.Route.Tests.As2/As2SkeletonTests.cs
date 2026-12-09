@@ -7,7 +7,7 @@ using As2Dsl = redb.Route.As2.Fluent.As2;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// Ф0 skeleton tests: DSL URI building (no path truncation), scheme/TLS resolution, option binding and
+/// Skeleton tests: DSL URI building (no path truncation), scheme/TLS resolution, option binding and
 /// validation, secret redaction, and component registration through a real RouteContext. No AS2 traffic —
 /// send/receive arrive in later phases.
 /// </summary>

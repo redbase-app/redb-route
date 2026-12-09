@@ -26,12 +26,12 @@ public class QuartzRestartTests
         context.AddRoutes(r => r.From("qtimer://restart?period=100").Process(_ => Interlocked.Increment(ref fired)));
 
         await context.Start();
-        await WaitForAsync(() => Volatile.Read(ref fired) >= 1, "qtimer срабатывает");
+        await WaitForAsync(() => Volatile.Read(ref fired) >= 1, "qtimer fires");
 
         await context.Stop();
         var before = Volatile.Read(ref fired);
         await context.Start();
-        await WaitForAsync(() => Volatile.Read(ref fired) > before, "qtimer после рестарта снова срабатывает");
+        await WaitForAsync(() => Volatile.Read(ref fired) > before, "qtimer fires again after a restart");
     }
 
     [Fact]
@@ -43,11 +43,11 @@ public class QuartzRestartTests
         context.AddRoutes(r => r.From("cron://restart?schedule=0/1 * * * * ?").Process(_ => Interlocked.Increment(ref fired)));
 
         await context.Start();
-        await WaitForAsync(() => Volatile.Read(ref fired) >= 1, "cron срабатывает");
+        await WaitForAsync(() => Volatile.Read(ref fired) >= 1, "cron fires");
 
         await context.Stop();
         var before = Volatile.Read(ref fired);
         await context.Start();
-        await WaitForAsync(() => Volatile.Read(ref fired) > before, "cron после рестарта снова срабатывает");
+        await WaitForAsync(() => Volatile.Read(ref fired) > before, "cron fires again after a restart");
     }
 }

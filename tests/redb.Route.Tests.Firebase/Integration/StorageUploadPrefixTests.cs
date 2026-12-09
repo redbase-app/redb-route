@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.Firebase.Integration;
 
 /// <summary>
-/// Ф11 волна Г7: the URI path after the bucket is a folder-like prefix — Upload/Move must
+/// The URI path after the bucket is a folder-like prefix — Upload/Move must
 /// join it with <c>/</c>, so <c>fbstorage://bucket/uploads</c> + <c>file.txt</c> yields
 /// <c>uploads/file.txt</c>, never <c>uploadsfile.txt</c>.
 /// </summary>
@@ -61,7 +61,7 @@ public sealed class StorageUploadPrefixTests : IAsyncLifetime
 
         var name = exchange.In.GetHeader<string>(FirebaseStorageHeaders.ObjectName);
         name.Should().Be("uploads/file.txt",
-            "путь в URI — папко-подобный префикс и обязан склеиваться через '/'");
+            "the path in the URI is a folder-like prefix and must be joined with '/'");
         _output.WriteLine($"Uploaded as: {name}");
     }
 
@@ -95,7 +95,7 @@ public sealed class StorageUploadPrefixTests : IAsyncLifetime
         var body = exchange.Out!.Body as Stream;
         body.Should().NotBeNull();
         body.Should().NotBeOfType<MemoryStream>(
-            "StreamBody обязан отдавать настоящий поток, а не полную буферизацию в память (Д8)");
+            "StreamBody must give a real stream, not full buffering in memory");
 
         using var reader = new StreamReader(body!, Encoding.UTF8);
         (await reader.ReadToEndAsync()).Should().Be("streamed-content");
@@ -119,7 +119,7 @@ public sealed class StorageUploadPrefixTests : IAsyncLifetime
         await producer.Stop();
 
         ((redb.Route.Abstractions.IEndpointStatistics)endpoint).BytesIn.Should().Be(12,
-            "producer-Download обязан писать принятые байты в статистику, как S3");
+            "the producer Download must write the received bytes to the statistics, as S3 does");
     }
 
     private FirebaseStorageProducer CreateProducer(string uri)

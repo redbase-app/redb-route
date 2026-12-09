@@ -18,7 +18,7 @@ using As4Dsl = redb.Route.As4.Fluent.As4;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф8: the AS4 connector in the engine's cross-cutting mechanics, each after the neighbour test it copies —
+/// The AS4 connector in the engine's cross-cutting mechanics, each after the neighbour test it copies —
 /// admission limits (<c>As2ConcurrencyLimitOptionsTests</c>, <c>HttpConcurrencyLimitTests</c>), the shared host a
 /// scan-loading module host provides (<c>SoapComponentSharedHostFromDiTests</c>), the drain on stop
 /// (<c>SoapStopDrainsInflightTests</c>), statistics once per event (<c>As2ReceiveTests</c>, <c>HttpConcurrencyLimitTests</c>),

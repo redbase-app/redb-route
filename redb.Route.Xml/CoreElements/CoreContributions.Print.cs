@@ -5,9 +5,9 @@ namespace redb.Route.Xml.CoreElements;
 
 internal static partial class CoreContributions
 {
-    // ── The printers (Ф6): element → the fluent C# its Apply parses into ────
+    // ── The printers: element → the fluent C# its Apply parses into ─────────
     // The third face of the one list. Generated code is statements against receiver variables
-    // (see XmlCodeWriter) — the model the Ф3 equivalence twins proved compilable and
+    // (see XmlCodeWriter) — the model the equivalence tests proved compilable and
     // tree-identical; a printer mirrors its contribution's DSL calls line for line.
 
     private static string? A(XElement e, string name) => e.Attribute(name)?.Value;

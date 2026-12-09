@@ -1,7 +1,7 @@
 using System.Xml.Linq;
 using redb.Route.Xml;
 
-// redb-route-xml — the Ф6 developer tool (docs/Route-XML/08-PHASE6-CODEGEN.md §7).
+// redb-route-xml — the developer tool for .route.xml files: scaffold, check, pack, generate C#, draw Mermaid.
 // Not part of the runtime package: it serves the developer, not the running service.
 //
 //   redb-route-xml csharp  <file.route.xml> --namespace My.Routes [--class Name] [--style readable|machine] [--out dir]

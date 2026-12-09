@@ -6,7 +6,7 @@ using redb.Route.Xml;
 namespace redb.Route.Cache;
 
 /// <summary>
-/// The <c>&lt;cache&gt;</c> element (Route-XML Ф0 §4.2, V4 phase 08 package): the Р21
+/// The <c>&lt;cache&gt;</c> element: the
 /// contribution this package registers via <see cref="XmlRouteLoaderOptions.Extensions"/> —
 /// parse, schema shape and C# printing in one place, so the loader, the XSD and the generator
 /// see the element together or not at all.

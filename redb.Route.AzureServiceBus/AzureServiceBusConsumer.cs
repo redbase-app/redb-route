@@ -21,6 +21,7 @@ internal sealed class AzureServiceBusConsumer : IConsumer
 
     private ServiceBusProcessor? _processor;
     private ILogger? _logger;
+    private AzureServiceBusConnectionWatch? _watch;
 
     public IEndpoint? Endpoint => _endpoint;
 
@@ -62,6 +63,7 @@ internal sealed class AzureServiceBusConsumer : IConsumer
         _processor.ProcessMessageAsync += OnMessageAsync;
         _processor.ProcessErrorAsync += OnErrorAsync;
 
+        _watch = new AzureServiceBusConnectionWatch(_endpoint, client, _options.SubscriptionName, _logger, probe: true);
         _drain.Start(ct);
         try
         {
@@ -73,6 +75,8 @@ internal sealed class AzureServiceBusConsumer : IConsumer
             await _processor.DisposeAsync().ConfigureAwait(false);
             _processor = null;
             _drain.Dispose();
+            _watch.Stop();
+            _watch = null;
             throw;
         }
 
@@ -82,12 +86,16 @@ internal sealed class AzureServiceBusConsumer : IConsumer
 
     public async Task Stop(CancellationToken ct = default)
     {
-        if (_processor is not null)
-        {
-            await _processor.StopProcessingAsync(ct).ConfigureAwait(false);
-        }
+        // First: a probe of a lost connection ends, so it never holds the stop.
+        _watch?.Stop();
+        _watch = null;
 
+        // The processor stops receiving and waits for the messages in work with no limit of its own, so the drain runs
+        // next to it: the messages in work end on the route's token, which only the drain timeout cancels, and are
+        // settled; then the stop returns.
+        var stopping = _processor?.StopProcessingAsync(ct) ?? Task.CompletedTask;
         await _drain.DrainAsync(ct, _logger, $"asb:{_endpoint.EntityName}").ConfigureAwait(false);
+        await stopping.ConfigureAwait(false);
         _drain.Dispose();
 
         if (_processor is not null)
@@ -104,6 +112,7 @@ internal sealed class AzureServiceBusConsumer : IConsumer
     private async Task OnMessageAsync(ProcessMessageEventArgs args)
     {
         _drain.Increment();
+        _watch?.Traffic();
         // The receive span covers the whole unit of work, settlement included; the route's spans sit under it.
         using var span = AzureServiceBusTrace.StartReceiveSpan(_endpoint, args.Message);
         Exchange? exchange = null;
@@ -118,7 +127,7 @@ internal sealed class AzureServiceBusConsumer : IConsumer
             // No RecordMessageIn: the core's StatisticsProcessor around From() owns it (ownership audit).
             try
             {
-                await _pipeline.Process(exchange, args.CancellationToken).ConfigureAwait(false);
+                await _pipeline.Process(exchange, _drain.ProcessingToken).ConfigureAwait(false);
             }
             catch
             {
@@ -127,7 +136,7 @@ internal sealed class AzureServiceBusConsumer : IConsumer
             }
 
             if (exchange.Exception is { } failure && !exchange.ExceptionHandled)
-                AzureServiceBusTrace.RecordFailure(span.Activity, failure, args.CancellationToken);
+                AzureServiceBusTrace.RecordFailure(span.Activity, failure, _drain.ProcessingToken);
 
             // Acknowledge (PeekLock): complete a unit of work that ended well, abandon or dead-letter one that did not.
             if (_options.ParsedReceiveMode == ServiceBusReceiveMode.PeekLock)
@@ -137,12 +146,12 @@ internal sealed class AzureServiceBusConsumer : IConsumer
         }
         catch (Exception ex)
         {
-            AzureServiceBusTrace.RecordFailure(span.Activity, ex, args.CancellationToken);
+            AzureServiceBusTrace.RecordFailure(span.Activity, ex, _drain.ProcessingToken);
             if (_options.ParsedReceiveMode == ServiceBusReceiveMode.PeekLock)
             {
                 try
                 {
-                    await args.AbandonMessageAsync(args.Message, cancellationToken: args.CancellationToken)
+                    await args.AbandonMessageAsync(args.Message, cancellationToken: CancellationToken.None)
                         .ConfigureAwait(false);
                 }
                 catch (Exception abandonEx)
@@ -174,29 +183,37 @@ internal sealed class AzureServiceBusConsumer : IConsumer
                 await args.DeadLetterMessageAsync(args.Message,
                     _options.DeadLetterReason ?? "ProcessingError",
                     exchange.Exception.Message,
-                    cancellationToken: args.CancellationToken).ConfigureAwait(false);
+                    cancellationToken: CancellationToken.None).ConfigureAwait(false);
             }
             else
             {
-                await args.AbandonMessageAsync(args.Message, cancellationToken: args.CancellationToken)
+                await args.AbandonMessageAsync(args.Message, cancellationToken: CancellationToken.None)
                     .ConfigureAwait(false);
             }
         }
         else if (exchange.IsRollbackOnly())
         {
             // The route rolled the unit of work back (.RollbackAll()): not an error, the message is delivered again.
-            await args.AbandonMessageAsync(args.Message, cancellationToken: args.CancellationToken)
+            await args.AbandonMessageAsync(args.Message, cancellationToken: CancellationToken.None)
                 .ConfigureAwait(false);
         }
         else
         {
-            await args.CompleteMessageAsync(args.Message, cancellationToken: args.CancellationToken)
+            await args.CompleteMessageAsync(args.Message, cancellationToken: CancellationToken.None)
                 .ConfigureAwait(false);
         }
     }
 
     private Task OnErrorAsync(ProcessErrorEventArgs args)
     {
+        // The client reconnects by itself and reports each failed receive here: a connection error is the supervisor's
+        // (health shows the loss), not a failed message.
+        if (args.ErrorSource != ServiceBusErrorSource.ProcessMessageCallback && _watch?.Report(args.Exception) == true)
+        {
+            _logger?.LogDebug(args.Exception, "ASB connection error on {EntityPath}: {Source}", args.EntityPath, args.ErrorSource);
+            return Task.CompletedTask;
+        }
+
         _endpoint.RecordError(args.Exception);
         _logger?.LogError(args.Exception, "ASB error on {EntityPath}: {Source}",
             args.EntityPath, args.ErrorSource);

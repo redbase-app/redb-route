@@ -119,7 +119,7 @@ public sealed class WsConsumer : IConsumer
 
         try
         {
-            // One Kestrel per host:port, shared with HTTP, gRPC, SOAP and AS2 (Ф14 волна 1):
+            // One Kestrel per host:port, shared with HTTP, gRPC, SOAP and AS2:
             // the endpoint asked for WebSocket support during its own Start, which runs before
             // any consumer, so the listener is built with the upgrade middleware in place.
             _serverManager = _endpoint.ServerManager;

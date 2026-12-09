@@ -15,7 +15,7 @@ namespace redb.Route.As2;
 /// Receives asynchronous MDN receipts a partner posts back to our <c>Receipt-Delivery-Option</c> URL.
 /// Parses the MDN, compares its MIC with the one recorded for <c>Original-Message-ID</c>, applies the agreement's
 /// signed-MDN policy, delivers the verdict to the route (<see cref="As2Headers.MdnConfirmed"/>), and answers 200. Bound to an
-/// <c>As2.ReceiveMdn(path)</c> endpoint. See <c>docs/as2/02-DESIGN.md §9</c>.
+/// <c>As2.ReceiveMdn(path)</c> endpoint.
 /// </summary>
 internal sealed class As2MdnReceiver : IConsumer
 {
@@ -108,7 +108,8 @@ internal sealed class As2MdnReceiver : IConsumer
             {
                 _logger?.LogWarning("AS2 asynchronous MDN refused: its body is over maxRequestBodySize {Limit} bytes (ref {Reference}).",
                     _options.MaxRequestBodySize, reference);
-                _endpoint.RecordError();
+                _endpoint.RecordError(new InvalidOperationException(
+                    $"AS2 asynchronous MDN refused: its body is over maxRequestBodySize {_options.MaxRequestBodySize} bytes (ref {reference})."));
                 span.Activity?.SetStatus(ActivityStatusCode.Error, "request body over maxRequestBodySize");
                 return;
             }
@@ -145,7 +146,8 @@ internal sealed class As2MdnReceiver : IConsumer
             // neither delivered nor allowed to end the wait; the partner's own receipt must still find the message.
             _logger?.LogWarning("AS2 asynchronous MDN for message {MessageId} refused: {Problem} (ref {Reference}).",
                 originalId, verdict.Problem(result), reference);
-            _endpoint.RecordError();
+            _endpoint.RecordError(new InvalidOperationException(
+                $"AS2 asynchronous MDN for message {originalId} refused: {verdict.Problem(result)} (ref {reference})."));
             span.Activity?.SetStatus(ActivityStatusCode.Error, "asynchronous MDN refused by the signature policy");
             http.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;

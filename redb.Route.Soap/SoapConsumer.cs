@@ -225,7 +225,7 @@ public sealed class SoapConsumer : IConsumer
         if (await RefusedOverLimits(http, version, reqBytes).ConfigureAwait(false))
             return;
 
-        // WS-Security decrypt (Ф4b): if the Body is encrypted and we hold the private key, decrypt first,
+        // WS-Security decrypt: if the Body is encrypted and we hold the private key, decrypt first,
         // so signature verification and parsing below see the plaintext. Skipped in Message (transparent
         // proxy) mode — there the route receives the wire bytes verbatim.
         var decrypted = false;
@@ -306,7 +306,7 @@ public sealed class SoapConsumer : IConsumer
         var action = ExtractAction(http.Request, version);
         if (!string.IsNullOrEmpty(action)) message.Headers[SoapHeaders.Action] = action;
 
-        // WS-Security Body signature (Ф4b): verify when present, using the cert embedded in the signature.
+        // WS-Security Body signature: verify when present, using the cert embedded in the signature.
         try
         {
             var doc = SafeXml.LoadDocument(reqBytes);
@@ -476,7 +476,7 @@ public sealed class SoapConsumer : IConsumer
     {
         var name = _endpoint.SoapOptions.ConnectionFactory;
         if (string.IsNullOrEmpty(name)) return null;
-        // A set-but-unknown name fails loud -- never a silent fallback (Ф11 Ж-1).
+        // A set-but-unknown name fails loud -- never a silent fallback.
         return ((_endpoint.Component as ComponentBase)?.Context).GetRequiredFromRegistry<SoapConnectionFactory>(name);
     }
 

@@ -111,8 +111,7 @@ A raw `transactional.id` in `additionalProperties` is refused: it would put the 
 transactional mode with nobody opening transactions. So is `enable.auto.commit=true` (a timer would
 commit records read but not yet processed, whatever `ackMode` says), and, for a `transacted=true` or
 `transactionalIdPrefix` producer, an `enable.idempotence` or `acks` that contradicts it. The rule
-holds for the endpoint's `additionalProperties` and for those of a named connection factory alike. The decisions and their reasons are in
-docs/KAFKA_EOS_2026_09_19.md.
+holds for the endpoint's `additionalProperties` and for those of a named connection factory alike.
 
 A parameter the endpoint cannot read — a misspelt option, or a value of the wrong type — is refused
 by name when the endpoint is created: a misspelt `transactionalIdPrefix` would otherwise leave the
@@ -315,6 +314,22 @@ ctx.AddToRegistry("correlationOnly", new DefaultHeaderFilterStrategy
 });
 // kafka:orders?brokers=localhost:9092&headerFilterStrategy=#correlationOnly
 ```
+
+## A lost connection
+
+The Kafka client reconnects to the brokers by itself; the consumer keeps reading where the group's committed offsets
+are once they answer again. When no broker is left (librdkafka's `_ALL_BROKERS_DOWN`; one broker of several going away
+is not a loss), the endpoint's health is `Warning`, then `Critical` once a check of the brokers failed, and `Healthy`
+when they are back; a Warning is logged when it is lost and an Information when it is back, and `Reconnects` counts
+each return. The client gives no event when the brokers are back, so while the connection is lost the consumer asks
+them for the topic's metadata on the `RedbRoute:Reconnect` schedule, over the client's own connections (each check is
+bounded to 5 s and ends with the route's stop); the next record restores it too, whichever comes first. A loss is not
+counted in `Errors`.
+
+A fatal client error (for example a static member, `group.instance.id`, fenced by another member with the same id)
+ends the client for good. The consumer then builds a new client on the same schedule and reads on; the route stays
+`Started` and the endpoint's health shows the loss until the new client reaches the brokers. Records read but not yet
+committed when the error came are delivered again (at least once).
 
 ## Tracing
 

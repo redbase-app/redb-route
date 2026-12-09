@@ -3,9 +3,9 @@ using redb.Route.Firebase;
 namespace redb.Route.Tests.Firebase;
 
 /// <summary>
-/// Ф11 Г6 (решение владельца по синтаксису Where): строковый литерал — в одинарных кавычках
-/// (<c>status=='007'</c> строго строка), <c>array-contains</c> распознаётся только как токен
-/// с пробелами, поле с подстрокой "-contains" в имени больше не рвётся.
+/// The Where syntax: a string literal goes in single quotes
+/// (<c>status=='007'</c> is strictly a string), <c>array-contains</c> is recognized only as a token
+/// with spaces around it, and a field with "-contains" in its name no longer breaks.
 /// </summary>
 public sealed class FirestoreQueryHelperTests
 {
@@ -17,7 +17,7 @@ public sealed class FirestoreQueryHelperTests
         field.Should().Be("status");
         op.Should().Be("==");
         FirestoreQueryHelper.ParseValue(value).Should().Be("007",
-            "литерал в кавычках — строго строка, без коэрции в int");
+            "a quoted literal is strictly a string, with no coercion to int");
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class FirestoreQueryHelperTests
         var (field, op, value) = FirestoreQueryHelper.ParseCondition("my-array-contains-x==5");
 
         field.Should().Be("my-array-contains-x",
-            "подстрока 'array-contains' в имени поля не имеет права рвать условие");
+            "the substring 'array-contains' in a field name must not break the condition");
         op.Should().Be("==");
         value.Should().Be("5");
     }

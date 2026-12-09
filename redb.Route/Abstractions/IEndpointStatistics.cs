@@ -78,6 +78,13 @@ public interface IEndpointStatistics
     /// </summary>
     long Refused => 0;
 
+    /// <summary>
+    /// Connections or links of this endpoint that were lost while a route ran and came back, as its connection supervisors
+    /// (<see cref="Core.ConnectionSupervisor"/>) report them. Default implementation: none counted, so that an
+    /// implementation written before it still compiles; <c>EndpointBase</c> counts them.
+    /// </summary>
+    long Reconnects => 0;
+
     /// <summary>Timestamp of the last refusal, or null if none.</summary>
     DateTime? LastRefusalTime => null;
 

@@ -22,7 +22,10 @@ public sealed class SqlEndpointOptions : EndpointOptions
 
     // ── Connection ────────────────────────────────────────────────────
 
-    /// <summary>Named DataSource from the registry (configured via <c>AddDataSource</c>).</summary>
+    /// <summary>
+    /// Named DataSource from the registry (configured via <c>AddDataSource</c>). <c>redb</c> or <c>redb:&lt;name&gt;</c>: the
+    /// connection of a redb service, lent to the step (registered by redb.Route.Core).
+    /// </summary>
     [RegistryReference(typeof(ISqlConnectionFactory))]
     public string? DataSource { get; set; }
 
@@ -213,7 +216,10 @@ public sealed class SqlEndpointOptions : EndpointOptions
 
     /// <summary>
     /// Serialized procedure parameter definitions.
-    /// Format: <c>IN:name:DbType,OUT:name:DbType,INOUT:name:DbType</c>.
+    /// Format: <c>DIR:name:DbType[(size)|(precision,scale)][:expression]</c>, comma-separated, for example
+    /// <c>IN:id:Int32,OUT:note:String(200),OUT:amount:Decimal(18,4),INOUT:code:String</c>.
+    /// An OUT or INOUT <c>String</c>, <c>AnsiString</c> or <c>Binary</c> without a size is bound with size -1 (unlimited);
+    /// an OUT or INOUT <c>Decimal</c> without a precision is bound as <c>Decimal(38,18)</c>.
     /// </summary>
     public string? ProcedureParams { get; set; }
 

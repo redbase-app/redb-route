@@ -133,6 +133,17 @@ What this means for a route:
 mqtt:orders/#?mode=Subscribe&broker=main&qos=1&clientId=orders-in&cleanSession=false&sessionExpiryInterval=3600
 ```
 
+## A lost connection
+
+When the broker or the network drops the consumer's connection (a broker restart, a server-side disconnect, a reset),
+the consumer connects again and subscribes again when the broker did not keep the session; a kept session keeps its
+subscription, and the broker sends the messages that were not acknowledged on the lost connection again. While the
+connection is away the endpoint's health is `Warning`, then `Critical` once an attempt to connect failed; a Warning is
+logged when it is lost and an Information when it is back, and `Reconnects` counts each return. Attempts follow
+`RedbRoute:Reconnect` (delay, multiplier, cap, attempt timeout); a loss is not counted in `Errors`. The reconnect after
+a failed message (see above) that cannot reach the broker becomes such a loss. A disconnect the consumer makes itself,
+on stop or for a failed message, is not one.
+
 ## Part of
 
 [redb.Route](../README.md) — ESB & EIP Framework for .NET

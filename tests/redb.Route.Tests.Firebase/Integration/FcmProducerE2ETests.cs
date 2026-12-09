@@ -38,7 +38,7 @@ public sealed class FcmProducerE2ETests : IAsyncLifetime
     {
         // Validate() needs a credential source; the mock provider supplies the real app,
         // so a dummy GOOGLE_APPLICATION_CREDENTIALS satisfies the option check honestly
-        // (a fake connectionFactory name would now fail loud per Ф11 Ж-1).
+        // (a fake connectionFactory name would now fail loud).
         _prevGac = Environment.GetEnvironmentVariable("GOOGLE_APPLICATION_CREDENTIALS");
         Environment.SetEnvironmentVariable("GOOGLE_APPLICATION_CREDENTIALS", "unused-by-mock.json");
         return Task.CompletedTask;
@@ -94,10 +94,10 @@ public sealed class FcmProducerE2ETests : IAsyncLifetime
         var recorded = await FetchRecordedAsync();
         recorded.Should().HaveCount(1);
         var envelope = recorded[0].GetProperty("envelope");
-        envelope.GetProperty("validate_only").GetBoolean().Should().BeTrue("DryRun обязан уехать как validate_only");
+        envelope.GetProperty("validate_only").GetBoolean().Should().BeTrue("DryRun must go out as validate_only");
         var msg = envelope.GetProperty("message");
         msg.GetProperty("topic").GetString().Should().Be("news");
-        msg.TryGetProperty("notification", out _).Should().BeFalse("DataOnly не несёт notification");
+        msg.TryGetProperty("notification", out _).Should().BeFalse("DataOnly carries no notification");
         var data = msg.GetProperty("data");
         data.GetProperty("orderId").GetString().Should().Be("42");
         data.GetProperty("status").GetString().Should().Be("shipped");
@@ -122,7 +122,7 @@ public sealed class FcmProducerE2ETests : IAsyncLifetime
         recorded[0].GetProperty("envelope").GetProperty("message")
             .GetProperty("notification").GetProperty("image").GetString()
             .Should().Be("https://img.example/1.png",
-                "заголовок FcmHeaders.ImageUrl обязан читаться, а не быть мёртвой константой");
+                "the FcmHeaders.ImageUrl header must be read, not be a dead constant");
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public sealed class FcmProducerE2ETests : IAsyncLifetime
         tracer.ForceFlush(1000);
         activities.Should().NotBeEmpty();
         activities[0].GetTagItem("messaging.destination.name").Should().Be("news",
-            "FCM-спан обязан нести destination (topic/condition; для token — литерал \"token\")");
+            "the FCM span must carry a destination (topic/condition; for a token the literal \"token\")");
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class FcmProducerE2ETests : IAsyncLifetime
         msg.GetProperty("notification").GetProperty("title").GetString().Should().Be("header-title");
     }
 
-    // ═══ Д5: multicast ═══
+    // ═══ Multicast ═══
 
     [Fact]
     public async Task Fcm_Multicast_SendsToEveryTokenAndReportsCounts()
@@ -185,17 +185,17 @@ public sealed class FcmProducerE2ETests : IAsyncLifetime
         await producer.Stop();
 
         exchange.In.Headers[FcmHeaders.SuccessCount].Should().Be(3,
-            "multicast обязан вернуть SuccessCount — заголовок объявлен со времён первой версии");
+            "multicast must return SuccessCount - the header has been declared since the first version");
         exchange.In.Headers[FcmHeaders.FailureCount].Should().Be(0);
 
         var recorded = await FetchRecordedAsync();
-        recorded.Should().HaveCount(3, "по одному HTTP v1 send на токен");
+        recorded.Should().HaveCount(3, "one HTTP v1 send per token");
         recorded.Select(m => m.GetProperty("envelope").GetProperty("message")
                 .GetProperty("token").GetString())
             .Should().BeEquivalentTo(tokens);
     }
 
-    // ═══ Д6: topic management ═══
+    // ═══ Topic management ═══
 
     // FirebaseAdmin 3.7 manages topics through FCM v1: one topicSubscriptions request per token.
     [Fact]

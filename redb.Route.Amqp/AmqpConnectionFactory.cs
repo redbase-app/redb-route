@@ -98,7 +98,7 @@ public sealed class AmqpConnectionFactory
     /// </summary>
     public SaslMechanism SaslMechanism { get; set; } = SaslMechanism.Auto;
 
-    // Reconnect settings were removed (Ф11 мелочи): the component's connection pool already
+    // Reconnect settings were removed: the component's connection pool already
     // self-heals (a closed connection is evicted and recreated on the next call), and the
     // factory-level Reconnect/ReconnectInterval/MaxReconnectAttempts were never read.
 

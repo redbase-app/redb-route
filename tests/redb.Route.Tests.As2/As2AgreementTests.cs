@@ -11,8 +11,8 @@ using static redb.Route.Tests.As2.As2TestKit;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// The agreement is checked when an endpoint starts, not on the first message (REVIEW-2026-09-28 R6, R16, R17), and a
-/// certificate is used only while it is valid (R10).
+/// The agreement is checked when an endpoint starts, not on the first message, and a
+/// certificate is used only while it is valid.
 /// </summary>
 public class As2AgreementTests
 {
@@ -24,7 +24,7 @@ public class As2AgreementTests
 
     private static readonly X509Certificate2 PublicOnly = X509CertificateLoader.LoadCertificate(Cert.Export(X509ContentType.Cert));
 
-    // ── R6: As2ConnectionFactory.Validate ────────────────────────────────────
+    // ── As2ConnectionFactory.Validate ────────────────────────────────────────
 
     public static TheoryData<string, Action<As2ConnectionFactory>, string> Broken => new()
     {
@@ -104,7 +104,7 @@ public class As2AgreementTests
         (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("OurCertificate");
     }
 
-    // ── R16: one source of the agreement ─────────────────────────────────────
+    // ── one source of the agreement ──────────────────────────────────────────
 
     [Theory]
     [InlineData("sign=false")]
@@ -142,7 +142,7 @@ public class As2AgreementTests
         (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("PartnerUrl");
     }
 
-    // ── R17: legacy algorithms only on request ───────────────────────────────
+    // ── legacy algorithms only on request ────────────────────────────────────
 
     [Theory]
     [InlineData("sha-1", "aes-128-cbc")]
@@ -169,7 +169,7 @@ public class As2AgreementTests
         allowed.Should().NotThrow();
     }
 
-    // ── R10: certificate validity ────────────────────────────────────────────
+    // ── certificate validity ─────────────────────────────────────────────────
 
     [Fact]
     public async Task Message_SignedWithAnExpiredPartnerCertificate_IsRefused()

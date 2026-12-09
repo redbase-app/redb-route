@@ -138,6 +138,19 @@ public static class RedbRouteExtensions
         return context;
     }
 
+    /// <summary>Whether a default <see cref="IRedbService"/> resolves on <paramref name="context"/>, as <see cref="GetRedbService(IRouteContext)"/> finds it.</summary>
+    internal static bool IsDefaultRedbRegistered(IRouteContext context)
+        => context.GetService<IRedbService>() is not null
+           || context.GetServiceProvider()?.GetService(typeof(IRedbService)) is IRedbService;
+
+    /// <summary>Whether the named instance is published on <paramref name="context"/>: a scope factory (Tsak) or a registered instance.</summary>
+    internal static bool IsNamedRedbRegistered(IRouteContext context, string name)
+    {
+        var cleanName = name.TrimStart('#');
+        return context.GetFromRegistry<IServiceScopeFactory>(FactoryPrefix + cleanName) is not null
+               || context.GetFromRegistry<IRedbService>(RegistryPrefix + cleanName) is not null;
+    }
+
     /// <summary>
     /// Opens a scope with its own <see cref="IRedbService"/>, for code that runs without an exchange and may run in
     /// parallel: an observer, a background job, a store call made outside a route step. Every call opens a new scope,

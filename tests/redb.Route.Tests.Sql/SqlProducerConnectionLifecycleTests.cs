@@ -5,6 +5,7 @@ using redb.Route.Abstractions;
 using redb.Route.Core;
 using redb.Route.Sql.Connection;
 using Xunit;
+using ConnectionState = System.Data.ConnectionState;
 
 namespace redb.Route.Tests.Sql;
 

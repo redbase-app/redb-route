@@ -4,8 +4,8 @@ using redb.Route.Core;
 namespace redb.Route.Tests.Core;
 
 /// <summary>
-/// The one resolver behind every consumer-concurrency option that accepts <c>auto</c>
-/// (план HTTP_CONCURRENCY_LIMITS_PLAN, решение В-7). Red-before context: these options used to
+/// The one resolver behind every consumer-concurrency option that accepts <c>auto</c>.
+/// Red-before context: these options used to
 /// be int-typed, so <c>concurrentConsumers=auto</c> — and any typo — silently bound to the
 /// default of 1; the garbage cases below THREW nowhere before the string conversion.
 /// </summary>
@@ -15,7 +15,7 @@ public sealed class ConcurrencyOptionTests
     public void Auto_IsAtLeastTwo_AndCpuBound()
     {
         ConcurrencyOption.Auto.Should().Be(Math.Max(Environment.ProcessorCount, 2),
-            "формула NServiceBus: max(CPU, 2)");
+            "the NServiceBus formula: max(CPU, 2)");
     }
 
     [Theory]
@@ -46,8 +46,8 @@ public sealed class ConcurrencyOptionTests
     {
         var act = () => ConcurrencyOption.Resolve(raw, "concurrentConsumers");
         act.Should().Throw<ArgumentException>()
-            .WithMessage("*concurrentConsumers*", "ошибка обязана называть опцию")
-            .WithMessage("*auto*", "и подсказывать валидные значения");
+            .WithMessage("*concurrentConsumers*", "the error must name the option")
+            .WithMessage("*auto*", "and hint at the valid values");
     }
 
     [Fact]

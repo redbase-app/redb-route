@@ -44,7 +44,7 @@ public sealed class StatisticsOwnershipTests
         // the send leg (CountedSend) and the pipeline leg (StatisticsProcessor). Exactly two -
         // a third writer would mean a self-recording regression.
         ((IEndpointStatistics)context.GetEndpoint("direct:boom")).Errors.Should().Be(2,
-            "ровно две ноги: ошибка отправки + ошибка пайплайна, третьего писателя быть не должно");
+            "exactly two legs: the send error + the pipeline error, there must be no third writer");
     }
 
     [Fact]
@@ -66,8 +66,8 @@ public sealed class StatisticsOwnershipTests
         await template.SendAsync("direct:in", "one");
 
         var mid = (IEndpointStatistics)context.GetEndpoint("direct:mid");
-        mid.MessagesOut.Should().Be(1, "MessagesOut пишет только продюсерская сторона");
-        mid.MessagesIn.Should().Be(1, "MessagesIn пишет только консьюмерская обёртка");
+        mid.MessagesOut.Should().Be(1, "MessagesOut is written by the producer side only");
+        mid.MessagesIn.Should().Be(1, "MessagesIn is written by the consumer wrapper only");
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class StatisticsOwnershipTests
         await template.SendAsync("direct:rl", "one");
 
         ((IEndpointStatistics)context.GetEndpoint("seda:rl-target")).MessagesOut.Should().Be(1,
-            "отправка через RecipientList считается как маршрутный .To()");
+            "a send through RecipientList counts as the route's .To()");
     }
 
     [Fact]
@@ -99,6 +99,6 @@ public sealed class StatisticsOwnershipTests
         await template.SendAsync("direct:enr", "one");
 
         ((IEndpointStatistics)context.GetEndpoint("mock:enr-svc")).MessagesOut.Should().Be(1,
-            "запрос обогащения — тоже отправка через продюсера");
+            "an enrichment request is a send through the producer too");
     }
 }

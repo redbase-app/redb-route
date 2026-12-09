@@ -11,7 +11,7 @@ namespace redb.Route.Tests.Firebase.Integration;
 /// <summary>
 /// Failure semantics of the Storage polling consumer against fake-gcs-server
 /// (docker-compose.tests.yml, container <c>firebase-gcs</c> on :4443).
-/// Wave А1/А5 of docs/V4/11-FIREBASE.md: an exchange that failed processing must
+/// An exchange that failed processing must
 /// never lose the object — no delete, no move to the success pocket, no idempotent
 /// "seen" mark; with MoveFailed set the object is quarantined instead.
 /// </summary>
@@ -67,7 +67,7 @@ public sealed class StorageConsumerFailureTests : IAsyncLifetime
     }
 
     // ═══════════════════════════════════════════════════════════════════
-    //  А1 — delete/move must not happen after failed processing
+    //  Delete/move must not happen after failed processing
     // ═══════════════════════════════════════════════════════════════════
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class StorageConsumerFailureTests : IAsyncLifetime
         await consumer.Stop();
 
         var exists = await ObjectExistsAsync(name);
-        exists.Should().BeTrue("объект с упавшей обработкой не имеет права быть удалённым");
+        exists.Should().BeTrue("an object whose processing failed must not be deleted");
     }
 
     [Fact]
@@ -101,9 +101,9 @@ public sealed class StorageConsumerFailureTests : IAsyncLifetime
         await consumer.Stop();
 
         (await ObjectExistsAsync(name)).Should().BeTrue(
-            "объект с упавшей обработкой должен остаться на месте");
+            "an object whose processing failed must stay in place");
         (await ObjectExistsAsync("processed/" + name)).Should().BeFalse(
-            "объект с упавшей обработкой не имеет права попасть в успешный карман");
+            "an object whose processing failed must not land in the success pocket");
     }
 
     [Fact]
@@ -119,9 +119,9 @@ public sealed class StorageConsumerFailureTests : IAsyncLifetime
         var quarantined = await WaitUntilAsync(() => ObjectExistsAsync("failed/" + name), 6000);
         await consumer.Stop();
 
-        quarantined.Should().BeTrue("объект с упавшей обработкой должен уехать в MoveFailed-карман");
+        quarantined.Should().BeTrue("an object whose processing failed must go to the MoveFailed pocket");
         (await ObjectExistsAsync(name)).Should().BeFalse(
-            "после карантина исходный объект должен исчезнуть из префикса поллинга");
+            "after quarantine the source object must leave the polling prefix");
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class StorageConsumerFailureTests : IAsyncLifetime
     }
 
     // ═══════════════════════════════════════════════════════════════════
-    //  А5 — idempotent mark only after success
+    //  Idempotent mark only after success
     // ═══════════════════════════════════════════════════════════════════
 
     [Fact]
@@ -181,7 +181,7 @@ public sealed class StorageConsumerFailureTests : IAsyncLifetime
         await consumer.Stop();
 
         succeeded.Should().BeTrue(
-            "упавший объект не должен быть помечен «seen» и обязан быть доставлен повторно");
+            "a failed object must not be marked \"seen\" and must be delivered again");
         processor.TotalAttempts.Should().BeGreaterThanOrEqualTo(2);
     }
 
@@ -202,7 +202,7 @@ public sealed class StorageConsumerFailureTests : IAsyncLifetime
         var deleted = await WaitUntilAsync(async () => !await ObjectExistsAsync(name), 6000);
         await consumer.Stop();
 
-        deleted.Should().BeTrue("успешно обработанный объект при DeleteAfterRead удаляется");
+        deleted.Should().BeTrue("a successfully processed object is deleted under DeleteAfterRead");
     }
 
     // ═══════════════════════════════════════════════════════════════════

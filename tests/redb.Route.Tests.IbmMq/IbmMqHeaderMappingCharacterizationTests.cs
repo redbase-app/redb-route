@@ -7,7 +7,7 @@ namespace redb.Route.Tests.IbmMq;
 
 /// <summary>
 /// What crosses an IBM MQ message today, producer to consumer: pinned before the header filter strategy
-/// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md) takes the rule over, so the transport's default keeps it exactly.
+/// takes the rule over, so the transport's default keeps it exactly.
 /// The producer packs every exchange header but its own <c>redbIbmMq.*</c> and null values into one JSON-encoded
 /// message property (MQ property names forbid hyphens), every value as text; the consumer unpacks every one of them,
 /// on the poll path and on the event-driven XMS path (<c>receiveMode=listener</c>, its own mapper) alike.

@@ -5,7 +5,7 @@ using redb.Route.S3;
 namespace redb.Route.Tests.S3;
 
 /// <summary>
-/// Ф11 волна S-Б (finding S-5 of docs/V4/REVIEW-S3.md): connection options that were
+/// Connection options that were
 /// declared, documented and bound — but never reached the AWS SDK config.
 /// </summary>
 public sealed class S3ConnectionConfigTests
@@ -22,7 +22,7 @@ public sealed class S3ConnectionConfigTests
         }.Build();
 
         client.Config.Timeout.Should().Be(TimeSpan.FromMilliseconds(12_345),
-            "SocketTimeout обязан доезжать до SDK как request timeout, а не быть мёртвой опцией");
+            "SocketTimeout must reach the SDK as the request timeout, not be a dead option");
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public sealed class S3ConnectionConfigTests
         }.Build();
 
         client.Config.RetryMode.Should().Be(RequestRetryMode.Adaptive,
-            "RetryMode обязан доезжать до SDK, а не быть мёртвой опцией");
+            "RetryMode must reach the SDK, not be a dead option");
     }
 
     [Fact]
@@ -66,14 +66,14 @@ public sealed class S3ConnectionConfigTests
         }.Build();
 
         client.Config.HttpClientFactory.Should().NotBeNull(
-            "TrustAllCertificates обязан ставить фабрику с отключённой валидацией сертификата");
+            "TrustAllCertificates must set a factory with certificate validation turned off");
     }
 
     [Fact]
     public async Task ConnectionFactoryTypo_FailsLoud_NeverFallsBackToUriParams()
     {
-        // Ф11 волна Ж (Ж-1): опечатка в connectionFactory = молчаливое подключение
-        // с URI-кредами — рабочая конфигурация и мисконфигурация неразличимы.
+        // A typo in connectionFactory used to connect silently
+        // with the URI credentials — a working configuration and a misconfiguration looked the same.
         await using var ctx = new RouteContext();
         var component = new S3Component();
         ctx.AddComponent(component);
@@ -86,7 +86,7 @@ public sealed class S3ConnectionConfigTests
 
         await act.Should().ThrowAsync<InvalidOperationException>()
             .Where(e => e.Message.Contains("typo-name"),
-                "заданное, но не найденное имя фабрики обязано падать громко");
+                "a factory name that is set but not found must fail loudly");
     }
 
     [Fact]

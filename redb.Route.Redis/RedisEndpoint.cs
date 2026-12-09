@@ -151,7 +151,7 @@ public sealed class RedisEndpoint : EndpointBase<RedisEndpointOptions>, IDisposa
     private ConfigurationOptions BuildConfiguration()
     {
         // 1. Named factory from registry — a set-but-unknown name fails loud, never a
-        // silent fallback to URI parameters (Ф11 Ж-1).
+        // silent fallback to URI parameters.
         if (!string.IsNullOrEmpty(Options.ConnectionFactory))
         {
             var context = (Component as RedisComponent)?.Context;

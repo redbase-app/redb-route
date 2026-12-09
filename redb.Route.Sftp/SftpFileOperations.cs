@@ -124,10 +124,10 @@ internal sealed class SftpFileOperations : IRemoteFileOperations
                     {
                         // The subdirectory vanished between the parent listing and the descent
                         // (another process consumed it). directoryMustExist=false (default): skip;
-                        // true: let it escape - the poll reports the inconsistency (часть B).
+                        // true: let it escape - the poll reports the inconsistency.
                         // The Exists probe keeps this a TOCTOU guard and nothing more: a directory
                         // that still exists means the path was built wrong - that must escape,
-                        // not become a silent per-poll skip (арка-ревью, S3).
+                        // not become a silent per-poll skip.
                     }
                 }
             }

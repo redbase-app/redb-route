@@ -9,7 +9,7 @@ using redb.Route.Telemetry;
 
 namespace redb.Route.S3;
 
-/// <summary>Bucket, tagging, ACL, versioning and restore operations of <see cref="S3Producer"/> (S-12 распил).</summary>
+/// <summary>Bucket, tagging, ACL, versioning and restore operations of <see cref="S3Producer"/>.</summary>
 internal sealed partial class S3Producer
 {
     // ═══════════════════════════════════════════════════════════════════

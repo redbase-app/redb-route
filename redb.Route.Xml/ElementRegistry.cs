@@ -1,7 +1,7 @@
 namespace redb.Route.Xml;
 
 /// <summary>
-/// The element registry (Р21): one name — one contribution, the union of the core set and the
+/// The element registry: one name — one contribution, the union of the core set and the
 /// package extensions of a concrete installation. A duplicate name is a hard build error, never
 /// a silent override; the parser, the schema and the catalog all read this one list.
 /// </summary>
@@ -27,7 +27,7 @@ public sealed class ElementRegistry
     /// <summary>Every registered element name (for diagnostics and the "did you mean" hint).</summary>
     public IReadOnlyCollection<string> Names => _byName.Keys;
 
-    /// <summary>Every registered contribution — the one list the schema and the catalog read (Ф4 §2).</summary>
+    /// <summary>Every registered contribution — the one list the schema and the catalog read.</summary>
     public IReadOnlyCollection<IXmlElementContribution> Contributions => _byName.Values;
 
     /// <summary>The closest registered name by edit distance, or null when nothing is close.</summary>

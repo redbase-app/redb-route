@@ -8,7 +8,7 @@ using Xunit;
 namespace redb.Route.Tests.Hosting;
 
 /// <summary>
-/// Characterization of <see cref="SharedHttpServerManager"/> as it behaves TODAY (Ф14 волна 1).
+/// Characterization of <see cref="SharedHttpServerManager"/> as it behaves TODAY.
 /// Written before the WebSocket/SignalR integration lands: these tests are the regression net
 /// for the four transports that already share the host (Http, Grpc, Soap, As2), so any change
 /// to the manager has to keep every assertion here green.
@@ -42,7 +42,7 @@ public sealed class SharedHostCharacterizationTests : IAsyncLifetime
 
         await _manager.EnsureStarted("127.0.0.1", port);
 
-        _manager.ServerCount.Should().Be(1, "два коннектора на одном порту делят ОДИН Kestrel");
+        _manager.ServerCount.Should().Be(1, "two connectors on one port share ONE Kestrel");
         (await _client.GetStringAsync($"http://127.0.0.1:{port}/first")).Should().Be("one");
         (await _client.GetStringAsync($"http://127.0.0.1:{port}/second")).Should().Be("two");
     }
@@ -120,13 +120,13 @@ public sealed class SharedHostCharacterizationTests : IAsyncLifetime
         _manager.UnregisterRoute(first);
         await _manager.StopIfEmpty("127.0.0.1", port);
         (await _client.GetStringAsync($"http://127.0.0.1:{port}/b"))
-            .Should().Be("b", "сервер живёт, пока на нём остаётся хотя бы один маршрут");
+            .Should().Be("b", "the server lives while at least one route stays on it");
 
         _manager.UnregisterRoute(second);
         await _manager.StopIfEmpty("127.0.0.1", port);
 
         var act = () => _client.GetAsync($"http://127.0.0.1:{port}/b");
-        await act.Should().ThrowAsync<HttpRequestException>("последний маршрут снят — слушатель закрыт");
+        await act.Should().ThrowAsync<HttpRequestException>("the last route is removed - the listener is closed");
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class SharedHostCharacterizationTests : IAsyncLifetime
         await _manager.EnsureStarted("localhost", port);
 
         (await _client.GetStringAsync($"http://localhost:{port}/x")).Should().Be("x",
-            "IPAddress.Parse(\"localhost\") бросал FormatException, а localhost в URI консьюмера пишут постоянно");
+            "IPAddress.Parse(\"localhost\") threw FormatException, and localhost is written in consumer URIs all the time");
 
         // Both loopbacks, not just the one we would have picked: a client that resolved localhost
         // to the other family has to connect too.

@@ -40,8 +40,8 @@ public class AggregateDefinition : RouteDefinitionBase<AggregateDefinition>, IRo
 
     /// <summary>
     /// Optional inactivity timeout (Apache Camel <c>completionTimeout</c>): a group that receives
-    /// nothing for this long completes with what it has. Set by the string-overload sugar
-    /// (Route-XML Ф1.3); null keeps the predicate-only behaviour.
+    /// nothing for this long completes with what it has. Set by the string-overload sugar;
+    /// null keeps the predicate-only behaviour.
     /// </summary>
     public TimeSpan? CompletionTimeout { get; internal set; }
 

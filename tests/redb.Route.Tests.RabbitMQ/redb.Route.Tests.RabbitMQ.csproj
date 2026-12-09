@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <Compile Include="../Shared/TestStand.cs" Link="Shared/TestStand.cs" />
+    <!-- The broker stand and its faults, shared by the connector suites (tests/Shared/Conformance). -->
+    <Compile Include="../Shared/Conformance/*.cs" Link="Shared/Conformance/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
 

@@ -9,17 +9,17 @@ using redb.Route.Tests.Llm.TestHelpers;
 namespace redb.Route.Tests.Llm;
 
 /// <summary>
-/// Живая проверка транспорта распознавания против настоящего сервера.
+/// A live check of the transcription transport against a real server.
 ///
-/// <para>Стабовые тесты (<see cref="TranscriptionProviderTests"/>) доказывают форму запроса
-/// так, как её задумал автор транспорта. Чего они не доказывают — что ИМЕННО такую форму
-/// принимает настоящий сервер: имена полей формы, имя файла, тип содержимого и то, как он
-/// поймёт <c>response_format</c>. Ровно здесь и ломаются multipart-транспорты, и увидеть это
-/// стабом нельзя в принципе.</para>
+/// <para>The stub tests (<see cref="TranscriptionProviderTests"/>) prove the shape of the request
+/// as the transport's author meant it. What they do not prove is that a real server accepts EXACTLY
+/// that shape: the form field names, the file name, the content type and how it
+/// reads <c>response_format</c>. That is exactly where multipart transports break, and a stub
+/// cannot show it at all.</para>
 ///
-/// <para>Включается переменной <c>REDB_STT_BASE_URL</c> — например
-/// <c>http://127.0.0.1:8083/v1/</c> (whisper.cpp server, Speaches, LM Studio или
-/// <c>TGChatLmm/deploy/stt</c>). Не задана — факт пропускается, как и остальные живые.</para>
+/// <para>Turned on by the variable <c>REDB_STT_BASE_URL</c>, for example
+/// <c>http://127.0.0.1:8083/v1/</c> (whisper.cpp server, Speaches, LM Studio or a local speech-to-text
+/// container). Unset, the fact is skipped, like the other live ones.</para>
 /// </summary>
 public sealed class LiveTranscriptionTests
 {
@@ -42,8 +42,8 @@ public sealed class LiveTranscriptionTests
     }
 
     /// <summary>
-    /// Валидный WAV: секунда тона, секунда тишины. Речи в нём нет, и это здесь не помеха, а
-    /// удобство — проверяется транспорт, а не слух модели.
+    /// A valid WAV: one second of tone, one second of silence. There is no speech in it, and here that is a
+    /// convenience, not a problem: the transport is checked, not the model's hearing.
     /// </summary>
     private static byte[] ToneWav(int seconds = 2, int rate = 16000, double hz = 220)
     {
@@ -66,13 +66,13 @@ public sealed class LiveTranscriptionTests
         writer.Write(36 + data.Length);
         writer.Write("WAVE"u8.ToArray());
         writer.Write("fmt "u8.ToArray());
-        writer.Write(16);                       // размер блока формата
+        writer.Write(16);                       // format block size
         writer.Write((short)1);                 // PCM
-        writer.Write((short)1);                 // моно
+        writer.Write((short)1);                 // mono
         writer.Write(rate);
-        writer.Write(rate * 2);                 // байт в секунду
-        writer.Write((short)2);                 // выравнивание блока
-        writer.Write((short)16);                // бит на отсчёт
+        writer.Write(rate * 2);                 // bytes per second
+        writer.Write((short)2);                 // block alignment
+        writer.Write((short)16);                // bits per sample
         writer.Write("data"u8.ToArray());
         writer.Write(data.Length);
         writer.Write(data);
@@ -82,36 +82,36 @@ public sealed class LiveTranscriptionTests
     }
 
     [EnvFact(BaseUrlVariable)]
-    public async Task ЖивойСервер_ПринимаетНашуФормуЗагрузки()
+    public async Task A_live_server_accepts_our_upload_form()
     {
         var provider = Provider();
 
         var result = await provider.TranscribeAsync(
             new TranscriptionRequest(ToneWav(), "probe.wav", Language: "ru"));
 
-        // Текст может быть любым, включая пустой — сервер вправе не услышать в тоне речи.
-        // Доказывается другое: запрос дошёл, был понят и разобран без исключения.
+        // The text may be anything, empty included: the server may hear no speech in a tone.
+        // What is proven is something else: the request arrived, was understood and parsed without an exception.
         result.Text.Should().NotBeNull();
         provider.ModelId.Should().NotBeNullOrWhiteSpace();
     }
 
     /// <summary>
-    /// ⚠️ Запись без речи обязана вернуться ПУСТОЙ. Whisper на тишине не молчит, а
-    /// досочиняет — на первом же прогоне синтетического тона он выдал «С вами был Игорь
-    /// Негода» (типовая галлюцинация из ютубовских титров). Для маршрута это не курьёз:
-    /// выдуманная фраза уехала бы в модель как слова человека.
+    /// A recording without speech must come back EMPTY. Whisper does not stay silent on silence, it
+    /// makes things up: on the very first run of the synthetic tone it produced a stock phrase
+    /// (a typical hallucination learned from video subtitles). For a route this is not a curiosity:
+    /// the invented phrase would go to the model as the words of a person.
     ///
-    /// <para>Гасит её сам сервер (порог <c>no_speech_prob</c>), а не транспорт, — поэтому
-    /// факт живой: проверяется стенд, а не наш код.</para>
+    /// <para>The server itself suppresses it (the <c>no_speech_prob</c> threshold), not the transport, so
+    /// the fact is live: it checks the stand, not our code.</para>
     /// </summary>
     [EnvFact(BaseUrlVariable)]
-    public async Task ЖивойСервер_НаЗаписиБезРечи_НеВыдумывает()
+    public async Task A_live_server_does_not_invent_words_for_a_recording_without_speech()
     {
         var result = await Provider().TranscribeAsync(
             new TranscriptionRequest(ToneWav(), "probe.wav", Language: "ru"));
 
         result.Text.Should().BeEmpty(
-            "запись без речи обязана возвращаться пустой строкой: досочинённая фраза уехала бы "
-            + "в разговор как слова человека");
+            "a recording without speech must come back as an empty string: an invented phrase would go "
+            + "into the conversation as the person's words");
     }
 }

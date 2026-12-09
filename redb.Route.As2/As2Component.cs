@@ -14,7 +14,7 @@ namespace redb.Route.As2;
 /// </para>
 /// Consumer vs producer is chosen by the DSL (<c>.From(...)</c> → consumer, <c>.To(...)</c> → producer),
 /// not here — see <see cref="As2Endpoint"/>. Partner certificates/IDs/algorithms are resolved from a named
-/// <see cref="As2ConnectionFactory"/> in the registry. See <c>docs/as2/02-DESIGN.md</c>.
+/// <see cref="As2ConnectionFactory"/> in the registry.
 /// </summary>
 public sealed class As2Component : ComponentBase
 {

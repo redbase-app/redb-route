@@ -7,7 +7,7 @@ using redb.Route.Kafka;
 namespace redb.Route.Tests.Kafka;
 
 /// <summary>
-/// Волна A2 плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN, e2e против живого кластера.
+/// The options sweep, end to end against a live cluster.
 /// A message whose processing throws used to be LOST with nothing but a log line: its offset was
 /// never committed, but the next successful message's commit covered it (a Kafka commit is a
 /// position, not a per-record mark), so a restart resumed past it. The connector's own family
@@ -82,8 +82,8 @@ public sealed class KafkaErrorHandlingTests : IAsyncLifetime
         await WaitUntil(() => attempts.Count(a => a == "poison-once") >= 2 && attempts.Contains("after"));
 
         attempts.Count(a => a == "poison-once").Should().BeGreaterThanOrEqualTo(2,
-            "breakOnFirstError обязан вернуть упавшее сообщение повтором, а не пропустить его");
-        attempts.Should().Contain("after", "после успешного повтора движение продолжается");
+            "breakOnFirstError must redeliver the failed message, not skip it");
+        attempts.Should().Contain("after", "after a successful retry the flow goes on");
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class KafkaErrorHandlingTests : IAsyncLifetime
 
         // The PRODUCT path: a real route. Pipeline statistics belong to the core's
         // StatisticsProcessor wrapping the consumer's processor - the connector deliberately does
-        // not record the escaping exception itself, that would double-count (принцип 0).
+        // not record the escaping exception itself, that would double-count.
         var processed = new ConcurrentQueue<string>();
         var uri = $"kafka://{topic}?brokers={BootstrapServers}&groupId=g-{Guid.NewGuid():N}&autoOffsetReset=earliest";
 
@@ -117,13 +117,13 @@ public sealed class KafkaErrorHandlingTests : IAsyncLifetime
         // the escaping exception lands in the endpoint statistics via the core wrapper.
         processed.Should().Contain("after");
         statistics.Errors.Should().BeGreaterThanOrEqualTo(1,
-            "пропуск отравленного сообщения обязан быть виден в статистике эндпоинта");
+            "a skipped poison message must be visible in the endpoint statistics");
     }
 
     [Fact]
     public async Task BatchAcrossPartitions_CommitsEveryPartition_BeforeShutdown()
     {
-        // Волна A6.4. The batch used to commit only batch[^1] - ONE partition; the others rode on
+        // The batch used to commit only batch[^1] - ONE partition; the others rode on
         // the revoked-handler at CLEAN shutdown (verified by the review's probe), so kill -9
         // replayed far more than needed. Committed offsets must be right while running.
         var topic = $"a6-batch-{Guid.NewGuid():N}"[..30];
@@ -175,7 +175,7 @@ public sealed class KafkaErrorHandlingTests : IAsyncLifetime
         check.Close();
 
         committed.Should().OnlyContain(c => c.Offset.Value == 10,
-            "батч обязан коммитить последний оффсет КАЖДОЙ партиции, а не одной последней записи");
+            "a batch must commit the last offset of EVERY partition, not of the last record only");
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public sealed class KafkaErrorHandlingTests : IAsyncLifetime
         await WaitUntil(() => received.Contains("matched"), 30000);
 
         received.Should().Contain("matched",
-            "topicIsPattern=true обязан включать regex-подписку, а не быть мёртвым флагом");
+            "topicIsPattern=true must turn on the regex subscription, not be a dead flag");
     }
 
     [Fact]
@@ -233,6 +233,6 @@ public sealed class KafkaErrorHandlingTests : IAsyncLifetime
         var act = () => CreateEndpoint("orders-.*",
             "groupId=g&topicIsPattern=true&partitionNumber=0");
         act.Should().Throw<ArgumentException>().WithMessage("*topicIsPattern*",
-            "regex-подписка и явное назначение партиции противоречат друг другу");
+            "a regex subscription and an explicit partition assignment contradict each other");
     }
 }

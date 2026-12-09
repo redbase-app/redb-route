@@ -3,7 +3,7 @@
 * The developer configuration already gives user app DEV.** queues and topics (BROWSE GET INQ PUT, PUB SUB),
 * DEV.APP.MODEL.QUEUE, and creates DEV.QUEUE.1-3 and DEV.BASE.TOPIC (topic string dev/).
 
-* IbmMqIntegrationTests (Rpc_RequestReply_ReturnsResponse, Producer_ForwardsCustomHeaders, ConcurrentConsumers_*),
+* IbmMqIntegrationTests (Rpc_RequestReply_ReturnsResponse),
 * IbmMqXmsListenerTests (Listener_ConcurrentConsumers_*, Listener_Transacted_*): DEV.QUEUE.4.
 DEFINE QLOCAL(DEV.QUEUE.4) REPLACE
 
@@ -44,3 +44,11 @@ DEFINE QLOCAL(DEV.QUEUE.NOBOQ) BOTHRESH(2) REPLACE
 * PASSALL for the stand's user its MQOPEN of the backout queue and of the dead letter queue fails with
 * MQRC_NOT_AUTHORIZED (2035, seen in an XMS trace) and the poison message stays on the input queue.
 SET AUTHREC PROFILE('DEV.**') OBJTYPE(QUEUE) PRINCIPAL('app') AUTHADD(PASSALL)
+
+* IbmMqReconnectTests: a route reads DEV.QUEUE.RECONNECT while the queue manager restarts under it.
+DEFINE QLOCAL(DEV.QUEUE.RECONNECT) REPLACE
+
+* IbmMqConformanceTests: every case of the connector conformance suite reads DEV.QUEUE.CONFORMANCE; a message that
+* fails its attempts, or a rejected batch, goes to DEV.QUEUE.CONFORMANCE.BOQ.
+DEFINE QLOCAL(DEV.QUEUE.CONFORMANCE) REPLACE
+DEFINE QLOCAL(DEV.QUEUE.CONFORMANCE.BOQ) REPLACE

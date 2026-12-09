@@ -30,6 +30,7 @@ public sealed class SqlClaimCheckRepository : IClaimCheckRepository
     {
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        SqlConnections.RefuseLending(connectionFactory, nameof(SqlClaimCheckRepository), nameof(connectionFactory));
     }
 
     /// <inheritdoc />

@@ -751,6 +751,6 @@ public sealed class LdapIntegrationTests
         await producer.Process(new Exchange(new Message("search")));
         await producer.Stop();
 
-        ep.MessagesOut.Should().Be(0, "MessagesOut пишет ядро, самозапись задваивала в маршруте");
+        ep.MessagesOut.Should().Be(0, "MessagesOut is written by the core, the own write doubled it in the route");
     }
 }

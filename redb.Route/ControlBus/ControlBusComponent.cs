@@ -21,20 +21,33 @@ public enum ControlBusCommand
 /// <summary>Exchange header keys set by the <c>controlbus:notify</c> event consumer.</summary>
 public static class ControlBusHeaders
 {
-    /// <summary>Event name: RouteStarted / RouteStopped / RouteSuspending / RouteErrored / ContextStarting / ContextStarted / ContextStopping / ContextStopped / ExchangeTimedOut.</summary>
+    /// <summary>Event name: RouteStarted / RouteStopped / RouteSuspending / RouteErrored / ContextStarting / ContextStarted / ContextStopping / ContextStopped / ExchangeTimedOut / ConnectionLost / ReconnectFailed / ConnectionRestored.</summary>
     public const string Event = "controlbus.event";
-    /// <summary>Affected route id (for route/exchange events).</summary>
+    /// <summary>Affected route id (route/exchange events; connection events of a route's consumer endpoint).</summary>
     public const string RouteId = "controlbus.routeId";
     /// <summary>Event timestamp (UTC).</summary>
     public const string Timestamp = "controlbus.timestamp";
-    /// <summary>Error message (RouteErrored only).</summary>
+    /// <summary>Error message (RouteErrored; on connection events the masked failure, absent on ConnectionRestored).</summary>
     public const string Error = "controlbus.error";
     /// <summary>Exchange id (ExchangeTimedOut only).</summary>
     public const string ExchangeId = "controlbus.exchangeId";
     /// <summary>Elapsed milliseconds (ExchangeTimedOut only).</summary>
     public const string ElapsedMs = "controlbus.elapsedMs";
+    /// <summary>Connection events: the endpoint whose connection changed, short form, secrets masked.</summary>
+    public const string Endpoint = "controlbus.endpoint";
+    /// <summary>Connection events: which connection of the endpoint (the supervisor's name).</summary>
+    public const string Connection = "controlbus.connection";
+    /// <summary>Connection events: <c>Connected</c>, <c>Recovering</c> or <c>Disconnected</c> after the change.</summary>
+    public const string ConnectionState = "controlbus.connectionState";
+    /// <summary>Connection events: failed reconnect attempts since the loss (0 on <c>ConnectionLost</c>).</summary>
+    public const string Attempt = "controlbus.attempt";
+    /// <summary>Connection events: milliseconds until the next attempt; absent on <c>ConnectionRestored</c>.</summary>
+    public const string NextDelayMs = "controlbus.nextDelayMs";
+    /// <summary>Connection events: milliseconds the connection has been lost; on <c>ConnectionRestored</c>, how long it was.</summary>
+    public const string OutageMs = "controlbus.outageMs";
+    /// <summary>Connection events: how many times this connection was restored since it started.</summary>
+    public const string Reconnects = "controlbus.reconnects";
 }
-
 /// <summary>Actions for the <c>route</c> command (Apache Camel parity).</summary>
 public enum ControlBusAction
 {
@@ -394,6 +407,29 @@ public sealed class ControlBusEventConsumer : IConsumer, IRouteLifecycleListener
         {
             m.Headers[ControlBusHeaders.ExchangeId] = exchangeId;
             m.Headers[ControlBusHeaders.ElapsedMs] = elapsed.TotalMilliseconds;
+        });
+        return Task.CompletedTask;
+    }
+
+    Task IRouteLifecycleListener.OnConnectionEvent(ConnectionEvent e, CancellationToken ct)
+    {
+        var eventName = e.Kind switch
+        {
+            ConnectionEventKind.Lost => "ConnectionLost",
+            ConnectionEventKind.AttemptFailed => "ReconnectFailed",
+            _ => "ConnectionRestored",
+        };
+        Emit(eventName, e.RouteId, m =>
+        {
+            m.Headers[ControlBusHeaders.Timestamp] = e.Time;
+            m.Headers[ControlBusHeaders.Endpoint] = e.Endpoint;
+            m.Headers[ControlBusHeaders.Connection] = e.Connection;
+            m.Headers[ControlBusHeaders.ConnectionState] = e.State.ToString();
+            m.Headers[ControlBusHeaders.Attempt] = e.Attempt;
+            m.Headers[ControlBusHeaders.OutageMs] = e.Outage.TotalMilliseconds;
+            m.Headers[ControlBusHeaders.Reconnects] = e.Reconnects;
+            if (e.NextDelay is { } next) m.Headers[ControlBusHeaders.NextDelayMs] = next.TotalMilliseconds;
+            if (e.ErrorMessage is { } error) m.Headers[ControlBusHeaders.Error] = error;
         });
         return Task.CompletedTask;
     }

@@ -7,7 +7,7 @@ using HttpDsl = redb.Route.Http.Http;
 namespace redb.Route.Tests.Http;
 
 /// <summary>
-/// E2e for the per-endpoint admission limit (план HTTP_CONCURRENCY_LIMITS_PLAN, волна В2):
+/// E2e for the per-endpoint admission limit:
 /// a consumer with <c>maxConcurrentRequests</c> runs at most that many pipelines, sheds the
 /// overflow with 429 + Retry-After BEFORE the pipeline, and counts each shed request in the
 /// endpoint's <c>Rejected</c> — MessagesIn/Errors stay untouched.
@@ -77,16 +77,16 @@ public class HttpConcurrencyLimitTests : IAsyncLifetime
 
         var second = await client.PostAsync($"http://127.0.0.1:{_port}/limited", new StringContent("b"));
         second.StatusCode.Should().Be(HttpStatusCode.TooManyRequests,
-            "сверх лимита — немедленный отказ до пайплайна");
+            "over the limit - an immediate rejection before the pipeline");
         second.Headers.RetryAfter.Should().NotBeNull();
         second.Headers.RetryAfter!.Delta.Should().Be(TimeSpan.FromSeconds(1));
 
         gate.SetResult();
         (await first).IsSuccessStatusCode.Should().BeTrue();
 
-        processed.Should().Be(1, "отброшенный запрос не должен коснуться пайплайна");
-        endpoint.Rejected.Should().Be(1, "каждый отказ считается ровно один раз");
-        endpoint.Errors.Should().Be(0, "отказ — не ошибка обработки");
+        processed.Should().Be(1, "a rejected request must not touch the pipeline");
+        endpoint.Rejected.Should().Be(1, "every rejection is counted exactly once");
+        endpoint.Errors.Should().Be(0, "a rejection is not a processing error");
     }
 
     [Fact]
@@ -117,9 +117,9 @@ public class HttpConcurrencyLimitTests : IAsyncLifetime
             .Select(_ => client.PostAsync($"http://127.0.0.1:{_port}/limited", new StringContent("x"))));
 
         responses.Should().OnlyContain(r => r.IsSuccessStatusCode,
-            "с достаточной очередью никто не отбрасывается");
+            "with a large enough queue nobody is rejected");
         Volatile.Read(ref max).Should().BeLessThanOrEqualTo(2,
-            "без лимита Kestrel исполнил бы все 8 разом");
+            "without the limit Kestrel would run all 8 at once");
         endpoint.Rejected.Should().Be(0);
     }
 

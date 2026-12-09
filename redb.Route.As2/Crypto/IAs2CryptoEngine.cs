@@ -8,8 +8,7 @@ namespace redb.Route.As2.Crypto;
 /// S/MIME operations an AS2 connector needs: sign, encrypt, compress and their inverses, plus the AS2
 /// Message Integrity Check. Kept behind an interface so the crypto backend is swappable (default:
 /// <see cref="As2CryptoEngine"/> on MimeKit / Bouncy Castle — the industry AS2 foundation; escape hatch:
-/// Bouncy Castle .NET directly). Works on MimeKit's <see cref="MimeEntity"/> MIME model. See
-/// <c>docs/as2/02-DESIGN.md §5</c>.
+/// Bouncy Castle .NET directly). Works on MimeKit's <see cref="MimeEntity"/> MIME model.
 /// </summary>
 internal interface IAs2CryptoEngine
 {

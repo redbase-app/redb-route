@@ -236,7 +236,7 @@ public sealed class KafkaTransactionsTests : IAsyncLifetime
     [Fact]
     public async Task A_producer_stopped_while_marked_for_rebuild_does_not_come_back()
     {
-        // Review R9 (docs/kafka/REVIEW-2026-09-28.md): the rebuild after a fatal error called ConnectAsync round Start.
+        // The rebuild after a fatal error called ConnectAsync round Start.
         // Stopped meanwhile, the producer got a fresh client nobody closed, and committed a transaction while stopped.
         // The fatal error itself cannot be provoked on demand; the flag it sets is set here.
         var topic = await CreateTopic("eos-rebuild-stop");
@@ -385,7 +385,7 @@ public sealed class KafkaTransactionsTests : IAsyncLifetime
     [Fact]
     public async Task Offsets_of_another_cluster_are_left_to_the_consumer_and_the_producer_says_so_once()
     {
-        // Review R2 (docs/kafka/REVIEW-2026-09-28.md): offsets of another cluster cannot ride in this producer's
+        // Offsets of another cluster cannot ride in this producer's
         // transaction; that went without a word but a Debug line.
         var topic = await CreateTopic("eos-foreign");
         var (capture, context) = LoggedContext();

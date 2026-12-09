@@ -1,4 +1,5 @@
 using RabbitMQ.Client;
+using redb.Route.Abstractions;
 using redb.Route.Core;
 using redb.Route.RabbitMQ;
 using Xunit.Abstractions;
@@ -54,58 +55,141 @@ public sealed class RabbitMQChannelRecoveryTests
     }
 
     [Fact]
-    public async Task Consumer_says_so_when_the_broker_cancels_it_and_not_when_it_stops()
+    public async Task Consumer_subscribes_again_when_the_broker_cancels_it_and_says_nothing_when_it_stops()
     {
         var logs = new CapturingLoggerFactory();
         var queue = $"test-cancelled-{Guid.NewGuid():N}";
 
-        var (cancelled, cancelledEndpoint) = await StartConsumerAsync(logs, queue);
-        await using (var admin = await ConnectAsync())
-        await using (var channel = await admin.CreateChannelAsync())
-            await channel.QueueDeleteAsync(queue);
+        var (consumer, endpoint) = await StartConsumerAsync(logs, queue, new CountingProcessor());
+        try
+        {
+            await using (var admin = await ConnectAsync())
+            await using (var channel = await admin.CreateChannelAsync())
+                await channel.QueueDeleteAsync(queue);
 
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!logs.Errors.Any(e => e.Contains("cancelled by the broker")) && DateTime.UtcNow < deadline)
-            await Task.Delay(50);
-        await cancelled.Stop();
-        await cancelledEndpoint.Stop();
+            (await Until(() => endpoint.Reconnects >= 1)).Should().BeTrue(
+                "a consumer whose queue was deleted subscribes again (declare=true declares the queue anew)");
 
-        logs.Errors.Should().ContainSingle(e => e.Contains("cancelled by the broker") && e.Contains(queue),
-            "a consumer whose queue was deleted would otherwise go quiet without a word");
+            await PublishAsync(queue, "after the cancel");
+            (await Until(() => consumer.ProcessedCount == 1)).Should().BeTrue("the new subscription reads the queue");
+
+            logs.Warnings.Should().Contain(w => w.Contains("cancelled by the broker") && w.Contains(queue),
+                "the loss is said while it lasts");
+            logs.Errors.Should().BeEmpty("a subscription that comes back is not an error");
+            endpoint.HealthStatus.Should().Be(EndpointHealthStatus.Healthy);
+        }
+        finally
+        {
+            await consumer.Stop();
+            await endpoint.Stop();
+        }
 
         var quiet = new CapturingLoggerFactory();
-        var (stopped, stoppedEndpoint) = await StartConsumerAsync(quiet, $"test-stopped-{Guid.NewGuid():N}");
+        var (stopped, stoppedEndpoint) = await StartConsumerAsync(quiet, $"test-stopped-{Guid.NewGuid():N}", new CountingProcessor());
         await stopped.Stop();
         await stoppedEndpoint.Stop();
         quiet.Errors.Should().BeEmpty("stopping the route cancels the subscription on purpose");
+        quiet.Warnings.Should().NotContain(w => w.Contains("lost its connection"), "a stop is not a loss");
     }
 
-    private static async Task<(RabbitMQConsumer, RabbitMQEndpoint)> StartConsumerAsync(CapturingLoggerFactory logs, string queue)
+    [Fact]
+    public async Task Consumer_reads_again_after_a_double_ack_closed_its_channel()
+    {
+        var logs = new CapturingLoggerFactory();
+        var queue = $"test-double-ack-{Guid.NewGuid():N}";
+        var processor = new CountingProcessor();
+
+        var (consumer, endpoint) = await StartConsumerAsync(logs, queue, processor);
+        try
+        {
+            await PublishAsync(queue, "first");
+            (await Until(() => consumer.ProcessedCount == 1)).Should().BeTrue("the first message is read and acked");
+
+            // A second ack of a tag the channel no longer holds: the client does not throw, the broker closes the channel
+            // with 406 PRECONDITION_FAILED and keeps the connection, so connection recovery does nothing for it.
+            var channel = consumer.ConsumeChannel!;
+            await channel.BasicAckAsync(1, multiple: false);
+            (await Until(() => !channel.IsOpen)).Should().BeTrue("the broker closes the channel on an unknown delivery tag");
+            (await Until(() => endpoint.Reconnects == 1)).Should().BeTrue("the consumer opens a new channel and subscribes again");
+
+            await PublishAsync(queue, "second");
+            (await Until(() => consumer.ProcessedCount == 2)).Should().BeTrue("the new subscription reads the queue");
+
+            endpoint.Reconnects.Should().Be(1);
+            endpoint.HealthStatus.Should().Be(EndpointHealthStatus.Healthy);
+            logs.Warnings.Should().Contain(w => w.Contains("406") && w.Contains(queue));
+            processor.Count.Should().Be(2, "each message goes through the route once");
+        }
+        finally
+        {
+            await consumer.Stop();
+            await endpoint.Stop();
+        }
+    }
+
+    private static async Task<(RabbitMQConsumer, RabbitMQEndpoint)> StartConsumerAsync(
+        CapturingLoggerFactory logs, string queue, redb.Route.Abstractions.IProcessor processor)
     {
         var context = new RouteContext(loggerFactory: logs);
         var component = new RabbitMQComponent();
         context.AddComponent(component);
         var endpoint = (RabbitMQEndpoint)component.CreateEndpoint(EndpointUriParser.Parse(
             $"rabbitmq://{queue}?host=localhost&port=5672&username=admin&password=admin&declare=true&autoDelete=true"));
-        var processor = Substitute.For<redb.Route.Abstractions.IProcessor>();
         var consumer = (RabbitMQConsumer)endpoint.CreateConsumer(processor);
         await consumer.Start();
         return (consumer, endpoint);
     }
 
+    private static async Task PublishAsync(string queue, string body)
+    {
+        await using var connection = await ConnectAsync();
+        await using var channel = await connection.CreateChannelAsync();
+        await channel.BasicPublishAsync("", queue, System.Text.Encoding.UTF8.GetBytes(body));
+    }
+
+    private static async Task<bool> Until(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+                return false;
+            await Task.Delay(50);
+        }
+        return true;
+    }
+
+    private sealed class CountingProcessor : redb.Route.Abstractions.IProcessor
+    {
+        private int _count;
+
+        public int Count => Volatile.Read(ref _count);
+
+        public Task Process(redb.Route.Abstractions.IExchange exchange, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _count);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class CapturingLoggerFactory : Microsoft.Extensions.Logging.ILoggerFactory
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> _errors = new();
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _warnings = new();
 
         public IReadOnlyCollection<string> Errors => _errors.ToArray();
 
-        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new Logger(_errors);
+        public IReadOnlyCollection<string> Warnings => _warnings.ToArray();
+
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new Logger(_errors, _warnings);
 
         public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider) { }
 
         public void Dispose() { }
 
-        private sealed class Logger(System.Collections.Concurrent.ConcurrentQueue<string> errors) : Microsoft.Extensions.Logging.ILogger
+        private sealed class Logger(
+            System.Collections.Concurrent.ConcurrentQueue<string> errors,
+            System.Collections.Concurrent.ConcurrentQueue<string> warnings) : Microsoft.Extensions.Logging.ILogger
         {
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -116,6 +200,8 @@ public sealed class RabbitMQChannelRecoveryTests
             {
                 if (logLevel >= Microsoft.Extensions.Logging.LogLevel.Error)
                     errors.Enqueue(formatter(state, exception));
+                else if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+                    warnings.Enqueue(formatter(state, exception));
             }
         }
     }

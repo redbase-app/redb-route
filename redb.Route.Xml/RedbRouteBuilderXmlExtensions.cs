@@ -5,7 +5,7 @@ using redb.Route.Extensions;
 namespace redb.Route.Xml;
 
 /// <summary>
-/// The DI surface (Ф2 §5): the same three loading overloads plus <c>context.xml</c> on
+/// The DI surface: the same three loading overloads plus <c>context.xml</c> on
 /// <see cref="RedbRouteBuilder"/>, applied at context-start time through the standard
 /// <see cref="IRouteContextConfigurator"/> hook — an ordinary ASP.NET host loads XML routes
 /// with one line inside <c>AddRedbRoute(...)</c>, no Tsak required.

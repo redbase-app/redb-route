@@ -57,51 +57,6 @@ public sealed class RabbitMQRobustnessTests
     }
 
     /// <summary>
-    /// Validates InflightDrainGuard on RabbitMQ consumer:
-    /// slow in-flight processing completes before Stop returns.
-    /// </summary>
-    [Fact]
-    public async Task Drain_SlowProcessing_CompletesBeforeStopReturns()
-    {
-        var queue = $"test-drain-{Guid.NewGuid():N}";
-        var processedCount = 0;
-        var processingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        var processor = Substitute.For<IProcessor>();
-        processor.Process(Arg.Any<IExchange>(), Arg.Any<CancellationToken>())
-            .Returns(async ci =>
-            {
-                processingStarted.TrySetResult();
-                await Task.Delay(500, ci.Arg<CancellationToken>());
-                Interlocked.Increment(ref processedCount);
-            });
-
-        var epCons = CreateEndpoint(queue);
-        var consumer = (RabbitMQConsumer)epCons.CreateConsumer(processor);
-        await consumer.Start();
-
-        // Publish a message
-        var epProd = CreateEndpoint(queue);
-        var producer = (RabbitMQProducer)epProd.CreateProducer();
-        await producer.Start();
-        await producer.Process(new Exchange(new Message("drain-me")));
-        await producer.Stop();
-        await epProd.Stop();
-
-        // Wait for message to reach the consumer and processing to begin
-        await Task.WhenAny(processingStarted.Task, Task.Delay(15_000));
-        processingStarted.Task.IsCompleted.Should().BeTrue("message should reach the consumer");
-
-        // Stop consumer while processing is in-flight — drain must wait
-        await consumer.Stop();
-        await epCons.Stop();
-
-        processedCount.Should().Be(1,
-            "in-flight message must complete before Stop returns");
-        _output.WriteLine("RabbitMQ drain test passed for queue {0}", queue);
-    }
-
-    /// <summary>
     /// Double Stop on producer must not throw (idempotent via CAS).
     /// </summary>
     [Fact]

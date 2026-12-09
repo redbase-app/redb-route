@@ -8,9 +8,8 @@ namespace redb.Route.Tests.Expressions;
 
 /// <summary>
 /// 4.0 removed the string forms <c>SetBodyExpression(string)</c> / <c>SetHeaderExpression</c> /
-/// <c>SetPropertyExpression</c> / <c>TransformExpression(string)</c> (docs/V4/09-BREAKING.md §4,
-/// option б). The removal was safe because the string form and <c>Expr(...)</c> already meant the same
-/// thing, form by form — proved by an equivalence grid over this corpus before the deletion. What
+/// <c>SetPropertyExpression</c> / <c>TransformExpression(string)</c>. The removal was safe because the
+/// string form and <c>Expr(...)</c> already meant the same thing, form by form — proved by an equivalence grid over this corpus before the deletion. What
 /// survives is the invariant that grid protected: one engine, so the four verbs answer alike, and a
 /// whole-string placeholder keeps the CLR type of its value.
 /// </summary>

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using Amazon.SQS;
 using Amazon.SQS.Model;
 using Microsoft.Extensions.Logging;
@@ -104,6 +105,7 @@ internal sealed class SqsProducer : ConnectableProducer
         return async ct =>
         {
             var response = await _client!.SendMessageAsync(request, ct).ConfigureAwait(false);
+            _endpoint.RecordBytesOut(Encoding.UTF8.GetByteCount(request.MessageBody));
             exchange.In.Headers[SqsHeaders.MessageId] = response.MessageId;
             if (!string.IsNullOrEmpty(response.SequenceNumber))
                 exchange.In.Headers[SqsHeaders.SequenceNumber] = response.SequenceNumber;
@@ -168,6 +170,16 @@ internal sealed class SqsProducer : ConnectableProducer
             {
                 var response = await _client!.SendMessageBatchAsync(request, ct).ConfigureAwait(false);
                 successful += response.Successful?.Count ?? 0;
+                // Wire bytes of the entries SQS took; a refused entry sent nothing.
+                var refused = (response.Failed ?? []).Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+                long sent = 0;
+                foreach (var entry in request.Entries)
+                {
+                    if (!refused.Contains(entry.Id))
+                        sent += Encoding.UTF8.GetByteCount(entry.MessageBody);
+                }
+                if (sent > 0)
+                    _endpoint.RecordBytesOut(sent);
                 foreach (var entry in response.Failed ?? [])
                     failed.Add($"{entry.Id}: {entry.Code} {entry.Message}");
             }
@@ -178,7 +190,8 @@ internal sealed class SqsProducer : ConnectableProducer
             if (failed.Count > 0)
             {
                 headers[SqsHeaders.BatchFailedEntries] = failed;
-                _endpoint.RecordError();
+                _endpoint.RecordError(new InvalidOperationException(
+                    $"SQS SendMessageBatch to {_endpoint.QueueName}: {failed.Count} of {messages.Count} messages refused: {string.Join("; ", failed)}"));
                 Logger?.LogWarning(
                     "SQS SendMessageBatch to {Queue}: {Failed} of {Total} messages refused: {Entries}",
                     _endpoint.QueueName, failed.Count, messages.Count, string.Join("; ", failed));

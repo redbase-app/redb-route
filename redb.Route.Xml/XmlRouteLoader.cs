@@ -9,7 +9,7 @@ namespace redb.Route.Xml;
 
 /// <summary>
 /// Loads <c>.route.xml</c> documents into a <see cref="RouteContext"/> through the existing
-/// fluent DSL — no second engine (Р1). The whole document is parsed eagerly at
+/// fluent DSL — no second engine. The whole document is parsed eagerly at
 /// <see cref="Load"/>: beans first (so <c>#name</c> references resolve), then every route;
 /// every error of the document — unknown elements, malformed expressions, unregistered URI
 /// schemes — is collected in one pass and thrown as one <see cref="XmlRouteException"/> with
@@ -20,7 +20,7 @@ public sealed class XmlRouteLoader
     /// <summary>The route-format XML namespace; the major part changes only on a breaking format change.</summary>
     public const string Namespace = "urn:redb:route:1.0";
 
-    /// <summary>The format version this loader reads (Ф4 §3.2): same major, minor not above.</summary>
+    /// <summary>The format version this loader reads: same major, minor not above.</summary>
     internal const int SupportedMajor = 1;
     internal const int SupportedMinor = 0;
 
@@ -101,7 +101,7 @@ public sealed class XmlRouteLoader
         }
         ctx.CheckElementNamespaces(root);
 
-        // Section order (Ф0 §2): beans before routes, so registry references resolve.
+        // Section order: beans before routes, so registry references resolve.
         foreach (var bean in root.Elements().Where(e => e.Name.LocalName == "bean"))
             BeanSection.Declare(bean, ctx);
 
@@ -115,7 +115,7 @@ public sealed class XmlRouteLoader
             if (element.Name.LocalName
                 is "onException" or "intercept" or "interceptFrom" or "interceptSendToEndpoint" or "onCompletion")
             {
-                // Ф0 §4.2: declared on the builder — they apply to every route of the file.
+                // Declared on the builder — they apply to every route of the file.
                 containerElements.Add(element);
                 continue;
             }
@@ -283,7 +283,7 @@ public sealed class XmlRouteLoader
         }
         ctx.NoteEndpointUri(position, uri, EndpointRole.Consumer);
 
-        // enabled= (Ф0 §3, принято 2026-09-02): false after {{...}} resolution — the route is
+        // enabled=: false after {{...}} resolution — the route is
         // not registered at all. Placeholders resolve through the context's own lookup chain
         // (IConfiguration, then context properties), so per-stand switching needs no code.
         if (ctx.Attr(element, "enabled") is { } enabled)
@@ -360,7 +360,7 @@ internal static class BeanSection
 {
     internal static void Declare(XElement element, XmlParseContext ctx)
     {
-        // The step form (Р8 amended 2026-11-05) written at the container level: say where it belongs.
+        // The step form (amended 2026-11-05) written at the container level: say where it belongs.
         if (element.Attribute("name") is null && element.Attribute("type") is null
             && (element.Attribute("ref") is not null || element.Attribute("beanType") is not null))
         {

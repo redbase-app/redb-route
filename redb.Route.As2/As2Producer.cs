@@ -15,7 +15,7 @@ namespace redb.Route.As2;
 /// POSTs it to the partner over HTTP(S). Extends <see cref="ConnectableProducer"/> with an internal
 /// <see cref="HttpClient"/>; presents our certificate for mutual TLS. The computed MIC and Message-ID are
 /// written back to the exchange; a synchronous MDN is verified here (<see cref="Mdn.MdnVerdict"/>), an asynchronous
-/// one is correlated by the <c>ReceiveMdn</c> endpoint. See <c>docs/as2/02-DESIGN.md §7</c>.
+/// one is correlated by the <c>ReceiveMdn</c> endpoint.
 /// </summary>
 internal sealed class As2Producer : ConnectableProducer
 {

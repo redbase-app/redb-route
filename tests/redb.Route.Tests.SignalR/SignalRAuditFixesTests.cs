@@ -11,7 +11,7 @@ using redb.Route.SignalR;
 namespace redb.Route.Tests.SignalR;
 
 /// <summary>
-/// Ф14 волны 2, 5 и 6: the findings of the SignalR audit, one test each.
+/// The findings of the SignalR audit, one test each.
 /// Every test here was red before its fix.
 /// </summary>
 public sealed class SignalRAuditFixesTests : IAsyncLifetime
@@ -55,7 +55,7 @@ public sealed class SignalRAuditFixesTests : IAsyncLifetime
         var act = () => consumer.Start();
 
         (await act.Should().ThrowAsync<InvalidOperationException>(
-            "ssl=true без сертификата поднимал открытый порт и рапортовал https:// в логе"))
+            "ssl=true without a certificate opened a plain port and reported https:// in the log"))
             .WithMessage("*sslCertPath*");
     }
 
@@ -108,7 +108,7 @@ public sealed class SignalRAuditFixesTests : IAsyncLifetime
 
         var act = () => producer.Start();
         await act.Should().ThrowAsync<Exception>(
-            "отключение проверки сертификата обязано быть явным решением, а не побочным эффектом другой опции");
+            "turning off the certificate check must be an explicit decision, not a side effect of another option");
     }
 
     // ── SR-6. Server mode depends on the consumer being started first ──
@@ -124,7 +124,7 @@ public sealed class SignalRAuditFixesTests : IAsyncLifetime
 
         var act = () => producer.Start();
         (await act.Should().ThrowAsync<InvalidOperationException>(
-            "зависимость порядка старта нигде не была зафиксирована тестом"))
+            "the start order dependency was not pinned by any test"))
             .WithMessage("*consumer*");
     }
 
@@ -154,7 +154,7 @@ public sealed class SignalRAuditFixesTests : IAsyncLifetime
         (await received.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be("42");
     }
 
-    // ── Волна 5: the documented recipe for putting group membership back after a reconnect ──
+    // ── The documented recipe for putting group membership back after a reconnect ───────────
 
     [Fact]
     public async Task ConnectedEvent_RejoinsGroups()
@@ -189,8 +189,8 @@ public sealed class SignalRAuditFixesTests : IAsyncLifetime
         }
 
         (await received.Task.WaitAsync(TimeSpan.FromSeconds(1))).Should().Be("members only",
-            "членство в группе принадлежит соединению и после reconnect теряется — README обещает, " +
-            "что событие Connected с заголовком AddToGroup его возвращает");
+            "group membership belongs to the connection and is lost after a reconnect - the README promises " +
+            "that a Connected event with the AddToGroup header brings it back");
     }
 
     /// <summary>The README recipe, as code: rejoin on the Connected event.</summary>
@@ -230,7 +230,7 @@ public sealed class SignalRAuditFixesTests : IAsyncLifetime
         // Ownership audit: MessagesOut belongs to the core (ToProcessor / the template), so a
         // hand-built producer records nothing here - self-recording double-counted in routes.
         ((IEndpointStatistics)pushEndpoint).MessagesOut.Should().Be(0,
-            "MessagesOut пишет ядро, самозапись задваивала в маршруте");
+            "MessagesOut is written by the core, the own write doubled it in the route");
     }
 
     // ── The producer name reached the log with the URI password in it ──

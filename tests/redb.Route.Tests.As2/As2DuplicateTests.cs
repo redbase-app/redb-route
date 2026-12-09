@@ -12,7 +12,7 @@ using static redb.Route.Tests.As2.As2TestKit;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// A partner that did not get our answer sends the document again with the same Message-ID (REVIEW-2026-09-28 R9).
+/// A partner that did not get our answer sends the document again with the same Message-ID.
 /// With an idempotent repository named, the resend is answered and not delivered twice, as the AS4 receiver does.
 /// </summary>
 public class As2DuplicateTests

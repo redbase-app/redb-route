@@ -22,19 +22,45 @@ public sealed partial class AmqpConsumer
 {
     private async Task BatchLoopAsync(Worker worker, BatchOptions batch, CancellationToken stop)
     {
-        var receiver = worker.Receiver;
+        // One pass per link: a link the broker closed, or lost with the connection under it, is attached again on the
+        // schedule, and the deliveries it held unsettled come back from the broker.
+        while (!stop.IsCancellationRequested)
+        {
+            // A link that ends its pass is attached again at once: a detached link is not IsClosed until it has closed.
+            if (worker.Receiver is { IsClosed: false } receiver
+                && !await BatchLinkLoopAsync(receiver, batch, stop).ConfigureAwait(false))
+                return;
+
+            if (!await ReattachAsync(worker, stop).ConfigureAwait(false))
+                return;
+        }
+    }
+
+    /// <summary>
+    /// Collects and runs batches on one link until the link closes (returns <c>true</c>: the caller attaches it again) or
+    /// the consumer stops (returns <c>false</c>).
+    /// </summary>
+    private async Task<bool> BatchLinkLoopAsync(ReceiverLink receiver, BatchOptions batch, CancellationToken stop)
+    {
         var settlement = new AmqpBatchSettlement(this, receiver);
         var dispatcher = new BatchDispatcher<AmqpMessage>(_processor, settlement, ToMessage, _endpoint.ScopeFactory,
             [AmqpHeaders.Address]);
         var collector = new BatchCollector<AmqpMessage>(batch,
             (into, max, wait, ct) => ReceiveIntoBatchAsync(receiver, into, max, wait, ct));
 
-        while (!stop.IsCancellationRequested && receiver is { IsClosed: false })
+        while (!stop.IsCancellationRequested && !receiver.IsClosed)
         {
             CollectedBatch<AmqpMessage> collected;
             try
             {
                 collected = await collector.CollectAsync(stop).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!stop.IsCancellationRequested && (ex is AmqpException || receiver.IsClosed))
+            {
+                // The link went away under the collection (a detach throws while the link is still closing): not an error
+                // of a message; the caller attaches it again.
+                _logger?.LogDebug(ex, "AMQP batch receive ended with the link closed: address={Address}", _address);
+                return true;
             }
             catch (Exception ex) when (!stop.IsCancellationRequested)
             {
@@ -45,7 +71,7 @@ public sealed partial class AmqpConsumer
             catch (Exception ex)
             {
                 _logger?.LogDebug(ex, "AMQP batch receive ended by the stop");
-                return;
+                return false;
             }
 
             if (collected.Items.Count == 0)
@@ -53,7 +79,7 @@ public sealed partial class AmqpConsumer
             if (collected.Interrupted)
             {
                 await settlement.ReturnAsync(collected.Items, CancellationToken.None).ConfigureAwait(false);
-                return;
+                return false;
             }
 
             var items = collected.Items;
@@ -73,7 +99,7 @@ public sealed partial class AmqpConsumer
             }
             catch (OperationCanceledException) when (_drain.ProcessingToken.IsCancellationRequested)
             {
-                return;
+                return false;
             }
             catch (Exception ex)
             {
@@ -85,6 +111,8 @@ public sealed partial class AmqpConsumer
                 _drain.Decrement();
             }
         }
+
+        return !stop.IsCancellationRequested;
     }
 
     /// <summary>
@@ -181,10 +209,10 @@ public sealed partial class AmqpConsumer
 
         public ValueTask RejectAsync(IExchange batch, IReadOnlyList<AmqpMessage> items, Exception failure, CancellationToken ct)
         {
-            owner._logger?.LogError(failure, "AMQP batch of {Count} failed: address={Address}; released for redelivery",
+            owner._logger?.LogError(failure, "AMQP batch of {Count} failed: address={Address}; given back as failed for redelivery",
                 items.Count, owner._address);
             if (!_acceptedOnReceipt)
-                Settle(items, receiver.Release, "release");
+                Settle(items, m => receiver.Modify(m, deliveryFailed: true), "modify");
             _acceptedOnReceipt = false;
             return ValueTask.CompletedTask;
         }

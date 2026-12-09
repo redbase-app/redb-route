@@ -297,7 +297,7 @@ public class TcpProducerTests : IAsyncLifetime
         await Task.Delay(100);
         await producer.Stop();
 
-        endpoint.MessagesOut.Should().Be(0, "MessagesOut пишет ядро, самозапись задваивала в маршруте");
-        endpoint.BytesOut.Should().BeGreaterThan(0, "wire-байты видит только коннектор");
+        endpoint.MessagesOut.Should().Be(0, "MessagesOut is written by the core, the own write doubled it in the route");
+        endpoint.BytesOut.Should().BeGreaterThan(0, "only the connector sees wire bytes");
     }
 }

@@ -13,8 +13,8 @@ using static redb.Route.Tests.As2.As2TestKit;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// The MDN a receiver returns is the one the request asked for (REVIEW-2026-09-28 R12, RFC 4130 §7.3), credentials of
-/// the transport hop do not travel with the document (R7), and a disposition is read by its fields (R11).
+/// The MDN a receiver returns is the one the request asked for (RFC 4130 §7.3), credentials of
+/// the transport hop do not travel with the document, and a disposition is read by its fields.
 /// </summary>
 public class As2ProtocolTests
 {
@@ -46,7 +46,7 @@ public class As2ProtocolTests
         return MimeEntity.Load(stream);
     }
 
-    // ── R12 ──────────────────────────────────────────────────────────────────
+    // ── the MDN the request asked for ────────────────────────────────────────
 
     [Fact]
     public async Task Message_ThatAsksForNoMdn_IsAnsweredWithoutOne()
@@ -192,7 +192,7 @@ public class As2ProtocolTests
             .Be("signed-receipt-protocol=required, pkcs7-signature; signed-receipt-micalg=required, sha-384");
     }
 
-    // ── R7 ───────────────────────────────────────────────────────────────────
+    // ── the hop's credentials stay with the hop ──────────────────────────────
 
     [Fact]
     public async Task Receiver_DoesNotHandTheHopsCredentialsToTheRoute()
@@ -236,7 +236,7 @@ public class As2ProtocolTests
         hit.Headers["X-Business"].Should().Be("kept");
     }
 
-    // ── R11: the disposition by its fields ───────────────────────────────────
+    // ── the disposition by its fields ────────────────────────────────────────
 
     [Theory]
     [InlineData("automatic-action/MDN-sent-automatically; processed", true)]

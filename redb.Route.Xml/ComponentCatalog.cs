@@ -37,7 +37,7 @@ public sealed record CatalogOption(
     public string? Reference { get; init; }
 }
 
-/// <summary>One component in the catalog — everything the editor's property panel shows (Ф4 §4).</summary>
+/// <summary>One component in the catalog — everything the editor's property panel shows.</summary>
 /// <param name="Scheme">The URI scheme and the structured-form element name.</param>
 /// <param name="AlternateSchemes">Other schemes the component answers to.</param>
 /// <param name="Package">The assembly the component lives in.</param>
@@ -71,7 +71,7 @@ public sealed record CatalogComponent(
 }
 
 /// <summary>
-/// The component catalog (Ф4 §4): built by REFLECTION from what already exists — the
+/// The component catalog: built by REFLECTION from what already exists — the
 /// component's <see cref="IComponent.Scheme"/>, its one-line §7.2 metadata, and its
 /// <see cref="EndpointOptions"/> subclass (found in the component's assembly by naming, else
 /// as the single candidate). Nothing here is hand-kept per connector: a new component with

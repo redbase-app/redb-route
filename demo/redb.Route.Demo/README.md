@@ -4,7 +4,7 @@ Full-featured showcase of the redb.Route ESB framework — **18 of its 27 transp
 patterns listed below, observability, transactions, and lifecycle events** wired into a single
 runnable module of 39 routes.
 
-This project is designed to be **deployed into redb.Tsak** (the redb.Route runtime container), but can also be studied as the definitive reference implementation for every feature of the framework.
+This project is designed to be **deployed into [redb.Tsak](https://github.com/redbase-app/redb-tsak)** (the redb.Route runtime container), but can also be studied as the definitive reference implementation for every feature of the framework.
 
 ---
 
@@ -263,5 +263,5 @@ replacing `:` with `__`, so nothing sensitive has to live in a file that ships w
 
 ## Part of
 
-redb.Route — ESB & EIP Framework for .NET  
-redb.Tsak — Runtime container for redb.Route modules
+[redb.Route](../../README.md) — ESB & EIP Framework for .NET  
+[redb.Tsak](https://github.com/redbase-app/redb-tsak) — Runtime container for redb.Route modules

@@ -43,14 +43,14 @@ public sealed class ContextRestartQueueTests : IAsyncLifetime
 
         await _context.Start();
         await SendAsync("direct://input", "first");
-        await WaitForAsync(() => Volatile.Read(ref received) == 1, "до остановки seda доставляет");
+        await WaitForAsync(() => Volatile.Read(ref received) == 1, "seda delivers before the stop");
 
         await _context.Stop();
         await _context.Start();
         await SendAsync("direct://input", "second");
 
         await WaitForAsync(() => Volatile.Read(ref received) == 2,
-            "после Stop и Start того же контекста очередь seda снова доставляет");
+            "after Stop and Start of the same context the seda queue delivers again");
     }
 
     [Fact]
@@ -71,16 +71,16 @@ public sealed class ContextRestartQueueTests : IAsyncLifetime
         var stopping = _context.Stop();
         gate.SetResult();
         await stopping;
-        lock (processed) processed.Should().Equal(["a", "b", "c"], "остановка дорабатывает то, что уже в очереди");
+        lock (processed) processed.Should().Equal(["a", "b", "c"], "the stop finishes what is already in the queue");
 
         var whileStopped = () => SendAsync("seda://waiting", "refused");
-        await whileStopped.Should().ThrowAsync<ChannelClosedException>("остановленная очередь отказывает видимо");
+        await whileStopped.Should().ThrowAsync<ChannelClosedException>("a stopped queue refuses visibly");
 
         await _context.Start();
         await SendAsync("seda://waiting", "d");
 
         await WaitForAsync(() => { lock (processed) return processed.Count == 4; },
-            "после старта очередь новая и принимает");
+            "after the start the queue is new and accepts");
         lock (processed) processed.Should().Equal("a", "b", "c", "d");
     }
 
@@ -95,7 +95,7 @@ public sealed class ContextRestartQueueTests : IAsyncLifetime
         await _context.DisposeAsync();
 
         var send = () => producer.Process(new Exchange(new Message { Body = "late" }));
-        await send.Should().ThrowAsync<ChannelClosedException>("отправка в очередь закрытого контекста видна, а не пропадает");
+        await send.Should().ThrowAsync<ChannelClosedException>("a send to the queue of a closed context is visible, it is not lost");
     }
 
     [Fact]
@@ -109,13 +109,13 @@ public sealed class ContextRestartQueueTests : IAsyncLifetime
 
         await _context.Start();
         await SendAsync("direct://pooled", "first");
-        await WaitForAsync(() => Volatile.Read(ref received) == 1, "до остановки пул Threads обрабатывает");
+        await WaitForAsync(() => Volatile.Read(ref received) == 1, "the Threads pool processes before the stop");
 
         await _context.Stop();
         await _context.Start();
         await SendAsync("direct://pooled", "second");
 
         await WaitForAsync(() => Volatile.Read(ref received) == 2,
-            "после Stop и Start того же контекста пул Threads снова обрабатывает");
+            "after Stop and Start of the same context the Threads pool processes again");
     }
 }

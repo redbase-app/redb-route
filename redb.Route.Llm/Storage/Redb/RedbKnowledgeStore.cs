@@ -392,7 +392,7 @@ public sealed class RedbKnowledgeStore : IKnowledgeStore
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
         // Store the text as-is (UTF-8), NOT \uXXXX-escaped. The default encoder
         // escapes every non-ASCII char, which would bury Cyrillic / CJK text as
-        // "Ма..." in the note column — making the keyword LIKE in
+        // "\u041C\u0430..." in the note column — making the keyword LIKE in
         // SearchTextAsync unable to match a raw non-ASCII query. Relaxed escaping
         // is safe for DB storage (it only skips HTML-sensitive escaping).
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping

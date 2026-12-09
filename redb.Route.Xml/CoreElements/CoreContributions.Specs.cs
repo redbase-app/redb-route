@@ -4,7 +4,7 @@ namespace redb.Route.Xml.CoreElements;
 
 internal static partial class CoreContributions
 {
-    // ── The public shapes of the core elements (Ф4 §2) ──────────────────────
+    // ── The public shapes of the core elements ──────────────────────────────
     // One table, three consumers: parser hints, the XSD generator, the catalog. A test pins
     // every registered core contribution to an entry here, so the shapes cannot drift from the
     // parse code silently.
@@ -52,7 +52,7 @@ internal static partial class CoreContributions
         {
             // ── leaves ──────────────────────────────────────────────────────
             ["to"] = AddressLeaf("to"),
-            // Р8 amended 2026-11-05: the step form of <to><bean/></to>. ref= or beanType=, method=, and any further
+            // The step form of <to><bean/></to>. ref= or beanType=, method=, and any further
             // attribute is a bean: option (a bean property), as on the structured child.
             ["bean"] = ElementSpec.Leaf("bean", R("ref"), T("beanType"), S("method")) with { OpenAttributes = true },
             ["toD"] = AddressLeaf("toD"),

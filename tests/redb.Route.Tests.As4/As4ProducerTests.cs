@@ -13,7 +13,7 @@ using As4Dsl = redb.Route.As4.Fluent.As4;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф3: the AS4 producer against a loopback partner (<see cref="HttpListener"/>, as the AS2 producer tests do)
+/// The AS4 producer against a loopback partner (<see cref="HttpListener"/>, as the AS2 producer tests do)
 /// that decrypts and verifies what it gets and answers with a real signed non-repudiation receipt — or with an
 /// ebMS error, nothing, a receipt that echoes the wrong digests, or one signed by a stranger.
 /// </summary>

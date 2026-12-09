@@ -964,7 +964,7 @@ public interface IRouteDefinition : IProcessorDefinition
     IRouteDefinition RoutePolicy(IRoutePolicy policy);
 
     /// <summary>
-    /// Attaches a route policy by its registry name (Route-XML Ф1.3): the instance is resolved
+    /// Attaches a route policy by its registry name: the instance is resolved
     /// from <see cref="IRouteContext.GetFromRegistry{T}"/> when the route compiles, and a missing
     /// registration fails <c>Start()</c> naming the route. A leading <c>#</c> is accepted.
     /// </summary>

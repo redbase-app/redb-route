@@ -51,7 +51,7 @@ public sealed class KafkaProducerTests
         ep.CreateProducer().Should().BeOfType<KafkaProducer>();
     }
 
-    // ── Commit of a Kafka transaction (review §6.1, docs/kafka/REVIEW-2026-09-28.md) ──
+    // ── Commit of a Kafka transaction ──
 
     private static readonly BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
 

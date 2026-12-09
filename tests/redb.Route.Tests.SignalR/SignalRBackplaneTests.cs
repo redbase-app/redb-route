@@ -15,7 +15,7 @@ using StackExchange.Redis;
 namespace redb.Route.Tests.SignalR;
 
 /// <summary>
-/// Ф14 волна 3, end to end against the live Redis container: a hub keeps its connections in the memory of one
+/// End to end against the live Redis container: a hub keeps its connections in the memory of one
 /// process, so with more than one replica a broadcast reaches only the clients of the replica that sent it. The
 /// backplane (<c>UseRedisBackplane</c>, redb.Route.SignalR.StackExchangeRedis) fixes that, and keys the Redis channels
 /// on the hub path so the hubs of one listener stay apart on one Redis.
@@ -146,7 +146,7 @@ public sealed class SignalRBackplaneTests : IAsyncLifetime
         await PushAsync(beta, betaPort, "/feed", "42");
 
         (await received.Task.WaitAsync(TimeSpan.FromSeconds(15))).Should().Be("42",
-            "с несколькими репликами broadcast без backplane доходит только до клиентов своей реплики");
+            "with several replicas a broadcast without a backplane reaches only the clients of its own replica");
     }
 
     [Fact]
@@ -196,7 +196,7 @@ public sealed class SignalRBackplaneTests : IAsyncLifetime
         await Task.Delay(500);
 
         rightGot.Should().BeEquivalentTo(["all", "group", "user"]);
-        leftGot.Should().BeEmpty("каналы Redis ключуются путём хаба, иначе хабы одного слушателя слышат друг друга");
+        leftGot.Should().BeEmpty("Redis channels are keyed by the hub path, otherwise the hubs of one listener hear each other");
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public sealed class SignalRBackplaneTests : IAsyncLifetime
 
         var arrived = await Task.WhenAny(received.Task, Task.Delay(TimeSpan.FromSeconds(3)));
         arrived.Should().NotBeSameAs(received.Task,
-            "без backplane реплики не знают друг о друге, это и есть причина, по которой он обязателен");
+            "without a backplane the replicas do not know of each other, which is why it is required");
     }
 }
 
@@ -292,7 +292,7 @@ public sealed class SignalRBackplanePrefixTests
         component.HubServicesConfigurator!(services, new SignalRHubDescriptor("0.0.0.0", 5090, "/hub/ui"));
         using var provider = services.BuildServiceProvider();
 
-        own.Should().BeTrue("свои сервисы компонента остаются");
+        own.Should().BeTrue("the component's own services stay");
         provider.GetRequiredService<IOptions<RedisOptions>>().Value.Configuration.ChannelPrefix.ToString()
             .Should().Be("honest/hub/ui");
     }

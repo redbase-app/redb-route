@@ -80,8 +80,15 @@ uses `CommandType.StoredProcedure` (`CALL`/`EXEC` semantics of the driver) and e
 
 > In `Procedure` mode the URI path is the procedure name; an explicit `procedureName=` wins over it.
 
-`procedureParams` format: `DIR:name:DbType[:expression]`, comma-separated. `DIR` is `IN`, `OUT`
-or `INOUT`; `DbType` is a `System.Data.DbType` name (`Int32`, `Int64`, `String`, `Decimal`, …).
+`procedureParams` format: `DIR:name:DbType[(size)|(precision,scale)][:expression]`, comma-separated.
+`DIR` is `IN`, `OUT` or `INOUT`; `DbType` is a `System.Data.DbType` name (`Int32`, `Int64`, `String`,
+`Decimal`, …). Everything after the third colon is the expression, colons included.
+
+The size or precision goes in parentheses right after the type: `OUT:note:String(200)`,
+`OUT:blob:Binary(max)`, `OUT:amount:Decimal(18,4)`. Without them an `OUT`/`INOUT` `String`,
+`AnsiString` or `Binary` is bound with size -1 (unlimited), and an `OUT`/`INOUT` `Decimal` as
+`Decimal(38,18)`: SQL Server refuses a string output without a size and rounds a decimal output
+without a scale to an integer. Declare the exact precision when the value needs a scale above 18.
 
 ### Batch
 
@@ -225,7 +232,7 @@ constants or `{{property}}` placeholders; a `${...}` expression there fails endp
 | Parameter | Type | Default |
 |---|---|---|
 | `mode` | `Poll` \| `Execute` \| `Procedure` | `Execute` |
-| `dataSource` | registered data source name (a leading `#` is stripped); fixed when the endpoint is created — a dynamic target is a dynamic endpoint (`ToD`), as in Apache Camel | — |
+| `dataSource` | registered data source name (a leading `#` is stripped); fixed when the endpoint is created — a dynamic target is a dynamic endpoint (`ToD`), as in Apache Camel; `redb` or `redb:<name>` runs the statement on the connection of a redb service (see Transactions) | — |
 | `connectionString` / `provider` | inline connection instead of `dataSource` | — |
 | `commandTimeout` | seconds | `30` |
 | `transacted` | **consumer only** — SELECT + `onSuccess`/`onFailure` in one transaction | `false` |
@@ -338,7 +345,7 @@ range (`"500..999"`).
 ## Transactions
 
 Producers (`Execute` and `Procedure`) **always** open a local transaction when there is no ambient
-one — write atomicity does not need `transacted=true`, and the option is a no-op there. The consumer
+one (except on the borrowed connection of `dataSource=redb`, below) — write atomicity does not need `transacted=true`, and the option is a no-op there. The consumer
 is the only place that reads `transacted`. A route-level `.Transacted()` wraps the pipeline in a
 `TransactionScope`; the connector then detects the ambient transaction, skips its local one, and
 enlists the connection. Two `sql:` steps in one block share the transaction (PostgreSQL and SQL Server hand the
@@ -349,11 +356,53 @@ rolls back. Such a step is refused before it writes: Microsoft.Data.Sqlite, whic
 support; Firebird without `Enlist=true` (its client enlists only when asked); and any provider whose connection
 string says `Enlist=false` or `AutoEnlist=false`. Other providers are taken at their own enlistment defaults.
 
-The connector opens its own connection. Inside a transacted route that also writes through `redb` to the
-**same** database that is a second connection in the transaction, which SQL Server refuses (a distributed
-transaction), PostgreSQL cannot commit and SQLite runs in autocommit — so `sql:` and `redb` against one database in
-one `.Transacted()` block is not supported. Raw SQL that must commit together with `redb` work runs through
-`redb.Context` (`ExecuteAsync` / `QueryAsync` inside `ProcessWithRedb`), on the transaction's own connection.
+With a data source of its own the connector opens its own connection. Inside a transacted route that also writes
+through `redb` to the **same** database that is a second connection in the transaction, which SQL Server refuses (a
+distributed transaction), PostgreSQL cannot commit and SQLite runs in autocommit. For that case use `dataSource=redb`.
+
+### One transaction with redb: `dataSource=redb`
+
+`dataSource=redb` runs the statement on the connection the exchange's default redb service works on;
+`dataSource=redb:orders` on the connection of the redb service registered as `orders`. The service is the one the
+redb steps of the same exchange (`.RedbSave()`, `ProcessWithRedb`) get, and the connection is borrowed for the time of
+the statement only.
+
+```csharp
+From("direct://order")
+    .Transacted()
+        .To("sql:INSERT INTO order_audit (order_no) VALUES (:#orderNo)?dataSource=redb&outputType=None")
+        .Process(e => e.In.Body = BuildOrder(e))
+        .RedbSave()
+    .End();
+```
+
+A route in XML takes the same option, here with the named service:
+
+```xml
+<to uri="sql:INSERT INTO order_audit (order_no) VALUES (:#orderNo)?dataSource=redb:orders&amp;outputType=None"/>
+<redbSave storage="orders"/>
+```
+
+- Inside `.Transacted()` the statement and the redb steps of the block commit or roll back together, on one connection:
+  no distributed transaction on SQL Server or PostgreSQL, and on SQLite the statement runs in the transaction redb
+  keeps on the block's connection.
+- Outside a transaction the statement runs in autocommit: the step begins no transaction of its own on redb's connection.
+- `Execute` and `Procedure` producers and batches take the data source. `readOnly=true` is ignored: the statement runs
+  where redb works.
+- Refused, with a message naming the reason: `outputType=StreamList` (the reader would outlive the borrowed
+  connection; `SelectList` reads the rows first), a batch with `breakBatchOnError=false` (its savepoints need a
+  transaction of the batch's own), and the polling consumer (it polls outside any exchange; its route is marked
+  errored at start).
+- The SQL idempotent and claim-check repositories refuse it in their constructors: they are called without an exchange
+  and commit their own rows, so they keep a data source with a connection string. For idempotent keys that commit
+  with redb work use `RedbIdempotentRepository` from redb.Route.Core.
+- The data source comes with redb.Route.Core: `services.AddRedbRouteCore()` registers it on the context the host
+  starts, `context.AddRedbSqlDataSource()` on a context built by hand. A context without a redb service, or a name that
+  is not registered, fails when the context starts the endpoint (logged, the context reports degraded mode) and again
+  at the first exchange.
+- Inside a step the statement holds redb's connection: the statement must not commit, roll back or change session
+  settings. A failed statement fails the step; on PostgreSQL the failure aborts the transaction for every later
+  command, so the block rolls back.
 
 ## Register data sources
 

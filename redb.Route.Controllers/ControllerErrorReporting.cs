@@ -10,8 +10,8 @@ namespace redb.Route.Controllers;
 /// stays wrong after the others are fixed.
 /// <para>
 /// The exception's text is written by whoever threw it and routinely carries internal detail — a file
-/// path, a connection string, the name of an inner service. Handing that to a caller is a disclosure
-/// (BR-4 in <c>redb.Tsak/docs/BOUNDARIES_AND_FOLLOWUPS.md</c> §1). The caller gets a generic sentence
+/// path, a connection string, the name of an inner service. Handing that to a caller is a disclosure.
+/// The caller gets a generic sentence
 /// and the exchange id to quote; the exception goes to the log under the same id, so an operator can
 /// still find out what actually happened. Errors the framework itself produces (400 for a missing
 /// header, 404 for no matching action) keep their text: it is ours and says nothing private.

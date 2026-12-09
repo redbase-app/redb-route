@@ -3,7 +3,7 @@ using redb.Route.Expressions;
 
 namespace redb.Route.Tests.Expressions;
 
-/// <summary>Code review 2026-09-01 (В6): a stream body can be evaluated more than once; the expression leaves the stream where it found it.</summary>
+/// <summary>Code review 2026-09-01: a stream body can be evaluated more than once; the expression leaves the stream where it found it.</summary>
 [Collection("ExpressionResolver")]
 public class JsonPathStreamBodyTests
 {

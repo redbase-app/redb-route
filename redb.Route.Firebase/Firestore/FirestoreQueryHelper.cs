@@ -50,7 +50,7 @@ internal static class FirestoreQueryHelper
 
     internal static (string field, string op, string value) ParseCondition(string condition)
     {
-        // `array-contains` only as a SPACED token (Г6): a field whose NAME contains the
+        // `array-contains` only as a SPACED token: a field whose NAME contains the
         // substring ("my-array-contains-x==5") must not tear the condition apart.
         const string arrayContainsToken = " array-contains ";
         var acIdx = condition.IndexOf(arrayContainsToken, StringComparison.Ordinal);
@@ -71,7 +71,7 @@ internal static class FirestoreQueryHelper
 
     internal static object ParseValue(string value)
     {
-        // Quoted literal (Г6): 'строка' — strictly a string, no type coercion ('007' stays "007").
+        // Quoted literal: 'text' — strictly a string, no type coercion ('007' stays "007").
         if (value.Length >= 2 && value[0] == '\'' && value[^1] == '\'')
             return value[1..^1];
 

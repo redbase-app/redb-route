@@ -43,7 +43,7 @@ internal sealed class FirebaseStorageProducer : ConnectableProducer
         EnsureStarted();
 
         // redb.system: house attribute for object storage — OTel defines no db.system value
-        // for GCS/S3, and the S3 sibling already ships "redb.system" (решение В1, Ф11).
+        // for GCS/S3, and the S3 sibling already ships "redb.system".
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"gcs {_options.Operation}", ActivityKind.Client,
@@ -147,7 +147,7 @@ internal sealed class FirebaseStorageProducer : ConnectableProducer
 
         if (_options.StreamBody)
         {
-            // True streaming (Д8): the download is pumped into a Pipe in the background and
+            // True streaming: the download is pumped into a Pipe in the background and
             // the exchange gets the reader side — nothing is buffered whole in memory.
             // The exchange owns the stream; disposing it (Exchange.DisposeAsync) tears the
             // pipe down and aborts a still-running download.

@@ -44,7 +44,7 @@ internal sealed partial class SqsConsumer
             catch (Exception ex)
             {
                 Logger?.LogError(ex, "SQS batch receive error on queue {Queue}", _endpoint.QueueName);
-                _endpoint.RecordError();
+                _endpoint.RecordError(ex);
                 try { await Task.Delay(1000, pollCt).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
                 continue;
@@ -78,7 +78,7 @@ internal sealed partial class SqsConsumer
             catch (Exception ex)
             {
                 Logger?.LogError(ex, "SQS batch failed to settle on queue {Queue}", _endpoint.QueueName);
-                _endpoint.RecordError();
+                _endpoint.RecordError(ex);
             }
             finally
             {
@@ -158,13 +158,16 @@ internal sealed partial class SqsConsumer
     {
         if (failed is not { Count: > 0 })
             return;
-        _endpoint.RecordError();
+        var refused = new List<string>(failed.Count);
         foreach (var entry in failed)
         {
             var messageId = int.TryParse(entry.Id, out var index) && index < chunk.Length ? chunk[index].MessageId : entry.Id;
+            refused.Add($"{messageId}: {entry.Code} {entry.Message}");
             Logger?.LogWarning("SQS batch {Operation} refused for messageId={MessageId} on {Queue}: {Code} {Message}",
                 operation, messageId, _endpoint.QueueName, entry.Code, entry.Message);
         }
+        _endpoint.RecordError(new InvalidOperationException(
+            $"SQS batch {operation} on {_endpoint.QueueName}: {failed.Count} of {chunk.Length} messages refused: {string.Join("; ", refused)}"));
     }
 
     /// <summary>

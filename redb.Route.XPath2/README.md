@@ -43,7 +43,7 @@ XPath2("for $o in /orders/order where number($o/total) > 8 return $o")       // 
 
 A full XQuery processor is not shipped because every .NET implementation of one is commercial. If
 you have a licence for one, the XSLT engine seam (`IXsltEngineFactory`) is the place to plug it in
-for transformation; see `docs/V4/12-XQUERY.md`.
+for transformation.
 
 There is also no `xpath2()` function in the `${…}` expression language: that language lives in the
 core assembly, which does not know this package exists. Use the expression object.

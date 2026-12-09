@@ -6,9 +6,9 @@ using redb.Route.Abstractions;
 namespace redb.Route.Diagnostics;
 
 /// <summary>
-/// Renders a definition tree as stable, diffable, human-readable text (Route-XML Ф3 §3): one
+/// Renders a definition tree as stable, diffable, human-readable text: one
 /// line per node — the node kind and its significant parameters — children indented beneath.
-/// Three consumers share it: XML-vs-C# equivalence tests, the Ф6 code generator's round-trip
+/// Three consumers share it: XML-vs-C# equivalence tests, the code generator's round-trip
 /// check, and the Mermaid renderer, so it is deliberately generic: parameters come from the
 /// definition's own fields by reflection (cold path), never from a hand-kept switch that would
 /// drift from the definition set.

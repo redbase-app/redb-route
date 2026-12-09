@@ -8,7 +8,7 @@ namespace redb.Route.Tests.Sqs;
 
 /// <summary>
 /// What crosses an SQS message today, producer to consumer: pinned before the header filter strategy
-/// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md) takes the rule over, so the transport's default keeps it exactly.
+/// takes the rule over, so the transport's default keeps it exactly.
 /// The producer sends every exchange header but its own <c>redbSqs.*</c>/<c>redbSns.*</c> and null values as a string
 /// message attribute (a <c>redbSqs.attr.X</c> header as attribute <c>X</c>). The consumer does not put attributes back
 /// under their names: each comes as <c>redbSqs.attr.X</c>, so a received attribute cannot pose as a control header.

@@ -5,9 +5,8 @@ using redb.Route.TestKit;
 namespace redb.Route.Tests.Eip;
 
 /// <summary>
-/// Defects from the 2026-09-01 code review (docs/V4/REVIEW-CODE-2026-09-01.md, В4 and the blank-mask
-/// item): the target URI an interception publishes in headers is sanitized, and a blank From mask is
-/// refused where it is declared instead of silently dropping the route at compile.
+/// Defects from the 2026-09-01 code review: the target URI an interception publishes in headers is sanitized,
+/// and a blank From mask is refused where it is declared instead of silently dropping the route at compile.
 /// </summary>
 public class InterceptReviewTests
 {

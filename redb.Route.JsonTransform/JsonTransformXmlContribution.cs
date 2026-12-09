@@ -6,10 +6,10 @@ using redb.Route.Xml;
 namespace redb.Route.JsonTransform;
 
 /// <summary>
-/// The <c>&lt;transformJson&gt;</c> element (Route-XML Ф0 §4.1, V4 phase 05 package): JSONata
+/// The <c>&lt;transformJson&gt;</c> element: JSONata
 /// over the body, the specification either referenced by a locator (a path or
 /// <c>assembly:Name/path</c>) or inline as the element's content (CDATA welcome) — exactly one
-/// of the two, the Р5 rule.
+/// of the two.
 /// </summary>
 public sealed class JsonTransformXmlContribution : IXmlElementContribution
 {
@@ -23,7 +23,7 @@ public sealed class JsonTransformXmlContribution : IXmlElementContribution
     public ElementSpec Spec => new(Name, Kind,
         [
             new AttributeSpec("spec", AttributeType.String) { Resource = true },
-            // Ф0 §4.1 spells the values lowercase (string/node); parsing is case-insensitive.
+            // The format spells the values lowercase (string/node); parsing is case-insensitive.
             new AttributeSpec("output", AttributeType.Enum, EnumValues: ["string", "node"]),
         ],
         [], AllowsTextContent: true);

@@ -40,7 +40,7 @@ public sealed class AmqpProducer : ConnectableProducer
 
     // ── Local transactions (localTransactions=true) ──
     // The client's own transaction support goes through System.Transactions, and its discharge never got an answer from
-    // the broker (docs/TRANSACTED_BATCH_COMMIT_2026_09_19.md); driven by hand on the public protocol types — a coordinator
+    // the broker; driven by hand on the public protocol types — a coordinator
     // link, Declare, sends carrying TransactionalState, Discharge — the same broker answers at once. One transaction at a
     // time per producer: they take turns.
     private readonly SemaphoreSlim _transactionTurn = new(1, 1);
@@ -224,8 +224,7 @@ public sealed class AmqpProducer : ConnectableProducer
     /// Payload size of an outgoing message. Checked against the BODY SECTION: AMQPNetLite's
     /// <c>Message.Body</c> getter unwraps a <c>Data</c> section to its byte[] and our own
     /// <see cref="PrepareMessage"/> builds an <c>AmqpValue</c> - so the old
-    /// <c>msg.Body is Data</c> pattern was never true and BytesOut stayed at zero forever
-    /// (ревью дуги, H4).
+    /// <c>msg.Body is Data</c> pattern was never true and BytesOut stayed at zero forever.
     /// </summary>
     private static int PayloadSize(AmqpMessage msg) => msg.BodySection switch
     {

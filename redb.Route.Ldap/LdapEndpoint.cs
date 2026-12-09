@@ -48,7 +48,7 @@ public sealed class LdapEndpoint : EndpointBase<LdapEndpointOptions>, IDisposabl
         // never surface in logs, telemetry, or the dashboard.
         if (!string.IsNullOrEmpty(options.ConnectionFactory))
         {
-            // A set-but-unknown name fails loud — never a silent fallback to URI params (Ф11 Ж-1).
+            // A set-but-unknown name fails loud — never a silent fallback to URI params.
             ResolvedFactory = component.Context.GetRequiredFromRegistry<LdapConnectionFactory>(options.ConnectionFactory);
             ResolvedFactory.ApplyTo(options, uri);
             // Re-validate: the merged values come from the factory, not the URI.

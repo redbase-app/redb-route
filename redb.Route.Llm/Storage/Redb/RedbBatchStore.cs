@@ -118,7 +118,7 @@ public sealed class RedbBatchStore : IBatchStore
         {
             // Same terminal-status guard as the collision path below used to carry alone. The
             // unique lookup now finds the winner up front, so a redelivered "submitted" arrives
-            // here — and before Ф4 this branch could downgrade a completed batch to pending
+            // here — and without the guard this branch could downgrade a completed batch to pending
             // forever whenever the raw ids matched. The guard belongs to the register, not to
             // the way the row was found.
             if (IsTerminal(existing.Props.Status) && !IsTerminal(props.Status))

@@ -48,7 +48,7 @@ public class VmComponent : ComponentBase
 public class VmEndpointOptions : EndpointOptions
 {
     /// <summary>Concurrent consumer workers: a number or "auto" (= max(CPU, 2)). Default 1.</summary>
-    // A string so "auto" binds verbatim instead of silently degrading to the int default (В-7).
+    // A string so "auto" binds verbatim instead of silently degrading to the int default.
     public string? ConcurrentConsumers { get; set; }
 
     /// <summary>Resolved worker count (see <see cref="ConcurrencyOption"/>).</summary>

@@ -7,7 +7,7 @@ using redb.Route.As4.Security;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф7: revocation of pinned certificates, against a real CRL a local CA publishes over HTTP (with its certificate at the
+/// Revocation of pinned certificates, against a real CRL a local CA publishes over HTTP (with its certificate at the
 /// AIA caIssuers address, so the chain to the CRL signer can be built). The policy is phase4's and Domibus':
 /// hard-fail when the status cannot be determined unless soft-fail is chosen; a certificate that names no CRL
 /// distribution point and no AIA passes, as in Domibus. Off by default, as in Camel/CXF, Holodeck and phase4.

@@ -7,7 +7,7 @@ namespace redb.Route.Tests.Telemetry;
 
 /// <summary>
 /// <see cref="IMetricsSnapshot"/> — the opt-in, in-process subscriber that makes the OpenTelemetry
-/// layer readable (METRICS_IN_ROUTE_PLAN, П3). The <c>"redb.Route"</c> meter is process-global, so
+/// layer readable. The <c>"redb.Route"</c> meter is process-global, so
 /// keys carry the route id and step tags; tests use unique route ids to stay isolated from
 /// whatever else the test process measures.
 /// </summary>

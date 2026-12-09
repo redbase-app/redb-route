@@ -333,7 +333,7 @@ internal sealed class FcmProducer : ConnectableProducer
 
     private IFirebaseCredentialProvider ResolveCredentialProvider()
     {
-        // 1. ConnectionFactory from registry — a set-but-unknown name fails loud (Ф11 Ж-1).
+        // 1. ConnectionFactory from registry — a set-but-unknown name fails loud.
         if (!string.IsNullOrEmpty(_options.ConnectionFactory))
             return _endpoint.FcmComponent.Context
                 .GetRequiredFromRegistry<IFirebaseCredentialProvider>(_options.ConnectionFactory);

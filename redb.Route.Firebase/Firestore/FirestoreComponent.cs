@@ -80,7 +80,7 @@ internal sealed class FirestoreEndpoint : EndpointBase<FirestoreEndpointOptions>
     {
         ArgumentNullException.ThrowIfNull(processor);
 
-        // ${...} in Where is producer-Query-only (Г6): the consumer query is built once per
+        // ${...} in Where is producer-Query-only: the consumer query is built once per
         // subscription/poll loop — there is no exchange to resolve the template against.
         if (Options.Where?.Contains("${") == true)
             throw new InvalidOperationException(
@@ -100,7 +100,7 @@ internal sealed class FirestoreEndpoint : EndpointBase<FirestoreEndpointOptions>
 
     private IFirebaseCredentialProvider ResolveCredentialProvider()
     {
-        // A set-but-unknown name fails loud — never a silent fallback (Ф11 Ж-1).
+        // A set-but-unknown name fails loud — never a silent fallback.
         if (!string.IsNullOrEmpty(Options.ConnectionFactory))
             return FirestoreComponent.Context
                 .GetRequiredFromRegistry<IFirebaseCredentialProvider>(Options.ConnectionFactory);

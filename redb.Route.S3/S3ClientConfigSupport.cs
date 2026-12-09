@@ -5,7 +5,7 @@ namespace redb.Route.S3;
 
 /// <summary>
 /// Shared wiring of connection options into <see cref="AmazonS3Config"/> — one place for the
-/// endpoint-options path and the <see cref="S3ConnectionFactory"/> path (Ф11 волна S-Б, S-5:
+/// endpoint-options path and the <see cref="S3ConnectionFactory"/> path (before it,
 /// SocketTimeout/RetryMode/TrustAllCertificates were declared but never reached the SDK).
 /// </summary>
 internal static class S3ClientConfigSupport
@@ -46,7 +46,7 @@ internal static class S3ClientConfigSupport
 
 /// <summary>
 /// HTTP client factory that disables server-certificate validation — for MinIO/Ceph and
-/// friends behind self-signed TLS. Опасно по определению; включается только явной опцией
+/// friends behind self-signed TLS. Dangerous by definition; enabled only by the explicit option
 /// <c>trustAllCertificates=true</c>.
 /// </summary>
 internal sealed class TrustAllHttpClientFactory : HttpClientFactory

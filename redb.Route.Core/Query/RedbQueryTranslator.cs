@@ -108,7 +108,7 @@ internal static class RedbQueryTranslator
     /// <summary>
     /// An ordering key selector over a member path — static, nothing per-message in it. Typed
     /// exactly <c>Func&lt;TRoot, TKey&gt;</c> with the member's own key type: the provider's
-    /// ordering parser reads a property access, not a boxing Convert (такт E2E finding).
+    /// ordering parser reads a property access, not a boxing Convert (an end-to-end finding).
     /// </summary>
     public static System.Linq.Expressions.LambdaExpression TranslateOrderBy(QueryRoot root, string path)
     {

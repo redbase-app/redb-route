@@ -6,8 +6,8 @@ using redb.Route.MqttNet.Connection;
 namespace redb.Route.Tests.MqttNet;
 
 /// <summary>
-/// What crosses an MQTT message today, producer to consumer: pinned before the header filter strategy
-/// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md). MQTT does not carry exchange headers: only the user properties the
+/// What crosses an MQTT message today, producer to consumer: pinned before the header filter strategy.
+/// MQTT does not carry exchange headers: only the user properties the
 /// route put into the one <c>redbMqtt.userProperties</c> dictionary are sent, so it is a transport of explicit consent
 /// and gets no strategy.
 /// </summary>

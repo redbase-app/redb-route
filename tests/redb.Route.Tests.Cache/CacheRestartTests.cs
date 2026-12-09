@@ -32,7 +32,7 @@ public class CacheRestartTests
 
         var got = ctx.Mock("mock://get").ReceivedExchanges;
         got.Should().HaveCount(2);
-        got[0].In.Body.Should().Be("cached-7", "запись, положенная до рестарта, видна после него");
-        got[1].In.Body.Should().Be("cached-8", "cache после рестарта и кладёт, и отдаёт");
+        got[0].In.Body.Should().Be("cached-7", "an entry put before the restart is visible after it");
+        got[1].In.Body.Should().Be("cached-8", "cache both puts and gets after a restart");
     }
 }

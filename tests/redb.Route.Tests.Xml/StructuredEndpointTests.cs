@@ -7,7 +7,7 @@ using redb.Route.Xml;
 namespace redb.Route.Tests.Xml;
 
 /// <summary>
-/// Route-XML Ф2, §7.2: the structured endpoint form — one generic normalization into the same
+/// The structured endpoint form — one generic normalization into the same
 /// URI string a hand-written address would be, for every scheme, with zero per-connector code.
 /// Exact-string assertions on the normalizer plus behavioral proof that the canon is identical
 /// (a structured address and a hand-written URI meet at the same endpoint).

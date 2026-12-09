@@ -12,7 +12,7 @@ using As2Dsl = redb.Route.As2.Fluent.As2;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// The AS2 receiver's transport security. Until Ф14 the connector passed <c>useTls</c> to the
+/// The AS2 receiver's transport security. Earlier the connector passed <c>useTls</c> to the
 /// shared host and no certificate with it — there was no server-certificate option at all — so an
 /// <c>as2s://</c> receiver opened a PLAINTEXT port while <see cref="As2Endpoint"/> advertised
 /// <c>https://</c> to the trading partner as its PartnerUrl.
@@ -44,7 +44,7 @@ public sealed class As2TransportSecurityTests : IDisposable
         var act = () => consumer.Start();
 
         (await act.Should().ThrowAsync<InvalidOperationException>(
-            "as2s поднимал открытый сокет, а PartnerUrl обещал партнёру https://"))
+            "as2s opened a plain socket while PartnerUrl promised https:// to the partner"))
             .WithMessage("*certificate*");
     }
 
@@ -65,7 +65,7 @@ public sealed class As2TransportSecurityTests : IDisposable
         using var client = new HttpClient();
         var plain = () => client.PostAsync($"http://127.0.0.1:{port}/inbound", new StringContent("x"));
         await plain.Should().ThrowAsync<HttpRequestException>(
-            "именно этот открытый порт партнёр и принимал за TLS-эндпоинт");
+            "this very plain port is what the partner took for a TLS endpoint");
     }
 
     [Fact]

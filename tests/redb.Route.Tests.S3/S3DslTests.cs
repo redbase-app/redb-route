@@ -110,7 +110,7 @@ public sealed class S3DslTests
         uri.Should().Contain("kmsKeyId=my-kms-key-id");
     }
 
-    // Builder_StreamingUpload_GeneratesUri removed with the streaming-upload block (часть B):
+    // Builder_StreamingUpload_GeneratesUri removed with the streaming-upload block (the options sweep):
     // the mode was never implemented; accumulate-then-write is the core Aggregate(...) EIP.
 
     [Fact]

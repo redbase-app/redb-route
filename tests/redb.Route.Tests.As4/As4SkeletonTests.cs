@@ -10,7 +10,7 @@ using As4Dsl = redb.Route.As4.Fluent.As4;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф0 skeleton tests: DSL URIs, option binding and validation, secret redaction, scheme registration, and
+/// Skeleton tests: DSL URIs, option binding and validation, secret redaction, scheme registration, and
 /// resolution of the node and its partners from the registry when an endpoint starts. No AS4 traffic yet.
 /// </summary>
 public class As4SkeletonTests

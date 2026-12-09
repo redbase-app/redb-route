@@ -8,9 +8,9 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.Firebase.Integration;
 
 /// <summary>
-/// Ф11 Г6 e2e (эмулятор): кавычки дают строгие строковые литералы, spaced
-/// <c>array-contains</c> работает, <c>${...}</c> в Where резолвится per-exchange у
-/// producer-Query и громко запрещён у консьюмера (запрос строится один раз на подписку).
+/// The Where syntax end to end (emulator): quotes give strict string literals, spaced
+/// <c>array-contains</c> works, <c>${...}</c> in Where resolves per exchange for the
+/// producer Query and is refused loudly for the consumer (its query is built once per subscription).
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("FirebaseEnvSensitive")]
@@ -57,7 +57,7 @@ public sealed class FirestoreWhereSyntaxTests : IAsyncLifetime
         await producer.Stop();
 
         exchange.Out!.Headers[FirestoreHeaders.DocumentCount].Should().Be(1,
-            "'007' в кавычках — строковый литерал и обязан матчить строковое поле");
+            "'007' in quotes is a string literal and must match a string field");
     }
 
     [Fact]
@@ -94,13 +94,13 @@ public sealed class FirestoreWhereSyntaxTests : IAsyncLifetime
         first.In.Headers["minAge"] = 18;
         await producer.Process(first);
         first.Out!.Headers[FirestoreHeaders.DocumentCount].Should().Be(1,
-            "${header.minAge}=18 обязан отфильтровать младшего");
+            "${header.minAge}=18 must filter out the younger one");
 
         var second = new Exchange(new Message());
         second.In.Headers["minAge"] = 10;
         await producer.Process(second);
         second.Out!.Headers[FirestoreHeaders.DocumentCount].Should().Be(2,
-            "выражение обязано резолвиться заново на каждый exchange");
+            "the expression must be resolved again for every exchange");
 
         await producer.Stop();
     }
@@ -117,10 +117,10 @@ public sealed class FirestoreWhereSyntaxTests : IAsyncLifetime
 
         act.Should().Throw<InvalidOperationException>()
             .Which.Message.Should().Contain("producer",
-                "у консьюмера запрос строится один раз на подписку — exchange для ${...} не существует");
+                "the consumer builds the query once per subscription - there is no exchange for ${...}");
     }
 
-    // ═══ Д7: DatabaseId (multi-database) ═══
+    // ═══ DatabaseId (multi-database) ═══
 
     [Fact]
     public async Task Producer_DatabaseId_WritesToNamedDatabase()
@@ -145,11 +145,11 @@ public sealed class FirestoreWhereSyntaxTests : IAsyncLifetime
             EmulatorDetection = EmulatorDetection.EmulatorOnly,
         }.Build();
         var snapshot = await namedDb.Collection(collection).Document("d1").GetSnapshotAsync();
-        snapshot.Exists.Should().BeTrue("databaseId=db-two обязан доезжать до клиента, а не игнорироваться");
+        snapshot.Exists.Should().BeTrue("databaseId=db-two must reach the client, not be ignored");
 
         // ...and (default) must NOT.
         var defaultSnapshot = await _rawFirestore!.Collection(collection).Document("d1").GetSnapshotAsync();
-        defaultSnapshot.Exists.Should().BeFalse("запись не имеет права молча падать в (default)");
+        defaultSnapshot.Exists.Should().BeFalse("a write must not silently fall into (default)");
     }
 
     // ── Helpers ──

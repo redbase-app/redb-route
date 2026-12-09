@@ -56,6 +56,8 @@ public sealed class IbmMqIntegrationTests
         await producer.Process(exchange);
         await producer.Stop();
         await epProd.Stop();
+        // The message length depends on the body's CCSID: 12 bytes in a single-byte or UTF-8 code page, more in UTF-16.
+        ((IEndpointStatistics)epProd).BytesOut.Should().BeGreaterThanOrEqualTo(12, "the put counts its message bytes");
 
         // Receive
         var epCons = CreateEndpoint(queue, "waitInterval=5000");
@@ -131,138 +133,11 @@ public sealed class IbmMqIntegrationTests
         capturedExchange.In.Headers[IbmMqHeaders.QueueManager].Should().Be(QueueManager);
     }
 
-    // ───── Custom headers (RFH2 user properties) ─────
-
-    [Fact]
-    public async Task Producer_ForwardsCustomHeaders()
-    {
-        var queue = "DEV.QUEUE.3";
-
-        var epProd = CreateEndpoint(queue);
-        var producer = (IbmMqProducer)epProd.CreateProducer();
-        await producer.Start();
-
-        var msg = new Message("hdr-data");
-        msg.Headers["X-Custom-Id"] = "12345";
-        msg.Headers["X-Trace"] = "abc";
-        var exchange = new Exchange(msg);
-        await producer.Process(exchange);
-        await producer.Stop();
-        await epProd.Stop();
-
-        var epCons = CreateEndpoint(queue, "waitInterval=5000");
-        IExchange? captured = null;
-        var tcs = new TaskCompletionSource();
-
-        var processor = Substitute.For<IProcessor>();
-        processor.Process(Arg.Any<IExchange>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo =>
-            {
-                captured = callInfo.Arg<IExchange>();
-                tcs.TrySetResult();
-                return Task.CompletedTask;
-            });
-
-        var consumer = (IbmMqConsumer)epCons.CreateConsumer(processor);
-        await consumer.Start();
-
-        await Task.WhenAny(tcs.Task, Task.Delay(20_000));
-        await consumer.Stop();
-        await epCons.Stop();
-
-        captured.Should().NotBeNull();
-        captured!.In.Headers.Should().ContainKey("X-Custom-Id");
-        captured.In.Headers["X-Custom-Id"].Should().Be("12345");
-        captured.In.Headers.Should().ContainKey("X-Trace");
-    }
-
-    // ───── Transacted producer — commit ─────
+    // ───── Transacted producer: the block decides ─────
 
     /// <summary>Runs <paramref name="body"/> inside a transacted block, as <c>.Transacted()</c> on a route does.</summary>
     private static Task InTransaction(IExchange exchange, Func<IExchange, CancellationToken, Task> body) =>
         new TransactedProcessor(new DelegateProcessor(body), new TransactionPolicy()).Process(exchange);
-
-    [Fact]
-    public async Task TransactedProducer_Commit_DeliversMessage()
-    {
-        var queue = "DEV.QUEUE.1";
-
-        var epProd = CreateEndpoint(queue, "transacted=true");
-        var producer = (IbmMqProducer)epProd.CreateProducer();
-        await producer.Start();
-
-        var exchange = new Exchange(new Message("transacted-commit"));
-        await InTransaction(exchange, (ex, ct) => producer.Process(ex, ct));   // the send is committed as the block ends
-
-        await producer.Stop();
-        await epProd.Stop();
-
-        // Verify message arrived
-        var epCons = CreateEndpoint(queue, "waitInterval=5000");
-        var received = new ConcurrentBag<string>();
-        var tcs = new TaskCompletionSource();
-
-        var processor = Substitute.For<IProcessor>();
-        processor.Process(Arg.Any<IExchange>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo =>
-            {
-                received.Add(callInfo.Arg<IExchange>().In.Body?.ToString() ?? "");
-                tcs.TrySetResult();
-                return Task.CompletedTask;
-            });
-
-        var consumer = (IbmMqConsumer)epCons.CreateConsumer(processor);
-        await consumer.Start();
-
-        await Task.WhenAny(tcs.Task, Task.Delay(20_000));
-        await consumer.Stop();
-        await epCons.Stop();
-
-        received.Should().Contain("transacted-commit");
-    }
-
-    // ───── Transacted producer — rollback ─────
-
-    [Fact]
-    public async Task TransactedProducer_Rollback_MessageNotDelivered()
-    {
-        var queue = "DEV.QUEUE.2";
-
-        var epProd = CreateEndpoint(queue, "transacted=true");
-        var producer = (IbmMqProducer)epProd.CreateProducer();
-        await producer.Start();
-
-        var exchange = new Exchange(new Message("should-not-arrive"));
-        var failed = () => InTransaction(exchange, async (ex, ct) =>
-        {
-            await producer.Process(ex, ct);
-            throw new InvalidOperationException("the unit of work failed");
-        });
-        await failed.Should().ThrowAsync<InvalidOperationException>();   // the send is rolled back with it
-
-        await producer.Stop();
-        await epProd.Stop();
-
-        // Should timeout with no message
-        var epCons = CreateEndpoint(queue, "waitInterval=2000");
-        var received = new ConcurrentBag<string>();
-
-        var processor = Substitute.For<IProcessor>();
-        processor.Process(Arg.Any<IExchange>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo =>
-            {
-                received.Add(callInfo.Arg<IExchange>().In.Body?.ToString() ?? "");
-                return Task.CompletedTask;
-            });
-
-        var consumer = (IbmMqConsumer)epCons.CreateConsumer(processor);
-        await consumer.Start();
-        await Task.Delay(5_000);
-        await consumer.Stop();
-        await epCons.Stop();
-
-        received.Should().NotContain("should-not-arrive", "message was rolled back");
-    }
 
     /// <summary>
     /// Sends one uniquely marked message from inside a <c>.Transacted()</c> block that then fails; returns what reached
@@ -340,6 +215,7 @@ public sealed class IbmMqIntegrationTests
         await commitFailed.Should().ThrowAsync<Exception>();
         await producer.Stop();
         await epProd.Stop();
+        ((IEndpointStatistics)epProd).BytesOut.Should().Be(0, "a batch backed out at the commit sent nothing");
 
         var epCons = CreateEndpoint(queue, "waitInterval=2000");
         var received = new ConcurrentBag<string>();
@@ -451,49 +327,6 @@ public sealed class IbmMqIntegrationTests
 
         exchange.HasOut.Should().BeTrue();
         exchange.Out!.Body?.ToString().Should().Be("ECHO:ping");
-    }
-
-    // ───── Concurrent consumers ─────
-
-    [Fact]
-    public async Task ConcurrentConsumers_ProcessInParallel()
-    {
-        var queue = "DEV.QUEUE.5";
-        const int messageCount = 20;
-
-        var epProd = CreateEndpoint(queue);
-        var producer = (IbmMqProducer)epProd.CreateProducer();
-        await producer.Start();
-
-        for (int i = 0; i < messageCount; i++)
-        {
-            var exchange = new Exchange(new Message($"concurrent-{i}"));
-            await producer.Process(exchange);
-        }
-        await producer.Stop();
-        await epProd.Stop();
-
-        var epCons = CreateEndpoint(queue, "concurrentConsumers=4&waitInterval=5000");
-        var received = new ConcurrentBag<string>();
-        var allReceived = new TaskCompletionSource();
-
-        var processor = Substitute.For<IProcessor>();
-        processor.Process(Arg.Any<IExchange>(), Arg.Any<CancellationToken>())
-            .Returns(async callInfo =>
-            {
-                received.Add(callInfo.Arg<IExchange>().In.Body?.ToString() ?? "");
-                await Task.Delay(50); // simulate work
-                if (received.Count >= messageCount) allReceived.TrySetResult();
-            });
-
-        var consumer = (IbmMqConsumer)epCons.CreateConsumer(processor);
-        await consumer.Start();
-
-        await Task.WhenAny(allReceived.Task, Task.Delay(30_000));
-        await consumer.Stop();
-        await epCons.Stop();
-
-        received.Count.Should().BeGreaterThanOrEqualTo(messageCount);
     }
 
     // ───── Persistent message ─────
@@ -760,7 +593,7 @@ public sealed class IbmMqIntegrationTests
         captured.In.Headers[IbmMqHeaders.Persistence].Should().Be(1);
     }
 
-    // ── Часть B плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN: targetClient ──
+    // ── The options sweep: targetClient ──────────────────────────────────────
 
     [Fact]
     public async Task TargetClientMq_SendsRawMessageWithoutProperties()
@@ -808,7 +641,7 @@ public sealed class IbmMqIntegrationTests
             catch (IBM.WMQ.MQException) { /* property absent - exactly what Mq mode promises */ }
 
             catalogue.Should().BeNull(
-                "targetClient=Mq обязан отдавать голый MQMD+тело без свойств сообщения");
+                "targetClient=Mq must send a bare MQMD+body without message properties");
         }
         finally
         {

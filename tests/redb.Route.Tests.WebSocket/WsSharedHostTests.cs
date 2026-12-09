@@ -11,7 +11,7 @@ using redb.Route.WebSocket;
 namespace redb.Route.Tests.WebSocket;
 
 /// <summary>
-/// Ф14 волна 1: the WebSocket consumer serves on the SHARED Kestrel, so a ws route and a plain
+/// The WebSocket consumer serves on the SHARED Kestrel, so a ws route and a plain
 /// HTTP route can live on one port — the thing that was impossible while every consumer built
 /// its own server (REST and WebSocket behind one reverse proxy on one port).
 /// </summary>
@@ -54,7 +54,7 @@ public sealed class WsSharedHostTests : IAsyncLifetime
         _consumer = (WsConsumer)endpoint.CreateConsumer(new EchoProcessor());
         await _consumer.Start();
 
-        _manager.ServerCount.Should().Be(1, "ws и http обязаны делить ОДИН Kestrel");
+        _manager.ServerCount.Should().Be(1, "ws and http must share ONE Kestrel");
 
         // HTTP still works…
         (await _http.GetStringAsync($"http://127.0.0.1:{port}/api/health")).Should().Be("healthy");
@@ -118,7 +118,7 @@ public sealed class WsSharedHostTests : IAsyncLifetime
         // WsStatisticsOwnershipTests.RoutedConsumer_CountsEachFrameOnce.
         await Task.Delay(500);
         var stats = (IEndpointStatistics)endpoint;
-        stats.MessagesIn.Should().Be(0, "MessagesIn пишет ядро вокруг маршрутного консьюмера");
+        stats.MessagesIn.Should().Be(0, "MessagesIn is written by the core around the route's consumer");
         stats.BytesIn.Should().Be(0);
     }
 

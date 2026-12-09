@@ -17,7 +17,7 @@ public enum FcmMessageType
 
 /// <summary>
 /// FCM producer operation. <see cref="Send"/> is the classic single-message send;
-/// the rest are Д5/Д6 additions (multicast and topic management).
+/// the rest are later additions (multicast and topic management).
 /// </summary>
 public enum FcmOperationType
 {

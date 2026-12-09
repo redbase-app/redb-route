@@ -15,9 +15,8 @@ namespace redb.Route.Tests.SignalR;
 
 /// <summary>
 /// A hub on a listener it shares with other route contexts, as on a Tsak worker: every hub has a container of its
-/// own and joins or leaves the running listener without touching anything else on it. The S1 to S5 scenarios are
-/// those of the Honest report of 2026-10-21 (doc/route/REPORT-2026-10-21-signalr-shared-listener.md): one
-/// <see cref="SharedHttpServerManager"/> for all contexts, an HTTP context next to the hub context, the hub context
+/// own and joins or leaves the running listener without touching anything else on it. The S1 to S5 scenarios are:
+/// one <see cref="SharedHttpServerManager"/> for all contexts, an HTTP context next to the hub context, the hub context
 /// with or without a broadcast endpoint (<c>mode=server</c>), and a restart that disposes the hub context and starts a
 /// new one with the same routes.
 /// </summary>
@@ -128,8 +127,8 @@ public sealed class SignalRSharedListenerTests : IAsyncLifetime
     {
         foreach (var context in contexts)
             context.Routes.Should().OnlyContain(r => r.Status == RouteStatus.Started,
-                $"контекст {context.ContextId} обязан запустить все маршруты, без DEGRADED");
-        _log.Errors.Should().BeEmpty("на общем слушателе хаб не должен давать ошибок старта");
+                $"context {context.ContextId} must start all routes, without DEGRADED");
+        _log.Errors.Should().BeEmpty("on a shared listener the hub must give no start errors");
     }
 
     // ── S1–S5 ──
@@ -158,7 +157,7 @@ public sealed class SignalRSharedListenerTests : IAsyncLifetime
         var port = GetFreePort();
         var api = await StartHubContextAsync(port, broadcast: true);
         var omni = await StartHttpContextAsync(port);
-        (await NegotiateAsync(port)).Should().Be(HttpStatusCode.OK, "точка рассылки не регистрирует хаб второй раз");
+        (await NegotiateAsync(port)).Should().Be(HttpStatusCode.OK, "the broadcast point does not register the hub a second time");
 
         await RestartAsync(api);
         var restarted = await StartHubContextAsync(port, broadcast: true, tag: "api2");
@@ -182,7 +181,7 @@ public sealed class SignalRSharedListenerTests : IAsyncLifetime
         (await NegotiateAsync(port)).Should().Be(HttpStatusCode.OK);
 
         await RestartAsync(api);
-        _shared.ServerCount.Should().Be(0, "без маршрутов и хабов слушатель останавливается");
+        _shared.ServerCount.Should().Be(0, "with no routes and hubs the listener stops");
 
         var restarted = await StartHubContextAsync(port, broadcast: true, tag: "api2");
         ShouldBeHealthy(restarted);
@@ -222,7 +221,7 @@ public sealed class SignalRSharedListenerTests : IAsyncLifetime
 
         ShouldBeHealthy(omni, restarted);
         (await InvokeAsync(await ConnectAsync(port))).Should().Be("api2:x",
-            "после перезапуска отвечает новый приёмник, а не разметка прежнего экземпляра");
+            "after the restart the new receiver replies, not the mapping of the old instance");
     }
 
     [Fact]
@@ -235,17 +234,17 @@ public sealed class SignalRSharedListenerTests : IAsyncLifetime
 
         // The same instance, not a new context: its components and cached endpoints outlive the restart.
         await api.Stop();
-        (await NegotiateAsync(port)).Should().Be(HttpStatusCode.NotFound, "остановленный хаб уходит со слушателя");
+        (await NegotiateAsync(port)).Should().Be(HttpStatusCode.NotFound, "a stopped hub leaves the listener");
         await api.Start();
 
         ShouldBeHealthy(omni, api);
         (await NegotiateAsync(port)).Should().Be(HttpStatusCode.OK);
         var client = await ConnectAsync(port);
-        (await InvokeAsync(client)).Should().Be("api:x", "хаб того же контекста после рестарта отвечает");
+        (await InvokeAsync(client)).Should().Be("api:x", "the hub of the same context replies after a restart");
         var received = Receive(client);
         await BroadcastAsync(api, "api", "changed");
         (await received.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be("changed",
-            "рассылка того же контекста после рестарта доходит");
+            "a broadcast of the same context arrives after a restart");
     }
 
     // ── Hubs of two contexts on one listener ──
@@ -265,9 +264,9 @@ public sealed class SignalRSharedListenerTests : IAsyncLifetime
         await RestartAsync(alpha);
 
         await alphaClosed.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        (await NegotiateAsync(port, "/alpha")).Should().Be(HttpStatusCode.NotFound, "снятый хаб уходит со слушателя");
+        (await NegotiateAsync(port, "/alpha")).Should().Be(HttpStatusCode.NotFound, "a removed hub leaves the listener");
 
-        toBeta.State.Should().Be(HubConnectionState.Connected, "снятие чужого хаба не рвёт соединения этого");
+        toBeta.State.Should().Be(HubConnectionState.Connected, "removing another hub does not break this one's connections");
         (await InvokeAsync(toBeta)).Should().Be("beta:x");
         var received = Receive(toBeta);
         await BroadcastAsync(beta, "beta", "still here");
@@ -361,8 +360,8 @@ public sealed class SignalRSharedListenerTests : IAsyncLifetime
             await Task.Delay(50);
         await Task.Delay(300);
 
-        rightGot.Should().HaveCount(3, "All, Group и User доходят до клиентов своего хаба");
-        leftGot.Should().BeEmpty("рассылка одного пути хаба не доходит до клиентов другого пути того же слушателя");
+        rightGot.Should().HaveCount(3, "All, Group and User reach the clients of their own hub");
+        leftGot.Should().BeEmpty("a broadcast on one hub path does not reach the clients of another path on the same listener");
     }
 
     // ── Protocols and transports are per hub ──
@@ -379,7 +378,7 @@ public sealed class SignalRSharedListenerTests : IAsyncLifetime
         packed.State.Should().Be(HubConnectionState.Connected);
 
         var act = () => ConnectAsync(port, "/plain", configure: b => b.AddMessagePackProtocol());
-        await act.Should().ThrowAsync<Exception>("MessagePack включён только на своём хабе");
+        await act.Should().ThrowAsync<Exception>("MessagePack is on only on its own hub");
         (await ConnectAsync(port, "/plain")).State.Should().Be(HubConnectionState.Connected);
     }
 
@@ -413,7 +412,7 @@ public sealed class SignalRSharedListenerTests : IAsyncLifetime
         await StartHubAsync(component, port, "/any", "inOut=true");
 
         var act = () => ConnectAsync(port, "/polling", HttpTransportType.WebSockets);
-        await act.Should().ThrowAsync<Exception>("транспорт задаётся на хабе, а не на слушателе");
+        await act.Should().ThrowAsync<Exception>("the transport is set on the hub, not on the listener");
         (await ConnectAsync(port, "/polling", HttpTransportType.LongPolling)).State.Should().Be(HubConnectionState.Connected);
         (await ConnectAsync(port, "/any", HttpTransportType.WebSockets)).State.Should().Be(HubConnectionState.Connected);
     }
@@ -431,12 +430,12 @@ public sealed class SignalRSharedListenerTests : IAsyncLifetime
 
         var api = await StartHubContextAsync(port, broadcast: false);
         using (var negotiate = await _http.PostAsync($"http://127.0.0.1:{port}/hub/probe/negotiate?negotiateVersion=1", null))
-            (await negotiate.Content.ReadAsStringAsync()).Should().Contain("connectionId", "путь хаба обслуживает хаб");
+            (await negotiate.Content.ReadAsStringAsync()).Should().Contain("connectionId", "the hub path is served by the hub");
         (await _http.GetStringAsync($"http://127.0.0.1:{port}/hub/other")).Should().Be("other");
 
         await RestartAsync(api);
         using (var negotiate = await _http.PostAsync($"http://127.0.0.1:{port}/hub/probe/negotiate?negotiateVersion=1", null))
-            (await negotiate.Content.ReadAsStringAsync()).Should().Be("route-table", "без хаба путь снова у таблицы маршрутов");
+            (await negotiate.Content.ReadAsStringAsync()).Should().Be("route-table", "without the hub the path is back with the route table");
     }
 
     private sealed class EchoProcessor : IProcessor

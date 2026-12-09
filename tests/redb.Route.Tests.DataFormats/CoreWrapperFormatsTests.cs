@@ -93,7 +93,7 @@ public class CoreWrapperFormatsTests
         (await ctx.RequestBody<string>("direct://gunzip", compressed)).Should().Be("compress me");
     }
 
-    // Code review 2026-09-01 (В5, В9 and the Zip entry item).
+    // Code review 2026-09-01 (the wrapper formats and the Zip entry item).
 
     [Fact]
     public async Task Dsl_Marshal_CompressesAnAlreadyMarshalledBody()

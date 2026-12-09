@@ -26,7 +26,7 @@ internal static class SftpClientFactory
 
         // compression=true: prefer zlib@openssh.com in the negotiation, keeping the remaining
         // algorithms as fallback so a server without compression still connects. Declared and
-        // documented from day one, wired to nothing until часть B of the options sweep.
+        // documented from day one, wired to nothing until the options sweep.
         if (options.Compression)
         {
             var existing = connInfo.CompressionAlgorithms.Where(kv => kv.Key != "zlib@openssh.com").ToList();

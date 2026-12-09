@@ -54,7 +54,7 @@ public sealed class KafkaEndpointOptions : EndpointOptions
     /// <summary>
     /// SSL endpoint identification: "https" verifies the broker hostname against its certificate,
     /// "none" (or empty) disables the check; anything else is refused. Unset = librdkafka default
-    /// (verification on). Was factory-only before волна A7, so a URI-configured TLS endpoint could
+    /// (verification on). Was factory-only before, so a URI-configured TLS endpoint could
     /// not control hostname verification at all.
     /// </summary>
     public string? SslEndpointIdentificationAlgorithm { get; set; }
@@ -260,7 +260,7 @@ public sealed class KafkaEndpointOptions : EndpointOptions
                 "ackMode=auto commits the offset before the route runs, and breakOnFirstError asks to read a failed " +
                 "record again: they contradict each other.");
 
-        // Волна A1: every enum-valued option is parsed strictly at endpoint creation. A typo used
+        // Every enum-valued option is parsed strictly at endpoint creation. A typo used
         // to fall through Enum.TryParse / a silent `_ =>` arm into the default — for
         // securityProtocol that meant a PLAINTEXT connection with no credentials.
         // Note: SASL protocol without an explicit mechanism stays legal — librdkafka defaults to
@@ -325,7 +325,7 @@ public sealed class KafkaEndpointOptions : EndpointOptions
 
     /// <summary>
     /// Builds a <see cref="ConsumerConfig"/> from the options, optionally using a named factory as
-    /// the base. Волна A6.1: the family precedence rule — a parameter the URI actually supplied
+    /// the base. The family precedence rule — a parameter the URI actually supplied
     /// (<paramref name="supplied"/> = raw URI parameters) wins over the factory, everything else
     /// keeps the factory's value. The old code was asymmetric: URI brokers were honored, URI
     /// SASL/SSL silently swallowed, and endpoint DEFAULTS stomped explicit factory settings.
@@ -450,7 +450,7 @@ public sealed class KafkaEndpointOptions : EndpointOptions
             KafkaOptionParsers.ParseEndpointIdentification(SslEndpointIdentificationAlgorithm);
     }
 
-    /// <summary>Admin/metadata client config carrying the endpoint's own security (волна A6.2).</summary>
+    /// <summary>Admin/metadata client config carrying the endpoint's own security.</summary>
     internal AdminClientConfig BuildAdminConfig()
     {
         var config = new AdminClientConfig { BootstrapServers = Brokers };

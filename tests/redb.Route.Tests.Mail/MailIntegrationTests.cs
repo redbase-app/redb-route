@@ -597,7 +597,7 @@ public sealed class MailIntegrationTests
         await imap.DisconnectAsync(true);
     }
 
-    // ── Часть B плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN: четыре мёртвые опции Mail ──
+    // ── The options sweep: four dead Mail options ────────────────────────────────────────
 
     private async Task<IExchange> ConsumeOneAsync(ImapEndpoint ep, int timeoutMs = 10_000)
     {
@@ -617,7 +617,7 @@ public sealed class MailIntegrationTests
         await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));
         await consumer.Stop();
 
-        captured.Should().NotBeNull("письмо обязано дойти до процессора");
+        captured.Should().NotBeNull("the mail must reach the processor");
         return captured!;
     }
 
@@ -631,9 +631,9 @@ public sealed class MailIntegrationTests
         var rx = await ConsumeOneAsync(ep);
 
         rx.In.Headers[MailHeaders.Subject].Should().Be("Envelope scan",
-            "заголовки при envelope-сканировании обязаны быть");
+            "headers must be there in an envelope scan");
         (rx.In.Body as string).Should().BeNullOrEmpty(
-            "fetchBody=false обещал не выкачивать тело - и раньше молча выкачивал");
+            "fetchBody=false promised not to download the body - and used to download it silently");
         rx.In.Headers.Should().NotContainKey(MailHeaders.TextBody);
     }
 
@@ -648,9 +648,9 @@ public sealed class MailIntegrationTests
 
         rx.In.Headers[MailHeaders.HasAttachments].Should().Be(true);
         rx.In.Headers[MailHeaders.AttachmentNames].ToString().Should().Contain("big.bin",
-            "метаданные вложений остаются");
+            "the attachment metadata stays");
         rx.In.Body.Should().NotBeOfType<MailMessageBody>(
-            "fetchAttachments=false обещал не таскать полезную нагрузку вложений");
+            "fetchAttachments=false promised not to fetch the attachment payload");
     }
 
     [Fact]
@@ -664,9 +664,9 @@ public sealed class MailIntegrationTests
 
         rx.In.Headers[MailHeaders.AttachmentNames].ToString().Should().Contain("big.bin");
         // The body TYPE is predictable from HasAttachments (an existing route casts on it);
-        // the cap drops the payload, not the shape (ревью дуги, M17).
+        // the cap drops the payload, not the shape.
         var body = rx.In.Body.Should().BeOfType<MailMessageBody>().Subject;
-        body.Attachments.Should().BeEmpty("вложение больше потолка не должно ехать в маршрут");
+        body.Attachments.Should().BeEmpty("an attachment above the ceiling must not go into the route");
     }
 
     [Fact]
@@ -695,7 +695,7 @@ public sealed class MailIntegrationTests
         var rx = await ConsumeOneAsync(ep);
 
         rx.In.Headers.Should().ContainKey(MailHeaders.MimePrefix + "X-Custom-Track",
-            "mapMimeHeaders=true обязан копировать сырые MIME-заголовки");
+            "mapMimeHeaders=true must copy the raw MIME headers");
         rx.In.Headers[MailHeaders.MimePrefix + "X-Custom-Track"].Should().Be("trace-42");
     }
 }

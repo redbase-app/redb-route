@@ -8,7 +8,7 @@ using redb.Route.Soap;
 namespace redb.Route.Tests.Soap;
 
 /// <summary>
-/// Ф8 XML-Encryption interop: proves the WSS layout we emit (EncryptedKey in the Security header, AES body in
+/// XML-Encryption interop: proves the WSS layout we emit (EncryptedKey in the Security header, AES body in
 /// EncryptedData, joined by a ReferenceList) is decryptable by an INDEPENDENT crypto stack — Node.js built-in
 /// <c>crypto</c> (OpenSSL), with zero shared code and no XML-Encryption library. It RSA-OAEP-unwraps the
 /// session key and AES-256-CBC-decrypts the body straight from our envelope. GATED (<c>Category=Interop</c>):

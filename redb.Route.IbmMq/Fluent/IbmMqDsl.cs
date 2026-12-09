@@ -220,7 +220,7 @@ public sealed class IbmMqBuilder
     /// </summary>
     public IbmMqBuilder Transacted(bool value) { _transacted = value; return this; }
 
-    // DeadLetterQueue/MaxRedeliveries verbs removed (часть B of the options sweep): a second,
+    // DeadLetterQueue/MaxRedeliveries verbs removed (the options sweep): a second,
     // dead vocabulary for poison handling - the implemented one is IBM MQ's native
     // BackoutThreshold/BackoutQueue pair (BOTHRESH/BOQNAME), see .BackoutThreshold().
 

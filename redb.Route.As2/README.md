@@ -400,5 +400,3 @@ ctx.AddToRegistry("correlationOnly", new DefaultHeaderFilterStrategy
 - **Interop against OpenAS2 4.9.0** (Docker), both directions, synchronous and asynchronous MDN: our signed and encrypted message accepted by OpenAS2
   with a positive signed MDN whose MIC we verify; OpenAS2's message received, decrypted, verified and routed, and our
   MDN accepted by OpenAS2, which checks our MIC on the asynchronous path. See [TESTING.md](TESTING.md).
-
-Design notes and the review this version answers are in `../../docs/as2`.

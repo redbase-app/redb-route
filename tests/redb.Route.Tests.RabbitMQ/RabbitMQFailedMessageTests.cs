@@ -8,9 +8,9 @@ using redb.Route.RabbitMQ;
 namespace redb.Route.Tests.RabbitMQ;
 
 /// <summary>
-/// A failed delivery by Apache Camel's spring-rabbitmq rule: tried again in the consumer up to maximumRetryAttempts,
-/// retryDelay apart, then rejected without requeue to the queue's real dead letter exchange; or requeued with
-/// rejectAndDontRequeue=false; a stop during the attempts gives the delivery back. Expects RabbitMQ at localhost:5672.
+/// A failed delivery by Apache Camel's spring-rabbitmq rule, the parts only RabbitMQ has: requeued with
+/// rejectAndDontRequeue=false, and a stop during the attempts gives the delivery back. The attempts and the dead
+/// letter queue are cases of RabbitMQConformanceTests. Expects RabbitMQ at localhost:5672.
 /// The queues are durable: RabbitMQ 4.3 refuses transient non-exclusive queues.
 /// </summary>
 [Trait("Category", "Integration")]
@@ -90,47 +90,6 @@ public sealed class RabbitMQFailedMessageTests
             }));
         await context.Start();
         return context;
-    }
-
-    [Fact]
-    public async Task A_message_failing_every_attempt_is_tried_maximumRetryAttempts_times_then_dead_lettered()
-    {
-        await using var topology = new Topology();
-        await topology.CreateAsync("poison");
-        var attempts = new ConcurrentQueue<bool>();
-
-        await using (await Start(topology.Queue, "retryDelay=100", (_, _) => throw new InvalidOperationException("always"), attempts))
-        {
-            (await topology.TakeDeadLetterAsync(TimeSpan.FromSeconds(30))).Should().Be("poison");
-        }
-
-        attempts.Should().HaveCount(5, "maximumRetryAttempts defaults to 5, the first attempt included");
-        attempts.Should().AllSatisfy(r => r.Should().BeFalse("the attempts run in the consumer, not by a broker redelivery"));
-        (await topology.ReadyAsync(topology.Queue)).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_message_that_succeeds_on_a_later_attempt_is_acknowledged_and_never_dead_lettered()
-    {
-        await using var topology = new Topology();
-        await topology.CreateAsync("flaky");
-        var attempts = new ConcurrentQueue<bool>();
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        await using (await Start(topology.Queue, "retryDelay=100", (_, n) =>
-        {
-            if (n < 3) throw new InvalidOperationException($"attempt {n} fails");
-            done.TrySetResult();
-            return Task.CompletedTask;
-        }, attempts))
-        {
-            await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            await Task.Delay(500);
-        }
-
-        attempts.Should().HaveCount(3);
-        (await topology.TakeDeadLetterAsync(TimeSpan.FromSeconds(1))).Should().BeNull();
-        (await topology.ReadyAsync(topology.Queue)).Should().Be(0);
     }
 
     [Fact]

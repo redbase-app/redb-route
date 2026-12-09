@@ -10,9 +10,9 @@ using static redb.Route.Core.RouteBuilder;
 namespace redb.Route.Tests.Xml.Examples;
 
 /// <summary>
-/// Route-XML Ф3 §3: for each Ф0.3 example, the definition tree loaded from XML is IDENTICAL to
+/// For each example, the definition tree loaded from XML is IDENTICAL to
 /// the tree built by the post-V4 fluent C# — proven by comparing <see cref="RouteDescriber"/>
-/// output byte-for-byte. This is the Р1 promise made executable: one engine, two spellings.
+/// output byte-for-byte. This is the promise made executable: one engine, two spellings.
 /// </summary>
 public class ExamplesEquivalenceTests
 {
@@ -36,7 +36,7 @@ public class ExamplesEquivalenceTests
         var twin = DescribeTwin(ctx => ctx.AddRoutes(r =>
             r.From("timer://scope-diag?period=60000&delay=10000")
                 .RouteId("demo-scope-diag")
-                .Description("Диагностика скоупов параллельного сплиттера")
+                .Description("Diagnostics of the parallel splitter's scopes")
                 .AutoStart(false)
                 .Log("[SCOPE-DIAG] Starting parallel split: 50 items, maxDop=5")
                 .To("bean:#scopeDiag?method=Reset")
@@ -55,10 +55,10 @@ public class ExamplesEquivalenceTests
         {
             var choice1 = r.From("direct://demo-choice-richlog")
                 .RouteId("demo-choice-richlog")
-                .Description("Ветвление по типу тела с богатым логом")
+                .Description("Branching by body type with a rich log")
                 .SetHeader("step", "start")
                 .Choice();
-            var whenList = choice1.When(new IsStringListDouble()).Description("Тело - коллекция строк")
+            var whenList = choice1.When(new IsStringListDouble()).Description("The body is a collection of strings")
                 .SetHeader("branch", "list");
             whenList.Log(LogLevel.Information).ShowRouteId()
                 .Message("opening list branch").Header("branch").Property("trace")
@@ -71,7 +71,7 @@ public class ExamplesEquivalenceTests
                 .EndLog();
             listSplit.EndSplit();
             whenList.Log("list branch done [${routeId}]");
-            choice1.When(new IsNonEmptyStringDouble()).Description("Тело - непустая строка")
+            choice1.When(new IsNonEmptyStringDouble()).Description("The body is a non-empty string")
                 .SetHeader("branch", "string")
                 .SetBody(Expr("STR:${body}"));
             var otherwise1 = choice1.Otherwise()
@@ -82,7 +82,7 @@ public class ExamplesEquivalenceTests
 
             var choice2 = r.From("direct://demo-trycatch-richlog")
                 .RouteId("demo-trycatch-richlog")
-                .Description("TryCatch с богатым логом в catch")
+                .Description("TryCatch with a rich log in catch")
                 .Choice();
             var when2 = choice2.When(new IsNonEmptyStringDouble());
             var tryCatch = when2.TryCatch();
@@ -99,7 +99,7 @@ public class ExamplesEquivalenceTests
 
             var choice3 = r.From("direct://demo-nested-scopes")
                 .RouteId("demo-nested-scopes")
-                .Description("Вложенные скоупы: choice - when - split - richLog")
+                .Description("Nested scopes: choice - when - split - richLog")
                 .Choice();
             var when3 = choice3.When("true");
             var split3 = when3.Split(Expr("body"));
@@ -121,7 +121,7 @@ public class ExamplesEquivalenceTests
         {
             r.From("timer://agg-source?period=2000&repeatCount=9")
                 .RouteId("demo-aggregator")
-                .Description("Агрегатор: 3 события одной партии в одно")
+                .Description("Aggregator: 3 events of one batch into one")
                 .To("bean:#demoStamps?method=SetBatchIdAndBody")
                 .Log("[AGG] Event: batchId=${header.batchId}, body=${body}")
                 .Aggregate("${header.batchId}", AggregationStrategies.ByName("concat: + "), completionSize: 3)
@@ -131,7 +131,7 @@ public class ExamplesEquivalenceTests
 
             r.From("direct://demo-multicast")
                 .RouteId("demo-multicast")
-                .Description("Широковещание на три endpoint-а")
+                .Description("Broadcast to three endpoints")
                 .Log("[MCAST] Broadcasting to 3 endpoints...")
                 .Multicast().ParallelProcessing()
                     .To("direct://mcast-a")
@@ -153,7 +153,7 @@ public class ExamplesEquivalenceTests
 
             r.From("direct://demo-recipient-list")
                 .RouteId("demo-recipient-list")
-                .Description("Динамический список получателей")
+                .Description("Dynamic list of recipients")
                 .Log("[RCPT] Routing to dynamic recipients: targets=${header.targets}")
                 .RecipientList("${header.targets}", ",", parallelProcessing: true)
                 .Log("[RCPT] All recipients processed");
@@ -163,7 +163,7 @@ public class ExamplesEquivalenceTests
 
             r.From("direct://demo-dynamic-router")
                 .RouteId("demo-dynamic-router")
-                .Description("Пошаговая маршрутизация по состоянию")
+                .Description("Step-by-step routing by state")
                 .SetProperty("router.step", Expr("0"))
                 .Log("[DROUTER] Starting dynamic routing...")
                 .DynamicRouter("property.router.step == 0 ? 'direct://drouter-validate' : (property.router.step == 1 ? 'direct://drouter-transform' : (property.router.step == 2 ? 'direct://drouter-store' : null))")
@@ -183,7 +183,7 @@ public class ExamplesEquivalenceTests
 
             r.From("direct://demo-loop")
                 .RouteId("demo-loop")
-                .Description("Цикл: тело прирастает на каждой итерации")
+                .Description("Loop: the body grows on every iteration")
                 .Log("[LOOP] Looping 3 times...")
                 .Loop(3)
                     .Log("[LOOP]   iteration...")
@@ -193,7 +193,7 @@ public class ExamplesEquivalenceTests
 
             r.From("direct://demo-resequencer")
                 .RouteId("demo-resequencer")
-                .Description("Восстановление порядка по seqNum")
+                .Description("Restoring the order by seqNum")
                 .Log("[RESEQ] Received seq=${header.seqNum}: ${body}")
                 .Resequence("${header.seqNum}", 5, TimeSpan.FromSeconds(3))
                     .Log("[RESEQ] Delivered in order: seq=${header.seqNum}, body=${body}")
@@ -201,7 +201,7 @@ public class ExamplesEquivalenceTests
 
             r.From("direct://demo-enrich")
                 .RouteId("demo-enrich")
-                .Description("Обогащение: ответ в заголовок enriched.data")
+                .Description("Enrichment: the reply into the header enriched.data")
                 .Log("[ENRICH] Original body: ${body}")
                 .Enrich("direct://enrichment-source", AggregationStrategies.ByName("intoHeader:enriched.data"))
                 .Log("[ENRICH] Enriched: body=${body}, enriched.data=${header.enriched.data}");
@@ -213,7 +213,7 @@ public class ExamplesEquivalenceTests
 
             r.From("direct://demo-idempotent")
                 .RouteId("demo-idempotent")
-                .Description("Дедупликация по messageId")
+                .Description("Deduplication by messageId")
                 .Log("[IDEMP] messageId=${header.messageId}")
                 .IdempotentConsumer("${header.messageId}", "idempotentRepo", skipDuplicate: true)
                     .Log("[IDEMP] First time seeing this message, processing...")
@@ -223,7 +223,7 @@ public class ExamplesEquivalenceTests
 
             var throttle = r.From("direct://demo-throttle")
                 .RouteId("demo-throttle")
-                .Description("Ограничение частоты: 5/сек")
+                .Description("Rate limit: 5/sec")
                 .Log("[THROTTLE] Incoming request...")
                 .Throttle(5);
             throttle.Period(TimeSpan.FromSeconds(1));
@@ -243,7 +243,7 @@ public class ExamplesEquivalenceTests
         var twin = DescribeTwin(ctx => ctx.AddRoutes(r =>
         {
             var onException = r.OnException(typeof(Exception));
-            onException.Description("Глобальный обработчик всех демо-маршрутов");
+            onException.Description("Global handler of all demo routes");
             onException.Handled()
                 .MaximumRedeliveries(2)
                 .RedeliveryDelay(TimeSpan.FromSeconds(1))
@@ -254,7 +254,7 @@ public class ExamplesEquivalenceTests
 
             var entry = r.From("http:{{demo.http.listen:0.0.0.0:5088}}/api/demo?inOut=true")
                 .RouteId("demo-http-entry")
-                .Description("HTTP-вход демо-конвейера")
+                .Description("HTTP entry of the demo pipeline")
                 .ConvertBody(typeof(string))
                 .Throttle(10)
                     .Log("[1-HTTP] Received: body=${body}, contentType=${contentType}")
@@ -271,7 +271,7 @@ public class ExamplesEquivalenceTests
 
             var pipeline = r.From("direct://pipeline")
                 .RouteId("demo-pipeline")
-                .Description("Основной конвейер обработки")
+                .Description("Main processing pipeline")
                 .Log("[2-PIPE] Pipeline started, traceId=${header.traceId}");
             var filter = pipeline.Filter("length(body) > 0")
                 .Log("[2-PIPE] Body is non-empty");

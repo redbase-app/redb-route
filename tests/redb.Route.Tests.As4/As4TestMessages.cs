@@ -8,7 +8,7 @@ using redb.Route.Core;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Hand-built AS4 user messages for the security tests of Ф1 — before the ebMS model of Ф2 exists. One
+/// Hand-built AS4 user messages for the security tests — written before the ebMS model existed. One
 /// attachment, compressed, with the eDelivery four-corner properties.
 /// </summary>
 internal static class As4TestMessages

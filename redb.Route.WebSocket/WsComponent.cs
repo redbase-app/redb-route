@@ -105,7 +105,7 @@ public class WsComponent : ComponentBase
         // Applied before the wss override so the scheme still wins on TLS.
         if (!string.IsNullOrEmpty(options.ConnectionFactory))
         {
-            // A set-but-unknown name fails loud -- never a silent fallback to URI params (Ф11 Ж-1).
+            // A set-but-unknown name fails loud -- never a silent fallback to URI params.
             var factory = Context.GetRequiredFromRegistry<WsConnectionFactory>(options.ConnectionFactory);
             factory.ApplyTo(options, uri);
         }

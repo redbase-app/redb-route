@@ -16,7 +16,7 @@ namespace redb.Route.Tests.Llm.Storage;
 /// <summary>
 /// Race barriers of the redb-backed LLM stores: every business key also rides in
 /// <c>_objects._value_unique</c>, so concurrent creators of one key converge on a
-/// single row instead of splitting it (STORAGE_UNIQUE_KEYS_PLAN.md).
+/// single row instead of splitting it.
 /// <para>
 /// Deterministic tests replay the TOCTOU window synthetically: a "winner" row is
 /// pre-created holding the unique key under a DIFFERENT <c>value_string</c>, so the
@@ -423,8 +423,7 @@ public sealed class UniqueRaceBarrierTests
     [Fact]
     public async Task ToolCache_SetRace_InsideCallerTransaction_RecoversAndTransactionSurvives()
     {
-        // Pins the contract closed by the core after docs/BUG_REDB_CORE_CACHE_AND_AMBIENT_TX.md
-        // п.2: a save under a caller's transaction runs under a SAVEPOINT, so the loser's
+        // Pins the core's contract: a save under a caller's transaction runs under a SAVEPOINT, so the loser's
         // unique violation no longer aborts that transaction (25P02 on PostgreSQL before
         // the core fix) — the catch resolves the winner and later writes in the SAME
         // transaction still commit. This is what makes the barrier legal in .Transacted()

@@ -183,6 +183,42 @@ extends it. `backoutDelay=0` keeps no pause, as before the option.
   that worker can take the message before the pause ends.
 - The consumer's own stop backs out its message in flight without a pause.
 
+## A lost connection
+
+Every connection of this connector runs on the Route connection supervisor: the schedule, the log lines, the health
+and the connection events are the ones described under "Lost connections" in the redb.Route README, set once for the
+context under `RedbRoute:Reconnect` (by default: first attempt after 1 s, then twice as long each time up to 30 s, one
+attempt given up after 30 s). The reason codes taken as a lost connection: `MQRC_CONNECTION_BROKEN`,
+`MQRC_Q_MGR_QUIESCING`, `MQRC_CONNECTION_QUIESCING`, `MQRC_Q_MGR_STOPPING`, `MQRC_CONNECTION_STOPPING`,
+`MQRC_HCONN_ERROR`, `MQRC_Q_MGR_NOT_AVAILABLE` and `MQRC_CALL_INTERRUPTED`.
+
+While a connection is lost the endpoint's health is `Warning`, and `Critical` once an attempt to reconnect failed; a
+consumer route whose endpoint is `Critical` is `Unhealthy` in the route health check. Each connection is supervised on
+its own and named in the health reason and the events: `wmq:ORDERS consumer worker 2`, `wmq:ORDERS listener`,
+`wmq:ORDERS` for the producer.
+
+**Poll consumer (single or batch).** A worker does not end: it closes what is left of its connection and connects
+again on the schedule until it is connected or the consumer stops; a connection an attempt opens after it was given up
+is closed. What the worker held under syncpoint the queue manager backed out, so those messages are read again.
+
+**Listener consumer (`receiveMode=listener`).** The XMS connection's exception listener reports the loss; the consumer
+closes the connection with its sessions and opens a new one, with all its sessions, on the schedule. Messages in flight
+on the broken sessions are not settled: under `transacted=true` they return to the queue.
+
+**Producer.** A producer whose connection is lost fails the send that found it out and fails at once every
+request-reply call still waiting for its reply on that connection, with the poll reply loop and with the XMS reply
+receiver (`receiveMode=listener`) alike. Its next send reconnects first (a new connection, the destination, and for
+request-reply the reply queue or a new temporary queue), one bounded attempt: a send that comes before the next attempt
+is due fails at once and says when it is due. A transacted send (`.Transacted()` or `transacted=true`) whose puts or
+MQCMIT meet the lost connection reports it too, so the next send reconnects; a connection lost during MQCMIT itself
+leaves the outcome in doubt, and a warning line says so. **A failed send is not resent.** A put that failed because the
+connection broke may or may not have reached the queue manager; whether to send again (and accept a possible duplicate)
+is the route's decision, through its error handler or redelivery.
+
+A connect that reaches a queue manager still starting through a port proxy (a Docker published port, for one) can
+hang in the managed client, and in our tests every later connect of the same process then waited behind it for
+minutes. With the queue manager on host networking, or a listener the client reaches directly, this was not seen.
+
 ## A list body
 
 A list of `IMessage` (a batch consumer's body, for one) is sent element by element, each element its own MQ message

@@ -8,7 +8,7 @@ using redb.Route.Kafka;
 namespace redb.Route.Tests.Kafka;
 
 /// <summary>
-/// Волна A4 плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN. HandleSeekTo used to read
+/// The options sweep. HandleSeekTo used to read
 /// <c>consumer.Assignment</c> right after <c>Subscribe()</c> - the group has not joined yet, the
 /// assignment is empty (verified on the live cluster: <c>assignment.Count=0</c>), so
 /// <c>seekTo=beginning</c> was a silent no-op for every group consumer. It only worked with an
@@ -68,7 +68,7 @@ public sealed class KafkaSeekToTests : IAsyncLifetime
         while (received.Count < 2 && DateTime.UtcNow < deadline) await Task.Delay(200);
 
         received.Should().Contain(["old-1", "old-2"],
-            "seekTo=beginning был тихим no-op: Assignment пуст сразу после Subscribe");
+            "seekTo=beginning was a silent no-op: Assignment is empty right after Subscribe");
     }
 
     [Fact]
@@ -95,13 +95,13 @@ public sealed class KafkaSeekToTests : IAsyncLifetime
         await Task.Delay(6000);
 
         received.Count(v => v == "first").Should().Be(1,
-            "seek применяется один раз на первое назначение, а не на каждый ребаланс");
+            "the seek applies once on the first assignment, not on every rebalance");
     }
 
     [Fact]
     public async Task SeekTo_SurvivesAnEmptyFirstAssignment()
     {
-        // Ревью дуги (M1): more consumers than partitions means a member's FIRST assignment
+        // More consumers than partitions means a member's FIRST assignment
         // callback can carry zero partitions. TakeSeekToOnce() used to burn the one-shot flag on
         // that empty list - when partitions later arrived on a rebalance, the seek silently never
         // happened: the exact "silent no-op" A4 was written to kill, through the side door.
@@ -117,7 +117,7 @@ public sealed class KafkaSeekToTests : IAsyncLifetime
         await holder.Start();
         var deadline = DateTime.UtcNow.AddSeconds(25);
         while (holderSink.Count < 2 && DateTime.UtcNow < deadline) await Task.Delay(200);
-        holderSink.Count.Should().Be(2, "держатель должен выпить партицию и закоммитить хвост");
+        holderSink.Count.Should().Be(2, "the holder must drain the partition and commit the tail");
 
         // The seeking member joins while the only partition is held: its first assignment is empty.
         var received = new ConcurrentQueue<string>();
@@ -133,7 +133,7 @@ public sealed class KafkaSeekToTests : IAsyncLifetime
         while (received.Count < 2 && DateTime.UtcNow < deadline) await Task.Delay(200);
 
         received.Should().Contain(["old-1", "old-2"],
-            $"seekTo обязан пережить пустое первое назначение и отработать на первом непустом; лог: {string.Join(" | ", Logs)}");
+            $"seekTo must survive an empty first assignment and apply on the first non-empty one; log: {string.Join(" | ", Logs)}");
     }
 
     internal static readonly ConcurrentQueue<string> Logs = new();

@@ -8,7 +8,7 @@ using redb.Route.Core;
 namespace redb.Route.Components.Bean;
 
 /// <summary>
-/// The <c>bean:</c> component (Route-XML Ф1.2, decision Р8): a reference to user code as an
+/// The <c>bean:</c> component: a reference to user code as an
 /// ordinary endpoint, so declarative routes never carry <c>class=</c>/<c>ref=</c> attributes.
 /// Two URI forms:
 /// <code>
@@ -19,8 +19,7 @@ namespace redb.Route.Components.Bean;
 /// URIs share one instance and different parameter sets get their own). Unrecognised query
 /// parameters bind to the instance's public settable properties through the same converter the
 /// endpoint options use; <c>[Sensitive]</c>-marked properties join the URI redaction set. The
-/// target method is picked once and compiled into a delegate — reflection never runs per message
-/// (Route-XML Ф2 §3.5).
+/// target method is picked once and compiled into a delegate — reflection never runs per message.
 /// </summary>
 [EndpointRole(EndpointRole.Producer, Hint = "Use bean: as a To() destination.")]
 public sealed class BeanComponent : ComponentBase
@@ -212,7 +211,7 @@ public sealed class BeanProducer : IProducer
 
 /// <summary>
 /// The bean's target method, selected once and compiled into a delegate at endpoint creation:
-/// reflection never runs on the message path (Route-XML Ф2 §3.5).
+/// reflection never runs on the message path.
 /// </summary>
 public sealed partial class BeanInvoker
 {
@@ -238,7 +237,7 @@ public sealed partial class BeanInvoker
     /// single suitable public method — and compiles the invoker. A suitable method takes
     /// <c>(IExchange)</c> or <c>(IExchange, CancellationToken)</c>; the two-parameter form wins
     /// when both names match. A <c>method=name(arg, …)</c> specification switches to Camel-style
-    /// parameter binding (Route-XML Ф1.6): each argument is a route-language expression and the
+    /// parameter binding: each argument is a route-language expression and the
     /// method's parameters carry ordinary types.
     /// </summary>
     internal static BeanInvoker For(Type type, string? methodName, string reference)
@@ -319,7 +318,7 @@ public sealed partial class BeanInvoker
     }
 }
 
-// ── Camel-style parameter binding (Route-XML Ф1.6) ───────────────────────────
+// ── Camel-style parameter binding ────────────────────────────────────────────
 
 public sealed partial class BeanInvoker
 {

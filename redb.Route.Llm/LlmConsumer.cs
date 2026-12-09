@@ -123,7 +123,7 @@ public sealed class LlmConsumer : IConsumer
                 // StatisticsProcessor; the consumer records only a tick that died BEFORE the
                 // exchange reached the pipeline (factory/engine/prompt resolution, the LLM call).
                 if (!_tickFailedInPipeline)
-                    _endpoint.RecordError();
+                    _endpoint.RecordError(ex);
                 span.Activity.RecordFailure(ex);
                 // Continue — one failed tick must not kill the consumer.
             }

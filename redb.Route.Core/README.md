@@ -37,7 +37,7 @@ await using var scope = context.CreateRedbScope("audit-db");
 await scope.Service.SaveAsync(record, ct);
 ```
 
-**Which service you get where, hosts, transactions: docs/REDB_SERVICE_GUIDE.md.**
+**Which service you get where, hosts, transactions: [REDB_SERVICE_GUIDE.md](../REDB_SERVICE_GUIDE.md).**
 
 ### Query storage from a route: props and base fields
 
@@ -162,6 +162,7 @@ A storage name that resolves to no instance fails the context start.
 | `RedbRouteExtensions` | `ProcessWithRedb`, `SetBodyFromRedb`, `GetRedbService`, `CreateRedbScope`, `RegisterRedbService` |
 | `RedbIdempotentRepository` | `IIdempotentRepository` backed by redb.Core props storage |
 | `RedbIdempotentOptions` | Configuration for repository scheme name and TTL |
+| `RedbSqlConnectionFactory` | The `sql:` data source `redb` / `redb:<name>`: a `sql:` step on the connection of the exchange's redb service, in its transaction (see the redb.Route.Sql README) |
 | `IdempotentEntryProps` | redb.Core scheme for idempotent entries |
 
 ## Part of

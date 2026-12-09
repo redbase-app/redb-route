@@ -7,7 +7,7 @@ using redb.Route.TestKit;
 
 namespace redb.Route.Tests.Cache;
 
-/// <summary>Code review 2026-09-01: В13 (a host cache with SizeLimit), duration parsing, Out on a hit, and what a hit hands back (В12).</summary>
+/// <summary>Code review 2026-09-01: a host cache with SizeLimit, duration parsing, Out on a hit, and what a hit hands back.</summary>
 public class CacheReviewTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(2);

@@ -6,10 +6,10 @@ using redb.Route.IbmMq;
 namespace redb.Route.Tests.IbmMq;
 
 /// <summary>
-/// The failed-message rule of the IBM MQ consumer, in both receive modes: a transacted consumer backs a failed message
-/// out, and once the message was backed out <c>backoutThreshold</c> times it goes to the backout queue instead of the
-/// route, as the IBM MQ classes for JMS requeue it. Expects IBM MQ at localhost:1414 with the queues of
-/// <c>tests/docker/ibmmq/redb-tests.mqsc</c>.
+/// The failed-message rule of the IBM MQ consumer in XMS listener mode (poll mode is the poison case of
+/// <see cref="IbmMqConformanceTests"/>): a transacted consumer backs a failed message out, and once the message was
+/// backed out <c>backoutThreshold</c> times it goes to the backout queue instead of the route, as the IBM MQ classes
+/// for JMS requeue it. Expects IBM MQ at localhost:1414 with the queues of <c>tests/docker/ibmmq/redb-tests.mqsc</c>.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("IbmMqIntegration")]
@@ -70,7 +70,6 @@ public sealed class IbmMqPoisonTests
     }
 
     [Theory]
-    [InlineData("poll")]
     [InlineData("listener")]
     public async Task A_message_backed_out_backoutThreshold_times_goes_to_the_backout_queue_not_the_route(string receiveMode)
     {

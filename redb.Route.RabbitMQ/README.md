@@ -92,6 +92,10 @@ deprecated feature.
   thread-safe. Keep `.PrefetchCount()` ≥ `N` so the broker keeps the parallel slots fed.
 - **`.AckMode(AckMode.Auto)`** (`ackMode=auto`) switches the consumer to broker-side auto-acknowledge
   (**at-most-once**): the broker settles each delivery on hand-off, so a failed turn does **not** requeue.
+  The broker never delivers such a message again, but the consumer still tries it again in the process, up to
+  `maximumRetryAttempts` attempts in all (default 5, the first included; a batch the same way): that is the only
+  second chance the message has. A message that fails every attempt is lost, and so is one in work when the process
+  dies. `maximumRetryAttempts=1` turns the in-process retry off: one attempt, then the message is gone.
   Default `ackMode=manual` (**at-least-once**: ack after a successful turn; a failed one is settled as in
   [A failed message](#a-failed-message)).
   `ackMode=auto` cannot be combined with `.Transacted()`. The same option on every broker consumer.
@@ -250,11 +254,17 @@ reopen it.
 
 - **Producer:** the next send opens a new channel (and a new reply queue for `replyTo=true`); only
   the send that hit the error fails.
-- **Consumer:** it logs an Error saying it stopped receiving; unacknowledged deliveries go back to
-  the queue. Restart the route. The same Error is logged when the broker cancels the subscription
-  because the queue was deleted.
+- **Consumer:** it opens a new channel and subscribes again; unacknowledged deliveries go back to
+  the queue and are delivered again. The same happens when the broker cancels the subscription
+  (the queue was deleted, or its node left); with `declare=true` the queue is declared anew.
 - A lost *connection* is restored with its channels and subscriptions by automatic recovery (on by
-  default). With `automaticRecovery=false` nothing restores it: restart the route.
+  default). With `automaticRecovery=false` the consumer opens a new connection and subscribes again
+  itself.
+
+While the subscription is lost the endpoint's health is `Warning`, then `Critical` once an attempt
+to bring it back failed; a Warning is logged when it is lost and an Information when it is back,
+and `Reconnects` counts each return. Attempts follow `RedbRoute:Reconnect` (delay, multiplier, cap,
+attempt timeout). A loss is not counted in `Errors`.
 
 ```csharp
 context.AddToRegistry("prod", new RabbitMQConnectionFactory

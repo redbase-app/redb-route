@@ -89,7 +89,7 @@ internal static class MailMessageHelper
             // fetchAttachments=false: the metadata (count, names) stays, the payload copies do
             // not. maxAttachmentSize caps the DECODED copy handed to the route - the MIME message
             // itself is already in memory at this point, so the cap bounds the exchange, not the
-            // network transfer (часть B of the options sweep; both were dead options before).
+            // network transfer (both were dead options before the options sweep).
             var fetchAttachments = options?.FetchAttachments ?? true;
             var maxSize = options?.MaxAttachmentSize ?? 0;
 
@@ -132,7 +132,7 @@ internal static class MailMessageHelper
             }
 
             headers[MailHeaders.AttachmentNames] = string.Join(", ", names);
-            // Body-type contract (ревью дуги, M17): with fetchAttachments on (the default), a mail
+            // Body-type contract: with fetchAttachments on (the default), a mail
             // that HAS attachments always yields a MailMessageBody - even when none of them
             // decoded into the list (message/rfc822 parts, everything over the size cap).
             // Existing routes cast on HasAttachments=true; handing them a bare string only for
@@ -158,7 +158,7 @@ internal static class MailMessageHelper
         headers[MailHeaders.Protocol] = protocol;
 
         // mapMimeHeaders=true: every raw MIME header rides the exchange under redbMail.Mime.*
-        // (a dead option before часть B of the options sweep).
+        // (a dead option before the options sweep).
         if (options?.MapMimeHeaders == true)
         {
             foreach (var h in mime.Headers)

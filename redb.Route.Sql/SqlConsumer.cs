@@ -44,6 +44,20 @@ internal sealed class SqlConsumer : DrainableConsumer
         _options = options;
     }
 
+    /// <summary>
+    /// Refuses a data source that lends its connection (<c>dataSource=redb</c>): the consumer polls outside any exchange,
+    /// so no exchange holds the lease, and its poll and onConsume statements need a transaction of its own.
+    /// </summary>
+    protected override Task OnStarting(CancellationToken ct)
+    {
+        if (_endpoint.ResolveRegisteredFactoryAtStart() is { LendsConnection: true })
+            throw new InvalidOperationException(
+                $"The sql: consumer polls outside any exchange and runs its poll and onConsume statements in a transaction of " +
+                $"its own, and dataSource={_options.DataSource} lends the connection of a redb service to one step of an " +
+                "exchange. Poll through a data source with a connection string of its own (it may name the same database).");
+        return Task.CompletedTask;
+    }
+
     /// <inheritdoc />
     protected override async Task RunAsync(CancellationToken pollCt, CancellationToken processingCt)
     {

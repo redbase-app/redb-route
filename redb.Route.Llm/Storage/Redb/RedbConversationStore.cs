@@ -188,8 +188,7 @@ public sealed class RedbConversationStore : IConversationStore
         {
             await redb.LockForUpdateAsync(rootId).ConfigureAwait(false);
             // Re-read BY QUERY after the lock, not redb.LoadAsync. The core has since
-            // stopped serving the zero-DB cache shortcut inside a transaction
-            // (docs/BUG_REDB_CORE_CACHE_AND_AMBIENT_TX.md п.1), but the query path
+            // stopped serving the zero-DB cache shortcut inside a transaction, but the query path
             // guarantees a fresh row read regardless of cache mode or core version —
             // and a stale pre-lock copy here would lose another node's increments,
             // the exact defect this lock exists to prevent.
@@ -434,7 +433,7 @@ public sealed class RedbConversationStore : IConversationStore
     private static async Task<TreeRedbObject<MessageProps>?> FindMessageByValueStringAsync(
         IRedbService redb, string messageId, long rootId)
     {
-        // Deliberately NOT ValueUnique (the one value_string lookup left after Ф4): messages carry
+        // Deliberately NOT ValueUnique (the one value_string lookup left): messages carry
         // no unique key — messageId is only unique within its conversation, scoped by rootId here.
         var hit = await redb.Query<MessageProps>()
             .WhereRedb(x => x.ValueString == messageId && x.ValueLong == rootId)

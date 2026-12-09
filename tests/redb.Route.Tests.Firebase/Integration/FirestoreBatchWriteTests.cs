@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.Firebase.Integration;
 
 /// <summary>
-/// Ф11 волна Г8: <c>DocumentIdField</c> lets BatchWrite take the document id from a field of
+/// <c>DocumentIdField</c> lets BatchWrite take the document id from a field of
 /// each item (the field itself is not written to the document) instead of always auto-ID.
 /// </summary>
 [Trait("Category", "Integration")]
@@ -58,9 +58,9 @@ public sealed class FirestoreBatchWriteTests : IAsyncLifetime
         await producer.Stop();
 
         var alpha = await _rawFirestore!.Collection(collection).Document("alpha").GetSnapshotAsync();
-        alpha.Exists.Should().BeTrue("id обязан браться из поля элемента, а не auto-ID");
+        alpha.Exists.Should().BeTrue("the id must come from the item's field, not an auto-ID");
         alpha.GetValue<long>("v").Should().Be(1L);
-        alpha.ContainsField("id").Should().BeFalse("поле-источник id не пишется в данные документа");
+        alpha.ContainsField("id").Should().BeFalse("the id source field is not written into the document data");
 
         var beta = await _rawFirestore.Collection(collection).Document("beta").GetSnapshotAsync();
         beta.Exists.Should().BeTrue();
@@ -84,9 +84,9 @@ public sealed class FirestoreBatchWriteTests : IAsyncLifetime
 
         var snapshot = await _rawFirestore!.Collection(collection).GetSnapshotAsync();
         snapshot.Count.Should().Be(1);
-        snapshot.Documents[0].Id.Should().NotBe("kept-as-data", "без опции — auto-ID");
+        snapshot.Documents[0].Id.Should().NotBe("kept-as-data", "without the option - an auto-ID");
         snapshot.Documents[0].GetValue<string>("id").Should().Be("kept-as-data",
-            "без опции поле остаётся обычными данными");
+            "without the option the field stays plain data");
     }
 
     private FirestoreProducer CreateProducer(string collection, string queryParams)

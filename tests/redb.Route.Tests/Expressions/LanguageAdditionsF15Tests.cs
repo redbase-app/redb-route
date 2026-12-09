@@ -7,7 +7,7 @@ using redb.Route.Expressions;
 namespace redb.Route.Tests.Expressions;
 
 /// <summary>
-/// Route-XML Ф1.5: the three language additions the Ф0.3 exercise asked for — the modulo operator
+/// The three language additions the examples asked for — the modulo operator
 /// <c>%</c>, <c>uuid([format])</c> and <c>datediff(a, b, unit)</c>. Every form is exercised in BOTH
 /// engine branches (compiled via <see cref="StringExpression"/>, interpreted via the AST directly),
 /// and the culture-sensitive paths are pinned invariant.

@@ -7,7 +7,7 @@ using As2Dsl = redb.Route.As2.Fluent.As2;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// Admission-limit options on the AS2 receiver (план HTTP_CONCURRENCY_LIMITS_PLAN, волна В2).
+/// Admission-limit options on the AS2 receiver.
 /// AS2 partners retry on their own MDN timeouts, so early shedding is cheaper than a saturated
 /// receiver doing S/MIME work it will never finish. The shed mechanics are e2e-proved on the
 /// shared host and the HTTP connector; here — that AS2 carries the quartet end to end.

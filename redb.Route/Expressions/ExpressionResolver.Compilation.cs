@@ -61,7 +61,7 @@ public static partial class ExpressionResolver
                 // expression ("Expr(...)") is an expression whatever its spacing. Until
                 // 2026-08-28 this was the last dialect that required single spaces.
                 || ContainsComparisonOrWordLogicOperator(expression)
-                // Route-XML Ф1.5: modulo is new, so no legacy path ever learned it — route it to
+                // Modulo is new, so no legacy path ever learned it — route it to
                 // the AST. Deliberately narrow (only '%', literals masked) so no existing form
                 // changes its compilation path.
                 || ContainsModuloOperator(expression)
@@ -412,8 +412,8 @@ public static partial class ExpressionResolver
            && Regex.IsMatch(MaskQuotedLiterals(expression), @"(?<![\w.])" + Regex.Escape(ns) + ":[A-Za-z_]");
 
     /// <summary>
-    /// Reports whether the expression contains the modulo operator outside every quoted literal
-    /// (Route-XML Ф1.5). Narrow on purpose: the value dialect routes '%' to the AST through this,
+    /// Reports whether the expression contains the modulo operator outside every quoted literal.
+    /// Narrow on purpose: the value dialect routes '%' to the AST through this,
     /// and nothing else, so existing forms keep their compilation path.
     /// </summary>
     private static bool ContainsModuloOperator(string expression)

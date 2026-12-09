@@ -6,7 +6,7 @@ using redb.Route.Xml;
 namespace redb.Route.Tests.Xml.Examples;
 
 /// <summary>
-/// Route-XML Ф6 §5 — the mechanical honesty check: the committed generated builders (compiled
+/// The mechanical honesty check: the committed generated builders (compiled
 /// as part of this project) produce definition trees BYTE-IDENTICAL to loading the source XML.
 /// This is what catches a wrong overload, a lost attribute, an eaten branch or a swapped
 /// argument in the generator.

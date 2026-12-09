@@ -46,7 +46,7 @@ public class SignalRConsumer : IConsumer
     /// <summary>Number of invocations successfully processed.</summary>
     public long ProcessedCount => Interlocked.Read(ref _processedCount);
 
-    // ── Connection admission (HTTP_CONCURRENCY_LIMITS_PLAN, волна В4) ──
+    // ── Connection admission ───────────────────────────────────────────
 
     private int _connections;
 

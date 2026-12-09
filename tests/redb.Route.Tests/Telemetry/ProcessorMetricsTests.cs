@@ -19,7 +19,7 @@ namespace redb.Route.Tests.Telemetry;
 /// assertion may therefore say "at least one" (nobody else can subtract) and never "exactly N" or
 /// "unchanged" — those were the flaky ones. Traces have the discriminator metrics lack
 /// (<c>redb.route.id</c> on the span, see <c>RouteTelemetryProbe</c>); giving the counters the same
-/// per-route attribution is a separate piece of work, noted in <c>docs/Route-XML/BOUNDARIES.md</c> §2.11.
+/// per-route attribution is a separate piece of work.
 /// </para>
 /// </summary>
 [Collection("Telemetry")]

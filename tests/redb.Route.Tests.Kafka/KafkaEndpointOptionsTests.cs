@@ -23,7 +23,7 @@ public sealed class KafkaEndpointOptionsTests
         opts.Retries.Should().Be(3);
         opts.RecordMetadata.Should().BeFalse();
         opts.Transacted.Should().BeNull("unset, a producer follows the enclosing .Transacted() block");
-        // TransactionIdPrefix removed in волна A3: transactional.id is deliberately never set, the value was discarded
+        // TransactionIdPrefix removed: transactional.id is deliberately never set, the value was discarded
     }
 
     [Fact]
@@ -188,7 +188,8 @@ public sealed class KafkaEndpointOptionsTests
         // enables idempotence + Acks.All but does NOT set transactional.id — configuring one would put
         // librdkafka into transactional mode requiring BeginTransaction/Commit around every Produce,
         // which the connector does not implement (a deferred Produce would throw "Local: Erroneous
-        // state"). See redb.Route.Kafka/KafkaEndpointOptions.BuildProducerConfig + KAFKA_TRANSACTIONS_TODO.md.
+        // state"). See redb.Route.Kafka/KafkaEndpointOptions.BuildProducerConfig; Kafka transactions are the
+        // separate transactionalIdPrefix option.
         config.EnableIdempotence.Should().BeTrue();
         config.Acks.Should().Be(Confluent.Kafka.Acks.All);
         config.TransactionalId.Should().BeNull("transactional.id must stay unset in deferred-idempotent mode");
@@ -198,7 +199,7 @@ public sealed class KafkaEndpointOptionsTests
     [InlineData("earliest", Confluent.Kafka.AutoOffsetReset.Earliest)]
     [InlineData("latest", Confluent.Kafka.AutoOffsetReset.Latest)]
     [InlineData("error", Confluent.Kafka.AutoOffsetReset.Error)]
-    // "unknown" -> Latest was the silent fallback; a typo now throws (волна A1, KafkaLoudConfigTests)
+    // "unknown" -> Latest was the silent fallback; a typo now throws (KafkaLoudConfigTests)
     public void BuildConsumerConfig_AutoOffsetReset_AllValues(string input, Confluent.Kafka.AutoOffsetReset expected)
     {
         var opts = new KafkaEndpointOptions { Brokers = "x:9092", GroupId = "g", AutoOffsetReset = input };
@@ -213,7 +214,7 @@ public sealed class KafkaEndpointOptionsTests
     [InlineData("1", Confluent.Kafka.Acks.Leader)]
     [InlineData("all", Confluent.Kafka.Acks.All)]
     [InlineData("-1", Confluent.Kafka.Acks.All)]
-    // "unknown" -> Leader was the silent fallback; a typo now throws (волна A1, KafkaLoudConfigTests)
+    // "unknown" -> Leader was the silent fallback; a typo now throws (KafkaLoudConfigTests)
     public void BuildProducerConfig_Acks_AllValues(string input, Confluent.Kafka.Acks expected)
     {
         var opts = new KafkaEndpointOptions { Brokers = "x:9092", Acks = input };

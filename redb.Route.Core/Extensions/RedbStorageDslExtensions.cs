@@ -44,7 +44,7 @@ public static class RedbStorageDslExtensions
         ArgumentNullException.ThrowIfNull(propsType);
         ArgumentException.ThrowIfNullOrEmpty(idExpression);
 
-        // Reflection once at definition time, a compiled delegate per message (Ф2 §3.5).
+        // Reflection once at definition time, a compiled delegate per message.
         var load = (Func<IRedbService, long, int, Task<object?>>)LoadHelperDef
             .MakeGenericMethod(propsType)
             .CreateDelegate(typeof(Func<IRedbService, long, int, Task<object?>>));

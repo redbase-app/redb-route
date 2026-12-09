@@ -172,7 +172,7 @@ public class Pop3Consumer : DrainableConsumer
                     MimeMessage mime;
                     if (!_options.FetchBody && !_serverLacksTop)
                     {
-                        // fetchBody=false: envelope scanning - headers only (часть B of the sweep).
+                        // fetchBody=false: envelope scanning - headers only.
                         try
                         {
                             var headerList = await client.GetMessageHeadersAsync(i, processingCt).ConfigureAwait(false);
@@ -183,7 +183,7 @@ public class Pop3Consumer : DrainableConsumer
                             // Headers-only needs the POP3 TOP command, which RFC 1939 makes
                             // OPTIONAL. Without this fallback the poll died with a generic
                             // transient warning every cycle, indistinguishable from a network
-                            // blip (ревью дуги, M16). Fall back to full fetch, say why, once.
+                            // blip. Fall back to full fetch, say why, once.
                             _serverLacksTop = true;
                             Logger?.LogWarning(ex,
                                 "POP3 server does not support the TOP command; fetchBody=false " +

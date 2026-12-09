@@ -114,7 +114,11 @@ internal sealed class AzureServiceBusProducer : ConnectableProducer
     private Func<CancellationToken, Task> PrepareSingle(IExchange exchange, Activity? activity)
     {
         var msg = BuildSingle(exchange, activity);
-        return ct => _sender!.SendMessageAsync(msg, ct);
+        return async ct =>
+        {
+            await _sender!.SendMessageAsync(msg, ct).ConfigureAwait(false);
+            _endpoint.RecordBytesOut(msg.Body.ToMemory().Length);
+        };
     }
 
     private ServiceBusMessage BuildSingle(IExchange exchange, Activity? activity)
@@ -183,7 +187,13 @@ internal sealed class AzureServiceBusProducer : ConnectableProducer
         }
 
         if (batch.Count > 0)
+        {
             await sender.SendMessagesAsync(batch, ct).ConfigureAwait(false);
+            long sent = 0;
+            foreach (var msg in messages)
+                sent += msg.Body.ToMemory().Length;
+            _endpoint.RecordBytesOut(sent);
+        }
     }
 
     // ── Message building ──

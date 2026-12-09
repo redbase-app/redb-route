@@ -9,7 +9,7 @@ using redb.Route.Components;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф1, live: a message signed and encrypted by us is accepted by Holodeck B2B node B (P-Mode
+/// Live: a message signed and encrypted by us is accepted by Holodeck B2B node B (P-Mode
 /// <c>redb-interop-push</c>, through the recorder on port 14091), which answers with a receipt we verify —
 /// its signature, and that its non-repudiation references are exactly the ones we signed.
 /// </summary>
@@ -65,7 +65,7 @@ public class As4HolodeckLiveTests
     }
 
     /// <summary>
-    /// Ф7: an uncompressed text payload is signed over its MIME canonical form (SwA 1.1 §5.4.2) — Exclusive C14N for
+    /// An uncompressed text payload is signed over its MIME canonical form (SwA 1.1 §5.4.2) — Exclusive C14N for
     /// XML, CRLF line endings for other text. The payloads are chosen so that canonical and raw bytes differ.
     /// </summary>
     [As4LiveTheory(RecorderPort)]

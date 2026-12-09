@@ -8,7 +8,7 @@ using SoapDsl = redb.Route.Soap.Fluent.Soap;
 
 namespace redb.Route.Tests.Soap;
 
-/// <summary>Ф3: the two header planes — envelope <c>&lt;soap:Header&gt;</c> vs transport — round-trip.</summary>
+/// <summary>The two header planes — envelope <c>&lt;soap:Header&gt;</c> vs transport — round-trip.</summary>
 public class SoapHeaderPlaneTests
 {
     private static int FreePort() => global::redb.Route.Tests.Shared.TestPorts.Next();

@@ -53,6 +53,7 @@ public sealed class RedisIntegrationTests
         var exchange = new Exchange(new Message("Hello Redis"));
         await producer.Process(exchange);
         await producer.Stop();
+        ((IEndpointStatistics)epSet).BytesOut.Should().Be(11, "SET counts the value it wrote");
 
         var epGet = CreateEndpoint($"GET:{key}");
         var getProducer = (RedisProducer)epGet.CreateProducer();
@@ -63,6 +64,7 @@ public sealed class RedisIntegrationTests
 
         getExchange.Out.Should().NotBeNull();
         getExchange.Out!.Body?.ToString().Should().Be("Hello Redis");
+        ((IEndpointStatistics)epGet).BytesOut.Should().Be(0, "a read command sends no value");
     }
 
     [Fact]

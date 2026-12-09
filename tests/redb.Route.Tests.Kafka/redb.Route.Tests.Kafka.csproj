@@ -14,5 +14,14 @@
   <ItemGroup>
     <Compile Include="../Shared/TestStand.cs" Link="Shared/TestStand.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The broker stand and its faults, shared by the connector suites (tests/Shared/Conformance). -->
+    <Compile Include="../Shared/Conformance/*.cs" Link="Shared/Conformance/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RedbBrokerFaultRun)' != 'true'">
+    <!-- The conformance set needs the fault stand (one KRaft node at 39092): built only by tests/docker/run-fault-suite.sh,
+         which sets RedbBrokerFaultRun, so the release gate, on the compose cluster, never runs it. -->
+    <Compile Remove="KafkaConformanceTests.cs" />
+  </ItemGroup>
 </Project>
 

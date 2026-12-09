@@ -61,16 +61,24 @@ internal sealed class SqlBatchProcessor(SqlEndpoint endpoint, SqlEndpointOptions
 
         var plan = SqlParameterPlan.Create(sql, options.ExplicitParameters, options.PlaceholderStyle, options.BackslashEscapes);
         var factory = endpoint.ResolveConnectionFactory();
-        await using var connection = await factory.CreateConnectionAsync(readOnly: false, ct).ConfigureAwait(false);
-        if (SqlAmbientTransaction.Refusal(connection) is { } refusal)
-            throw refusal;
+        if (!options.BreakBatchOnError && factory.LendsConnection)
+        {
+            throw new InvalidOperationException(
+                $"breakBatchOnError=false undoes a failed item to a savepoint of the batch's own transaction, and " +
+                $"dataSource={options.DataSource} lends a connection whose transaction is not the batch's. Use " +
+                "breakBatchOnError=true: inside a transacted route the route transaction then rolls back on the first error.");
+        }
+
+        // A lent connection (dataSource=redb) is the lender's: no transaction of the batch's own, items bound to the lender's.
+        await using var lease = await SqlConnections.OpenAsync(factory, exchange, readOnly: false, ct).ConfigureAwait(false);
+        var connection = lease.Connection;
         var writer = ChooseWriter(connection);
 
         DbTransaction? transaction = null;
         var committed = false;
         try
         {
-            if (!ambient)
+            if (!ambient && !lease.IsBorrowed)
             {
                 transaction = options.IsolationLevel.HasValue
                     ? await connection.BeginTransactionAsync(options.IsolationLevel.Value, ct).ConfigureAwait(false)
@@ -81,7 +89,7 @@ internal sealed class SqlBatchProcessor(SqlEndpoint endpoint, SqlEndpointOptions
             try
             {
                 outcome = await writer
-                    .WriteAsync(new BatchWriteRequest(connection, transaction, plan, items, exchange, keys), ct)
+                    .WriteAsync(new BatchWriteRequest(connection, transaction ?? lease.Transaction, plan, items, exchange, keys), ct)
                     .ConfigureAwait(false);
             }
             catch (BatchItemFailedException failure)

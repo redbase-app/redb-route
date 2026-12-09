@@ -7,7 +7,7 @@ using redb.Route.Kafka;
 namespace redb.Route.Tests.Kafka;
 
 /// <summary>
-/// Волна A1 плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN: a typo in an enum-valued option must
+/// The options sweep: a typo in an enum-valued option must
 /// fail endpoint creation, not silently fall back to a default. The worst case was security:
 /// <c>securityProtocol=SaslSSL</c> (typo) used to yield a PLAINTEXT connection with no
 /// credentials, because both TryParse branches quietly skipped the assignment. The rest are the
@@ -40,8 +40,8 @@ public sealed class KafkaLoudConfigTests
 
         var optionName = parameters.Split('=')[0];
         act.Should().Throw<ArgumentException>(
-                $"опечатка в '{optionName}' молча давала значение по умолчанию")
-            .WithMessage($"*{optionName}*", "ошибка обязана называть опцию");
+                $"a typo in '{optionName}' silently gave the default value")
+            .WithMessage($"*{optionName}*", "the error must name the option");
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class KafkaLoudConfigTests
     {
         var act = () => CreateEndpoint("securityProtocol=SaslSSLx");
         act.Should().Throw<ArgumentException>().WithMessage("*SaslSsl*",
-            "админ должен увидеть допустимые значения, а не идти в исходники");
+            "the admin must see the allowed values, not go to the sources");
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class KafkaLoudConfigTests
         act.Should().Throw<ArgumentException>().WithMessage("*saslUsername*");
     }
 
-    // ── additionalProperties: both sources, one list of refused properties (review R1, docs/kafka/REVIEW-2026-09-28.md) ──
+    // ── additionalProperties: both sources, one list of refused properties ──
 
     private static KafkaEndpointOptions WithProperty(string name, string value, string? transactionalIdPrefix = null) =>
         new()

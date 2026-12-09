@@ -4,8 +4,7 @@ using Microsoft.Extensions.Logging;
 namespace redb.Route.Kafka;
 
 /// <summary>
-/// Strict parsers for enum-valued Kafka options (волна A1 плана
-/// KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN). Every parse either succeeds or throws an
+/// Strict parsers for enum-valued Kafka options. Every parse either succeeds or throws an
 /// <see cref="ArgumentException"/> naming the option and the valid values — a typo must never
 /// fall back to a default. The worst case was <c>securityProtocol</c>: an unparsed value used to
 /// be silently skipped, yielding a plaintext connection with no credentials; and the canonical

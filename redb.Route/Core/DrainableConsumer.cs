@@ -146,28 +146,13 @@ public abstract class DrainableConsumer : IConsumer
         _drain.Increment();
         try
         {
-            try
-            {
-                await Processor.Process(exchange, processingCt).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (processingCt.IsCancellationRequested)
-            {
-                throw; // shutdown — let the worker loop exit
-            }
-            catch (Exception ex)
-            {
-                // Last-resort net: the route's own error handling (OnException / DeadLetterChannel) runs inside the
-                // pipeline, and a failure it did not handle stays on the exchange; what escapes is a cancellation those
-                // handlers pass on. It goes on the exchange too, so a consumer that decides on the outcome (delete after
-                // read, move on failure) sees a failed route rather than a clean one. Logged and dropped — a single
-                // failure must NOT terminate the worker and silently stop the consumer draining the queue.
-                exchange.Exception ??= ex;
-                Logger?.LogError(ex, "{Consumer} dropped an exchange after an unhandled failure; continuing.", ConsumerName);
-            }
+            // What escapes the pipeline goes on the exchange (a consumer that decides on the outcome, delete after read
+            // or move on failure, sees a failed route); it is logged and dropped: a single failure must NOT terminate the
+            // worker and silently stop the consumer draining the queue. The consumer's stop is rethrown.
+            if (await ExchangeProcessing.RunAsync(Processor, exchange, processingCt).ConfigureAwait(false) is { } escaped)
+                Logger?.LogError(escaped, "{Consumer} dropped an exchange after an unhandled failure; continuing.", ConsumerName);
 
-            if (exchange.Exception is { } failure && !exchange.ExceptionHandled
-                && (failure is not OperationCanceledException || !processingCt.IsCancellationRequested))
-                Telemetry.RouteTelemetryExtensions.RecordFailure(span.Activity, failure);
+            ExchangeProcessing.RecordFailure(exchange, span, processingCt);
         }
         finally
         {

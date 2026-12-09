@@ -10,7 +10,7 @@ using redb.Route.SignalR;
 namespace redb.Route.Tests.SignalR;
 
 /// <summary>
-/// Ф14 волна 7, findings of the review of the phase itself: a hub is an occupant of the shared
+/// Findings of the review of the shared-host work: a hub is an occupant of the shared
 /// listener like any HTTP route, and it has to survive its neighbours coming and going, survive a
 /// restart of its own, and be told apart from a hub with the same path on another port.
 /// </summary>
@@ -65,7 +65,7 @@ public sealed class SignalRLifecycleTests : IAsyncLifetime
         var connection = await ConnectAsync(port, "/hub");
         var reply = await connection.InvokeAsync<object?>("Invoke", "Send", new object?[] { "alive" });
         reply!.ToString().Should().Contain("alive",
-            "хаб — такой же жилец слушателя, как HTTP-маршрут: уход соседа не должен его выселять");
+            "a hub is a tenant of the listener just like an HTTP route: a neighbour leaving must not evict it");
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed class SignalRLifecycleTests : IAsyncLifetime
 
         var connection = await ConnectAsync(port, "/alerts");
         (await connection.InvokeAsync<object?>("Invoke", "X", new object?[] { "b" }))!.ToString()
-            .Should().Be("alerts:b", "остановка одного хаба не должна ронять слушатель второго");
+            .Should().Be("alerts:b", "stopping one hub must not bring down the other's listener");
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class SignalRLifecycleTests : IAsyncLifetime
         var connection = await ConnectAsync(port, "/hub");
         var reply = await connection.InvokeAsync<object?>("Invoke", "Send", new object?[] { "again" });
         reply!.ToString().Should().Contain("again",
-            "перезапуск маршрута обязан поднимать хаб заново, а не падать на «No routes registered»");
+            "a route restart must bring the hub up again, not fail on \"No routes registered\"");
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public sealed class SignalRLifecycleTests : IAsyncLifetime
         var toBeta = await ConnectAsync(betaPort, "/hub");
 
         (await toAlpha.InvokeAsync<object?>("Invoke", "X", new object?[] { "1" }))!.ToString()
-            .Should().Be("alpha:1", "диспетчеризация только по пути путает хабы на разных портах");
+            .Should().Be("alpha:1", "dispatch by path alone mixes up hubs on different ports");
         (await toBeta.InvokeAsync<object?>("Invoke", "X", new object?[] { "1" }))!.ToString()
             .Should().Be("beta:1");
     }

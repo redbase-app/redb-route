@@ -5,7 +5,7 @@ using redb.Route.As4.Security;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф7 (review R5): <c>wsu:Timestamp</c> is checked as WSS4J checks it, the library Domibus and Holodeck verify with —
+/// Review R5: <c>wsu:Timestamp</c> is checked as WSS4J checks it, the library Domibus and Holodeck verify with —
 /// <c>Created</c> is required (BSP R3203), may not lie in the future beyond the clock tolerance nor be older than the
 /// time to live (WSS4J timeStampTTL, 300 s); <c>Expires</c> is optional and, when present, must not have passed.
 /// An <c>Expires</c> far in the future therefore buys nothing: the age is bounded by <c>Created</c>.

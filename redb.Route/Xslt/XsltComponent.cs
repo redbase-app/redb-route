@@ -33,7 +33,7 @@ public sealed class XsltComponent : ComponentBase
         ArgumentNullException.ThrowIfNull(uri);
         var options = new XsltEndpointOptions();
         options.BindFromUri(uri.RawParameters);
-        // Route-XML Ф1.4: the stylesheet path resolves through the context's resource resolver
+        // The stylesheet path resolves through the context's resource resolver
         // (absolute → ResourceRoot → AppContext.BaseDirectory → working directory), so a stylesheet
         // inside an unpacked package is found wherever the worker process happens to run from.
         options.StylesheetPath = string.IsNullOrWhiteSpace(uri.Path)

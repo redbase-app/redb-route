@@ -5,7 +5,7 @@ namespace redb.Route.Processors;
 
 /// <summary>
 /// Outermost per-route wrapper that stamps <see cref="IExchange.Context"/> for the duration of the
-/// route and restores the previous value on exit (METRICS_IN_ROUTE_PLAN, П1).
+/// route and restores the previous value on exit.
 /// </summary>
 /// <remarks>
 /// Save/set/restore rather than set-once, so "current" means the route actually executing: inside

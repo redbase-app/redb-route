@@ -43,6 +43,12 @@ public abstract class QuartzConsumerBase : IConsumer
     private string? _registryKey;
     private string? _contextId;
 
+    /// <summary>
+    /// How far ahead the replacement of a paused trigger starts, so it cannot fire before it is paused again. A trigger
+    /// that stays paused loses nothing by it; one resumed within the margin fires first at its end.
+    /// </summary>
+    internal static readonly TimeSpan PausedReplaceMargin = TimeSpan.FromSeconds(10);
+
     /// <summary>Maximum time to wait for in-flight jobs to complete during stop.</summary>
     public TimeSpan DrainTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
@@ -177,14 +183,36 @@ public abstract class QuartzConsumerBase : IConsumer
             var triggerKey = new TriggerKey(effectiveJobName, _groupName);
             var trigger = BuildTrigger(triggerKey, jobKey);
 
-            // Replace or create trigger
-            if (await _scheduler.CheckExists(triggerKey, ct).ConfigureAwait(false))
+            // An operator's pause (a host's panel, CLI or API) stays. On a persistent store the route never pauses, so a
+            // paused trigger there is the operator's; so it is on an in-memory store without pauseJob=true. Where the
+            // in-memory stop paused (pauseJob=true) or removed (deleteJob=true) the job itself, its note on the
+            // scheduler tells whether the operator had paused it: taken here, it lives from one stop to the next start.
+            var notedPause = !_persistentStore && TakeOperatorPause(_scheduler, jobKey);
+            var exists = await _scheduler.CheckExists(triggerKey, ct).ConfigureAwait(false);
+            var held = exists
+                ? await _scheduler.GetTriggerState(triggerKey, ct).ConfigureAwait(false) == TriggerState.Paused
+                  && (_persistentStore || !_pauseJob || notedPause)
+                : notedPause;
+
+            if (held)
             {
-                await _scheduler.RescheduleJob(triggerKey, trigger, ct).ConfigureAwait(false);
+                // A trigger is stored as waiting: the held one starts after a margin and is paused again within it, so
+                // nothing fires between the two calls, on this node or another of the cluster.
+                var holdUntil = DateTimeOffset.UtcNow + PausedReplaceMargin;
+                if (trigger.StartTimeUtc < holdUntil && (trigger.EndTimeUtc is null || trigger.EndTimeUtc > holdUntil))
+                    trigger = trigger.GetTriggerBuilder().StartAt(holdUntil).Build();
             }
+
+            if (exists)
+                await _scheduler.RescheduleJob(triggerKey, trigger, ct).ConfigureAwait(false);
             else
-            {
                 await _scheduler.ScheduleJob(trigger, ct).ConfigureAwait(false);
+
+            if (held)
+            {
+                await _scheduler.PauseTrigger(triggerKey, ct).ConfigureAwait(false);
+                logger?.LogInformation("{Endpoint}: Quartz job '{Job}' was paused on the scheduler and stays paused; " +
+                    "resume it there to fire it again.", EndpointUri.Sanitize(EndpointUriKey), jobKey);
             }
 
             _contextId = routeContext.ContextId;
@@ -218,6 +246,15 @@ public abstract class QuartzConsumerBase : IConsumer
             : _jobName;
         var triggerKey = new TriggerKey(effectiveJobName, _groupName);
         var jobKey = new JobKey(effectiveJobName, _groupName);
+
+        // A trigger paused before this stop touches it is the operator's: noted on the scheduler for the next start of
+        // the route, before the pause or removal below hides it.
+        if (!_persistentStore && (_pauseJob || _deleteJob)
+            && await _scheduler.CheckExists(triggerKey, ct).ConfigureAwait(false)
+            && await _scheduler.GetTriggerState(triggerKey, ct).ConfigureAwait(false) == TriggerState.Paused)
+        {
+            NoteOperatorPause(_scheduler, jobKey);
+        }
 
         if (_persistentStore)
         {
@@ -357,6 +394,26 @@ public abstract class QuartzConsumerBase : IConsumer
 
         PopulateExchangeProperties(exchange, context);
         return exchange;
+    }
+
+    private const string OperatorPausePrefix = "redb.route.quartz.operator-paused:";
+
+    /// <summary>
+    /// Notes on <paramref name="scheduler"/> that the operator had paused <paramref name="jobKey"/> when its route
+    /// stopped. Kept in the scheduler's own context, so it lives exactly as long as an in-memory store does: across a
+    /// restart of the route or a new context on a host's scheduler, gone with the scheduler.
+    /// </summary>
+    private static void NoteOperatorPause(IScheduler scheduler, JobKey jobKey)
+    {
+        lock (scheduler.Context)
+            scheduler.Context.Put(OperatorPausePrefix + jobKey, true);
+    }
+
+    /// <summary>Takes the note of <see cref="NoteOperatorPause"/>: whether it was there.</summary>
+    private static bool TakeOperatorPause(IScheduler scheduler, JobKey jobKey)
+    {
+        lock (scheduler.Context)
+            return scheduler.Context.Remove(OperatorPausePrefix + jobKey);
     }
 
     /// <summary>

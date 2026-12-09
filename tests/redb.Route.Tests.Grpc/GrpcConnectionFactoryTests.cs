@@ -64,7 +64,7 @@ public sealed class GrpcConnectionFactoryTests
         var uri = EndpointUriParser.Parse("grpc://0.0.0.0:50051?connectionFactory=absent");
         var act = () => component.CreateEndpoint(uri);
 
-        // Ф11 Ж-1: опечатка в connectionFactory обязана падать громко, а не молча фолбэчиться
+        // A typo in connectionFactory must fail loud, not fall back silently
         act.Should().Throw<InvalidOperationException>()
             .Which.Message.Should().Contain("absent");
     }

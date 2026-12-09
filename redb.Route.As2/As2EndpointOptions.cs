@@ -10,8 +10,7 @@ namespace redb.Route.As2;
 /// redacted in logs. A partner profile (certificates, IDs, algorithms) usually comes from a named
 /// <see cref="As2ConnectionFactory"/> in the registry via <c>connectionFactory=name</c>. The agreement has one
 /// source: with a factory named, the inline agreement options below are refused on the URI; without one, they are the
-/// whole agreement (no certificates, so only for an agreement that neither signs nor encrypts). See
-/// <c>docs/as2/02-DESIGN.md §3</c>.
+/// whole agreement (no certificates, so only for an agreement that neither signs nor encrypts).
 /// </summary>
 public sealed class As2EndpointOptions : EndpointOptions
 {

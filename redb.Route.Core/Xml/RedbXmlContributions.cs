@@ -9,7 +9,7 @@ using redb.Route.Xml;
 namespace redb.Route.RedbCore.Xml;
 
 /// <summary>
-/// The redb storage elements of the route markup (Route-XML, Р21 contributions of this
+/// The redb storage elements of the route markup (contributions of this
 /// package): <c>&lt;redbGet&gt;</c>, <c>&lt;redbSave&gt;</c>, <c>&lt;redbDelete&gt;</c>,
 /// <c>&lt;redbQuery&gt;</c> in routes and the <c>&lt;redb&gt;</c> bridge block in
 /// <c>context.xml</c>. Parse, schema shape and C# printing live together per element.

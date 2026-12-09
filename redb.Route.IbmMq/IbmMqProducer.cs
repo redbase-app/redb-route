@@ -27,6 +27,7 @@ public sealed class IbmMqProducer : ConnectableProducer
     private MQTopic? _outputTopic;
     private MQQueueManager? _qm;
 
+
     // ── RPC infrastructure ──
     private readonly ConcurrentDictionary<string, PendingReply> _pendingResponses = new();
     private readonly IHeaderFilterStrategy _headerFilter;
@@ -73,7 +74,18 @@ public sealed class IbmMqProducer : ConnectableProducer
     {
         // Each producer owns its own MQQueueManager to avoid MQI-call serialisation
         // deadlocks with consumers / RPC reply loops on the same broker connection.
-        _qm = await _endpoint.CreateDedicatedQueueManagerAsync($"producer:{_endpoint.Destination}", ct).ConfigureAwait(false);
+        // A connect made while the queue manager starts can hang: the attempt is bounded by Reconnect.AttemptTimeout,
+        // and a connection it still opens later is disconnected.
+        var qm = await Supervisor.AttemptAsync(
+            c => _endpoint.CreateDedicatedQueueManagerAsync($"producer:{_endpoint.Destination}", c),
+            late => IbmMqConnectionLoss.DisconnectQuietly(late, Logger), ct).ConfigureAwait(false);
+        await OpenOnAsync(qm, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Opens the producer's destination, and its reply receiver for request-reply, on a new connection.</summary>
+    private async Task OpenOnAsync(MQQueueManager qm, CancellationToken ct)
+    {
+        _qm = qm;
 
         if (_options.DestinationType == IbmMqDestinationType.Topic)
         {
@@ -153,6 +165,7 @@ public sealed class IbmMqProducer : ConnectableProducer
     public override async Task Process(IExchange exchange, CancellationToken ct = default)
     {
         EnsureStarted();
+        await EnsureConnectedAsync(ct).ConfigureAwait(false);
 
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
@@ -177,6 +190,7 @@ public sealed class IbmMqProducer : ConnectableProducer
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 activity.RecordFailure(ex);
+                MarkLostIfConnection(ex);
                 throw;
             }
             return;
@@ -207,10 +221,41 @@ public sealed class IbmMqProducer : ConnectableProducer
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             activity.RecordFailure(ex);
+            MarkLostIfConnection(ex);
             throw;
         }
     }
 
+    // ── Lost connection ──
+
+    /// <summary>
+    /// Marks the connection lost when <paramref name="failure"/> (or an exception inside it) carries a lost-connection
+    /// reason code: the producer's supervisor records it on the endpoint, the requests still waiting for a reply on that
+    /// connection fail at once (<see cref="OnConnectionLost"/>), and the next <see cref="Process"/> reconnects. The failed
+    /// send is not resent: a put that failed this way may or may not have reached the queue manager.
+    /// </summary>
+    private void MarkLostIfConnection(Exception failure)
+    {
+        for (var e = failure; e != null; e = e.InnerException)
+        {
+            if (e is MQException mq && IbmMqConnectionLoss.IsConnectionLost(mq.ReasonCode))
+            {
+                MarkConnectionLost(mq);
+                return;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnConnectionLost(Exception cause)
+    {
+        foreach (var key in _pendingResponses.Keys)
+        {
+            if (_pendingResponses.TryRemove(key, out var pending))
+                pending.Reply.TrySetException(new InvalidOperationException(
+                    $"{ProducerName}: the connection to the queue manager was lost before the reply came", cause));
+        }
+    }
     // ── A list of messages ──
 
     /// <summary>
@@ -244,16 +289,14 @@ public sealed class IbmMqProducer : ConnectableProducer
         if (TransactedActions.Defers(exchange, _options.Transacted))
         {
             var joined = TransactedActions.JoinBatch(exchange, _batchKey,
-                () => new IbmMqSendBatch(_outputQueue, _outputTopic, _options.DestinationType, _endpoint.Destination, qm,
-                    _commitLock, Logger),
+                () => NewSendBatch(qm),
                 ProducerName);
             foreach (var msg in built)
                 joined.Add(msg);
             return;
         }
 
-        var unit = new IbmMqSendBatch(_outputQueue, _outputTopic, _options.DestinationType, _endpoint.Destination, qm,
-            _commitLock, Logger);
+        var unit = NewSendBatch(qm);
         foreach (var msg in built)
             unit.Add(msg);
         await unit.Commit(ct).ConfigureAwait(false);
@@ -280,8 +323,7 @@ public sealed class IbmMqProducer : ConnectableProducer
         // MQCMIT commits them together, or MQBACK drops them all.
         var qm = _qm ?? throw new InvalidOperationException("IBM MQ producer not connected");
         var batch = TransactedActions.JoinBatch(exchange, _batchKey,
-            () => new IbmMqSendBatch(_outputQueue, _outputTopic, _options.DestinationType, _endpoint.Destination, qm,
-                _commitLock, Logger),
+            () => NewSendBatch(qm),
             ProducerName);
         batch.Add(msg);
     }
@@ -394,7 +436,7 @@ public sealed class IbmMqProducer : ConnectableProducer
                     {
                         pending.Reply.TrySetException(ex);
                     }
-                });
+                }, MarkConnectionLost);
                 await _xmsReply.StartAsync(ct).ConfigureAwait(false);
 
                 _rpcSetup = true;
@@ -488,11 +530,11 @@ public sealed class IbmMqProducer : ConnectableProducer
                     }
                 }
             }
-            catch (MQException ex) when (ex.ReasonCode == MQC.MQRC_Q_MGR_QUIESCING ||
-                                          ex.ReasonCode == MQC.MQRC_CONNECTION_BROKEN)
+            catch (MQException ex) when (IbmMqConnectionLoss.IsConnectionLost(ex.ReasonCode))
             {
+                // The waiting requests fail at once; the next send reconnects and starts a new reply loop.
                 if (!ct.IsCancellationRequested)
-                    Logger?.LogWarning("IBM MQ RPC reply connection interrupted: RC={ReasonCode}", ex.ReasonCode);
+                    MarkConnectionLost(ex);
                 break;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
@@ -513,7 +555,13 @@ public sealed class IbmMqProducer : ConnectableProducer
             _outputTopic!.Put(msg, pmo);
         else
             _outputQueue!.Put(msg, pmo);
+        _endpoint.RecordBytesOut(msg.MessageLength);
     }
+
+    // The puts of one transacted block or one list body, committed together; their bytes count once committed.
+    private IbmMqSendBatch NewSendBatch(MQQueueManager qm) =>
+        new(_outputQueue, _outputTopic, _options.DestinationType, _endpoint.Destination, qm, _commitLock, Logger,
+            _endpoint.RecordBytesOut, MarkConnectionLost);
 
     // ── Helpers ──
 

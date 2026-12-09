@@ -12,7 +12,7 @@ using Xunit;
 namespace redb.Route.Tests.Hosting;
 
 /// <summary>
-/// Ф14 волна 1, reworked for 4.4.0: the two extension points the shared host has for transports that are not a route
+/// Reworked for 4.4.0: the two extension points the shared host has for transports that are not a route
 /// table entry. Every listener accepts WebSocket upgrades, and <see cref="SharedHttpServerManager.RegisterEndpoints"/>
 /// maps framework endpoints with a container of their own onto a listener, before or after it started.
 /// </summary>
@@ -42,7 +42,7 @@ public sealed class SharedHostExtensibilityTests : IAsyncLifetime
         var port = GetFreePort();
         _manager.RegisterRoute("127.0.0.1", port, "/ws", "GET", async ctx =>
         {
-            ctx.WebSockets.IsWebSocketRequest.Should().BeTrue("UseWebSockets стоит на каждом слушателе");
+            ctx.WebSockets.IsWebSocketRequest.Should().BeTrue("UseWebSockets is on every listener");
             using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
             var buffer = new byte[64];
             var result = await socket.ReceiveAsync(buffer, CancellationToken.None);
@@ -104,7 +104,7 @@ public sealed class SharedHostExtensibilityTests : IAsyncLifetime
         await _manager.EnsureStarted("127.0.0.1", port);
 
         _manager.Invoking(m => m.EnableWebSockets("127.0.0.1", port)).Should().NotThrow(
-            "апгрейды уже принимаются, а keep-alive работающего слушателя не меняется");
+            "upgrades are already accepted, and the keep-alive of a running listener does not change");
         (await _client.GetStringAsync($"http://127.0.0.1:{port}/x")).Should().Be("x");
     }
 
@@ -125,7 +125,7 @@ public sealed class SharedHostExtensibilityTests : IAsyncLifetime
         await _manager.EnsureStarted("127.0.0.1", port);
 
         (await _client.GetStringAsync($"http://127.0.0.1:{port}/mapped")).Should().Be("from-registration",
-            "запрос к эндпоинту регистрации идёт в области её контейнера");
+            "a request to a registration's endpoint runs in the scope of its container");
         (await _client.GetStringAsync($"http://127.0.0.1:{port}/plain")).Should().Be("plain");
     }
 
@@ -142,7 +142,7 @@ public sealed class SharedHostExtensibilityTests : IAsyncLifetime
                 ctx.Response.WriteAsync(ctx.RequestServices.GetRequiredService<Marker>().Value)));
 
         (await _client.GetStringAsync($"http://127.0.0.1:{port}/late")).Should().Be("late",
-            "эндпоинты встают в работающий слушатель");
+            "endpoints join a running listener");
         (await _client.GetStringAsync($"http://127.0.0.1:{port}/plain")).Should().Be("plain");
     }
 
@@ -212,7 +212,7 @@ public sealed class SharedHostExtensibilityTests : IAsyncLifetime
         await _manager.EnsureStarted("127.0.0.1", port);
 
         (await _client.GetStringAsync($"http://127.0.0.1:{port}/same")).Should().Be("endpoint",
-            "catch-all таблицы маршрутов стоит последним");
+            "the route table's catch-all comes last");
 
         registration.Dispose();
         (await _client.GetStringAsync($"http://127.0.0.1:{port}/same")).Should().Be("route-table");

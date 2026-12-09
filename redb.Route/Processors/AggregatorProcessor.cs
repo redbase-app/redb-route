@@ -75,7 +75,7 @@ public class AggregatorProcessor : IProcessor, IAsyncDisposable, IStopAwareProce
     private readonly Dictionary<string, Group> _aggregated = new(StringComparer.Ordinal);
     private readonly object _lock = new();
 
-    // ── Inactivity timeout (Route-XML Ф1.3, Camel completionTimeout parity) ──────────────
+    // ── Inactivity timeout (Camel completionTimeout parity) ──────────────────────────────
     // A group whose last arrival is older than the timeout completes with what it has. The
     // flush rides a periodic scan timer, the same shape the resequencer established: the
     // callback is fire-and-forget, an exception from the target lands on the exchange.

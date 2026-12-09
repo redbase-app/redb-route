@@ -36,7 +36,7 @@ public sealed class As2InteropTheoryAttribute : TheoryAttribute
 }
 
 /// <summary>
-/// Ф8 interop tests against a real OpenAS2 server (profile <c>as2</c> of <c>docker-compose.tests.yml</c>). These prove interop
+/// Interop tests against a real OpenAS2 server (profile <c>as2</c> of <c>docker-compose.tests.yml</c>). These prove interop
 /// correctness — that an external AS2 implementation accepts our signed+encrypted wire format and MIC —
 /// which loopback e2e cannot. Skipped visibly without the stand (<see cref="As2InteropFactAttribute"/>).
 /// Run with <c>--filter Category=Interop</c> once <c>tests/docker/gen-certs.sh</c> has run and the <c>as2</c> profile is up.

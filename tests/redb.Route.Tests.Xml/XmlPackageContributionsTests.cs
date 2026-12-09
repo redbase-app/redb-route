@@ -10,11 +10,11 @@ using redb.Route.Xml;
 namespace redb.Route.Tests.Xml;
 
 /// <summary>
-/// The first REAL package contributions through the Р21 channel — `redb.Route.Cache`,
+/// The first REAL package contributions through the extension channel — `redb.Route.Cache`,
 /// `redb.Route.JsonTransform`, `redb.Route.Templates` each ship their element (parse + schema
 /// shape + C# printing in one class) and a host registers them via
 /// <see cref="XmlRouteLoaderOptions.Extensions"/>. This closes the last "package elements" rows
-/// of the Ф0 §4 table reachable before Tsak (`&lt;rest&gt;` waits for the Http package to be
+/// of the element table reachable before Tsak (`&lt;rest&gt;` waits for the Http package to be
 /// free, `redb.Route.Core` waits for the owner).
 /// </summary>
 public class XmlPackageContributionsTests : IAsyncLifetime

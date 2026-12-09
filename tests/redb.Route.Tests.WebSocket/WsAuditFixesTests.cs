@@ -16,7 +16,7 @@ using redb.Route.WebSocket;
 namespace redb.Route.Tests.WebSocket;
 
 /// <summary>
-/// Ф14 волны 2, 5 и 6: the findings of the WebSocket audit, one test each.
+/// The findings of the WebSocket audit, one test each.
 /// Every test here was red before its fix.
 /// </summary>
 public sealed class WsAuditFixesTests : IAsyncLifetime
@@ -64,11 +64,11 @@ public sealed class WsAuditFixesTests : IAsyncLifetime
         var act = () => consumer.Start();
 
         (await act.Should().ThrowAsync<InvalidOperationException>(
-            "wss без сертификата поднимал открытый сокет и рапортовал wss:// в логе"))
+            "wss without a certificate opened a plain socket and reported wss:// in the log"))
             .WithMessage("*sslCertPath*");
     }
 
-    // ── Волна 2. The handshake is authenticated by a host-supplied delegate ──
+    // ── The handshake is authenticated by a host-supplied delegate ───────────
 
     [Fact]
     public async Task Authenticate_RejectsHandshakeWithoutToken()
@@ -82,7 +82,7 @@ public sealed class WsAuditFixesTests : IAsyncLifetime
         using var client = new ClientWebSocket();
         var act = () => client.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/secure"), CancellationToken.None);
 
-        await act.Should().ThrowAsync<WebSocketException>("апгрейд без токена обязан отклоняться");
+        await act.Should().ThrowAsync<WebSocketException>("an upgrade without a token must be refused");
         consumer.ActiveConnections.Should().Be(0);
     }
 
@@ -123,7 +123,7 @@ public sealed class WsAuditFixesTests : IAsyncLifetime
         using var client = new ClientWebSocket();
         await client.ConnectAsync(new Uri($"ws://localhost:{port}/chat"), CancellationToken.None);
         client.State.Should().Be(WebSocketState.Open,
-            "IPAddress.Parse(\"localhost\") бросал FormatException вместо запуска слушателя");
+            "IPAddress.Parse(\"localhost\") threw FormatException instead of starting the listener");
     }
 
     // ── WS-4. The server could not push to its own clients ──
@@ -153,7 +153,7 @@ public sealed class WsAuditFixesTests : IAsyncLifetime
 
         (await ReceiveText(first)).Should().Be("quote:42");
         (await ReceiveText(second)).Should().Be("quote:42",
-            "маршрут обязан уметь инициативно слать своим ws-клиентам, а не только отвечать");
+            "a route must be able to push to its ws clients on its own, not only reply");
     }
 
     [Fact]
@@ -188,7 +188,7 @@ public sealed class WsAuditFixesTests : IAsyncLifetime
 
         var stray = ReceiveText(other);
         var raced = await Task.WhenAny(stray, Task.Delay(300));
-        raced.Should().NotBeSameAs(stray, "адресный push не должен уходить остальным клиентам");
+        raced.Should().NotBeSameAs(stray, "an addressed push must not go to the other clients");
     }
 
     [Fact]
@@ -239,7 +239,7 @@ public sealed class WsAuditFixesTests : IAsyncLifetime
         await producer.Process(exchange);
 
         exchange.Out!.Body.Should().Be("echo:tls",
-            "у ClientWebSocket не настраивалась проверка сертификата вовсе: staging был недостижим");
+            "ClientWebSocket had no certificate check setting at all: staging was unreachable");
     }
 
     // ── WS-7. reconnect=true against a dead server never returned ──
@@ -277,12 +277,12 @@ public sealed class WsAuditFixesTests : IAsyncLifetime
                 await producer.Process(new Exchange(new Message("after it is gone")));
         };
         await act.Should().ThrowAsync<Exception>(
-            "с reconnect=true и maxReconnectAttempts=0 обмен не возвращался никогда: " +
-            "ошибка не всплывала, dead-letter не срабатывал, маршрут просто висел");
+            "with reconnect=true and maxReconnectAttempts=0 the exchange never returned: " +
+            "no error surfaced, the dead letter did not fire, the route just hung");
         started.Stop();
 
         started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(15),
-            "reconnectTimeout — это потолок, а не пожелание");
+            "reconnectTimeout is a ceiling, not a wish");
     }
 
     // ── WS-8. the producer name leaked the URI password into the log ──
@@ -295,7 +295,7 @@ public sealed class WsAuditFixesTests : IAsyncLifetime
         var producer = (WsProducer)endpoint.CreateProducer();
 
         producer.DiagnosticName.Should().NotContain("s3cr3t",
-            "имя продюсера уезжает в лог строкой «producer started»");
+            "the producer name goes to the log in the line \"producer started\"");
     }
 
     // ── WS-12. the producer span had no destination ──
@@ -328,7 +328,7 @@ public sealed class WsAuditFixesTests : IAsyncLifetime
             a.Kind == ActivityKind.Producer
             && ((a.GetTagItem("redb.route.endpoint") as string) ?? string.Empty).Contains($":{port}/")).Subject;
         span.GetTagItem("messaging.destination.name").Should().Be("/feed",
-            "у SignalR destination был, у WebSocket — нет, хотя адрес известен");
+            "SignalR had a destination, WebSocket did not, though the address is known");
     }
 
     // ── WS-1. producer statistics were never recorded ──
@@ -351,8 +351,8 @@ public sealed class WsAuditFixesTests : IAsyncLifetime
         // hand-built producer records only what the core cannot see - the wire bytes. The routed
         // counterpart lives in WsStatisticsOwnershipTests.
         var stats = (IEndpointStatistics)endpoint;
-        stats.BytesOut.Should().Be(5, "wire-байты остаются за коннектором");
-        stats.MessagesOut.Should().Be(0, "MessagesOut пишет ядро, самозапись задваивала в маршруте");
+        stats.BytesOut.Should().Be(5, "wire bytes stay with the connector");
+        stats.MessagesOut.Should().Be(0, "MessagesOut is written by the core, the own write doubled it in the route");
     }
 
     // ── The DSL exposes what the options gained ──
@@ -370,7 +370,7 @@ public sealed class WsAuditFixesTests : IAsyncLifetime
             .Should().Contain("reconnectTimeout=30000");
     }
 
-    // ── Мелочи: a bad encoding name threw a bare framework ArgumentException ──
+    // ── Minor: a bad encoding name threw a bare framework ArgumentException ───
 
     [Fact]
     public void UnknownEncoding_IsRejectedByValidate()

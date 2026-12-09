@@ -61,7 +61,7 @@ public class SedaComponentTests : IAsyncLifetime
     public void Options_DefaultValues()
     {
         var opts = new SedaEndpointOptions();
-        opts.ResolvedConcurrentConsumers.Should().Be(1, "дефолт остаётся 1, как у Camel/Spring/Azure (В-7)");
+        opts.ResolvedConcurrentConsumers.Should().Be(1, "the default stays 1, as in Camel/Spring/Azure");
         opts.Size.Should().Be(1000, "bounded by default, as Camel's seda: an unbounded queue is an explicit size=0");
         opts.Timeout.Should().Be(30000);
     }

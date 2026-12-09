@@ -102,7 +102,7 @@ internal sealed class SignalRHubHost : IAsyncDisposable
 
         var signalR = services.AddSignalR(hub =>
         {
-            // Волна В4 плана лимитов: SignalR's own per-client invocation parallelism.
+            // SignalR's own per-client invocation parallelism.
             // 0 keeps SignalR's default (1 = per-client serial).
             if (options.MaxParallelInvocationsPerClient > 0)
                 hub.MaximumParallelInvocationsPerClient = options.MaxParallelInvocationsPerClient;

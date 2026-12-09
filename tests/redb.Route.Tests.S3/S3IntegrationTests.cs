@@ -22,7 +22,7 @@ public sealed class S3IntegrationTests : IAsyncLifetime
     private const string SecretKey = "minioadmin";
     private const string Region = "us-east-1";
 
-    // Bucket per TFM (S-В): three test assemblies run in parallel against one MinIO, and
+    // Bucket per TFM: three test assemblies run in parallel against one MinIO, and
     // one assembly's DisposeAsync cleanup must not delete another's freshly seeded objects.
     private static readonly string TestBucket = $"integration-tests-net{Environment.Version.Major}";
 

@@ -23,8 +23,8 @@ namespace redb.Route.XPath2;
 /// <b>What this is not.</b> XQuery. <c>let</c>, <c>where</c> and <c>order by</c> are XQuery
 /// clauses, not XPath 2.0 ones, and the engine rejects them — so there is no sorting and no
 /// grouping here. Filtering goes in a predicate (<c>for $o in /orders/order[total > 8] return …</c>)
-/// rather than in a <c>where</c>. See <c>docs/V4/12-XQUERY.md</c> for why a full XQuery processor is
-/// not shipped: every .NET implementation of one is commercial.
+/// rather than in a <c>where</c>. A full XQuery processor is not shipped: every .NET
+/// implementation of one is commercial.
 /// </para>
 /// <para>
 /// The path is compiled once, when the route is built, so a malformed expression fails the build

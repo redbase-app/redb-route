@@ -27,7 +27,7 @@ public sealed class SqsEndpointOptions : AwsEndpointOptions
     public int VisibilityTimeout { get; set; }
 
     /// <summary>Concurrent receive/processing loops: a number or "auto" (= max(CPU, 2)). Default 1 (serial).</summary>
-    // A string so "auto" binds verbatim instead of silently degrading to the int default (В-7).
+    // A string so "auto" binds verbatim instead of silently degrading to the int default.
     public string? ConcurrentConsumers { get; set; }
 
     /// <summary>Resolved consumer parallelism (see <see cref="ConcurrencyOption"/>).</summary>

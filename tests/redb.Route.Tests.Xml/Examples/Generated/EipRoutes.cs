@@ -21,10 +21,10 @@ public sealed class EipRoutes : RouteBuilder
         Context!.AddToRegistry("idempotentRepo", XmlBeans.Create(Context!, "redb.Route.Processors.InMemoryIdempotentRepository, redb.Route", [], []));
         Context!.AddToRegistry("demoStamps", XmlBeans.Create(Context!, "Acme.Demo.DemoStamps, Acme.Demo", [], []));
 
-        // Агрегатор: 3 события одной партии в одно
+        // Aggregator: 3 events of one batch into one
         var route0 = From("timer://agg-source?period=2000&repeatCount=9");
         route0.RouteId("demo-aggregator");
-        route0.Description("Агрегатор: 3 события одной партии в одно");
+        route0.Description("Aggregator: 3 events of one batch into one");
         route0.To("bean:#demoStamps?method=SetBatchIdAndBody");
         route0.Log("[AGG] Event: batchId=${header.batchId}, body=${body}");
         var s1 = route0.Aggregate("${header.batchId}", AggregationStrategies.ByName("concat: + "), null, 3);
@@ -32,10 +32,10 @@ public sealed class EipRoutes : RouteBuilder
         s1.Log("[AGG] Aggregated 3 events: ${body}");
         s1.EndAggregate();
 
-        // Широковещание на три endpoint-а
+        // Broadcast to three endpoints
         var route2 = From("direct://demo-multicast");
         route2.RouteId("demo-multicast");
-        route2.Description("Широковещание на три endpoint-а");
+        route2.Description("Broadcast to three endpoints");
         route2.Log("[MCAST] Broadcasting to 3 endpoints...");
         var s3 = route2.Multicast();
         s3.ParallelProcessing();
@@ -61,10 +61,10 @@ public sealed class EipRoutes : RouteBuilder
         route6.Log("[MCAST-C] Received copy: ${body}");
         route6.SetHeader("mcast.c", "done");
 
-        // Динамический список получателей
+        // Dynamic list of recipients
         var route7 = From("direct://demo-recipient-list");
         route7.RouteId("demo-recipient-list");
-        route7.Description("Динамический список получателей");
+        route7.Description("Dynamic list of recipients");
         route7.Log("[RCPT] Routing to dynamic recipients: targets=${header.targets}");
         route7.RecipientList("${header.targets}", ",", true);
         route7.Log("[RCPT] All recipients processed");
@@ -77,10 +77,10 @@ public sealed class EipRoutes : RouteBuilder
         route9.RouteId("demo-rcpt-b");
         route9.Log("[RCPT-B] Got message: ${body}");
 
-        // Пошаговая маршрутизация по состоянию
+        // Step-by-step routing by state
         var route10 = From("direct://demo-dynamic-router");
         route10.RouteId("demo-dynamic-router");
-        route10.Description("Пошаговая маршрутизация по состоянию");
+        route10.Description("Step-by-step routing by state");
         route10.SetProperty("router.step", Expr("0"));
         route10.Log("[DROUTER] Starting dynamic routing...");
         route10.DynamicRouter("property.router.step == 0 ? 'direct://drouter-validate' : (property.router.step == 1 ? 'direct://drouter-transform' : (property.router.step == 2 ? 'direct://drouter-store' : null))");
@@ -103,10 +103,10 @@ public sealed class EipRoutes : RouteBuilder
         route13.Log("[DROUTER] Step 3: Store - body=${body}");
         route13.SetProperty("router.step", Expr("${property.router.step + 1}"));
 
-        // Цикл: тело прирастает на каждой итерации
+        // Loop: the body grows on every iteration
         var route14 = From("direct://demo-loop");
         route14.RouteId("demo-loop");
-        route14.Description("Цикл: тело прирастает на каждой итерации");
+        route14.Description("Loop: the body grows on every iteration");
         route14.Log("[LOOP] Looping 3 times...");
         var s15 = route14.Loop(3);
         s15.Log("[LOOP]   iteration...");
@@ -114,19 +114,19 @@ public sealed class EipRoutes : RouteBuilder
         s15.EndLoop();
         route14.Log("[LOOP] Result: ${body}");
 
-        // Восстановление порядка по seqNum
+        // Restoring the order by seqNum
         var route16 = From("direct://demo-resequencer");
         route16.RouteId("demo-resequencer");
-        route16.Description("Восстановление порядка по seqNum");
+        route16.Description("Restoring the order by seqNum");
         route16.Log("[RESEQ] Received seq=${header.seqNum}: ${body}");
         var s17 = route16.Resequence("${header.seqNum}", 5, TimeSpan.FromSeconds(3));
         s17.Log("[RESEQ] Delivered in order: seq=${header.seqNum}, body=${body}");
         s17.EndResequence();
 
-        // Обогащение: ответ в заголовок enriched.data
+        // Enrichment: the reply into the header enriched.data
         var route18 = From("direct://demo-enrich");
         route18.RouteId("demo-enrich");
-        route18.Description("Обогащение: ответ в заголовок enriched.data");
+        route18.Description("Enrichment: the reply into the header enriched.data");
         route18.Log("[ENRICH] Original body: ${body}");
         route18.Enrich("direct://enrichment-source", AggregationStrategies.ByName("intoHeader:enriched.data"));
         route18.Log("[ENRICH] Enriched: body=${body}, enriched.data=${header.enriched.data}");
@@ -137,10 +137,10 @@ public sealed class EipRoutes : RouteBuilder
         route19.SetBody(Expr("extra-info-for-${header.traceId ?? 'unknown'}"));
         route19.Log("[ENRICH-SRC] Returning: ${body}");
 
-        // Дедупликация по messageId
+        // Deduplication by messageId
         var route20 = From("direct://demo-idempotent");
         route20.RouteId("demo-idempotent");
-        route20.Description("Дедупликация по messageId");
+        route20.Description("Deduplication by messageId");
         route20.Log("[IDEMP] messageId=${header.messageId}");
         var s21 = route20.IdempotentConsumer("${header.messageId}", "idempotentRepo", true);
         s21.Log("[IDEMP] First time seeing this message, processing...");
@@ -148,10 +148,10 @@ public sealed class EipRoutes : RouteBuilder
         s21.Log("[IDEMP] Done");
         s21.EndIdempotentConsumer();
 
-        // Ограничение частоты: 5/сек
+        // Rate limit: 5/sec
         var route22 = From("direct://demo-throttle");
         route22.RouteId("demo-throttle");
-        route22.Description("Ограничение частоты: 5/сек");
+        route22.Description("Rate limit: 5/sec");
         route22.Log("[THROTTLE] Incoming request...");
         var s23 = route22.Throttle(5);
         s23.Period(TimeSpan.FromSeconds(1));

@@ -5,13 +5,13 @@ using redb.Route.Abstractions;
 namespace redb.Route.Xml;
 
 /// <summary>
-/// The structured endpoint form (Ф0 §7.2): an address-carrying step (<c>&lt;from&gt;</c>,
+/// The structured endpoint form: an address-carrying step (<c>&lt;from&gt;</c>,
 /// <c>&lt;to&gt;</c>, <c>&lt;toD&gt;</c>, <c>&lt;wireTap&gt;</c>, <c>&lt;enrich&gt;</c>,
 /// <c>&lt;pollEnrich&gt;</c>) takes either <c>uri=</c> or exactly one child endpoint element,
 /// normalized HERE into the same URI string a hand-written address would be — the engine
 /// (endpoint cache, statistics, mock masks, secret redaction) sees one canon and zero new code.
 /// One generic procedure for every scheme: no switch per connector, ever (owner rule
-/// 2026-09-02 — «общий подход, копипаст запрещён конструкцией»).
+/// 2026-09-02 — "one general approach, copy-paste ruled out by construction").
 /// </summary>
 internal static class StructuredEndpoint
 {
@@ -55,7 +55,7 @@ internal static class StructuredEndpoint
         var scheme = endpoint.Name.LocalName;
 
         // The path part: the universal path= attribute, the component's own one-line synonym
-        // (kafka → topic; read from the component, never from a list here — Ф4), or the
+        // (kafka → topic; read from the component, never from a list here), or the
         // element's text content (CDATA — the SQL-style connectors whose path IS a text).
         var component = (ctx.RouteContext as redb.Route.Core.RouteContext)
             ?.GetComponent<IComponent>(scheme) as redb.Route.Core.ComponentBase;
@@ -94,7 +94,7 @@ internal static class StructuredEndpoint
     private static readonly string[] BeanStepAttributes = ["ref", "beanType", "id", "description"];
 
     /// <summary>
-    /// The <c>bean:</c> URI of a step <c>&lt;bean ref="#svc" method="Handle"/&gt;</c> (decision Р8, amended
+    /// The <c>bean:</c> URI of a step <c>&lt;bean ref="#svc" method="Handle"/&gt;</c> (amended
     /// 2026-11-05): the structured endpoint child of <c>&lt;to&gt;</c> without the wrapper. <c>ref=</c> or
     /// <c>beanType=</c> carries what <c>path=</c> carries there; every other attribute is an option, exactly as on
     /// <c>&lt;to&gt;&lt;bean/&gt;&lt;/to&gt;</c>. Null after recording errors.
@@ -173,9 +173,9 @@ internal static class StructuredEndpoint
     /// converter, the same unknown-name rule the URI form has (typed validation happens where it
     /// always did: in <c>BindFromUri</c> at endpoint creation). <c>path=</c> and the component's
     /// path synonym are the path, not options.</item>
-    /// <item>An attribute in a foreign namespace is metadata for other tools (Р9: tolerated,
+    /// <item>An attribute in a foreign namespace is metadata for other tools (tolerated,
     /// never read) — it is not an option, or a strict connector would refuse an editor's mark.</item>
-    /// <item>Two generic child forms, both an orthography of URI options (Ф0 §7.2 п.6): a family
+    /// <item>Two generic child forms, both an orthography of URI options: a family
     /// entry <c>&lt;param name="login" value="…"/&gt;</c> → <c>param.login=…</c>; a long text
     /// option <c>&lt;onSuccess&gt;&lt;![CDATA[…]]&gt;&lt;/onSuccess&gt;</c> → <c>onSuccess=…</c>.</item>
     /// </list>
@@ -227,7 +227,7 @@ internal static class StructuredEndpoint
         => value.Replace("%", "%25").Replace("&", "%26");
 
     /// <summary>
-    /// Context-free normalization for the Ф6 generator: no component lookup, so path synonyms
+    /// Context-free normalization for the code generator: no component lookup, so path synonyms
     /// are unavailable (the tool passes a catalog for those); the universal path=/content and
     /// the two child forms normalize identically to <see cref="Build"/>.
     /// </summary>

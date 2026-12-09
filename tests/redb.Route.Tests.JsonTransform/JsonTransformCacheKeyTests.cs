@@ -4,7 +4,7 @@ using redb.Route.TestKit;
 
 namespace redb.Route.Tests.JsonTransform;
 
-/// <summary>Code review 2026-09-01 (В11): the specification cache is keyed by the resolved file, not by the relative name.</summary>
+/// <summary>Code review 2026-09-01: the specification cache is keyed by the resolved file, not by the relative name.</summary>
 public class JsonTransformCacheKeyTests
 {
     [Fact]

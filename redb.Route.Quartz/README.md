@@ -97,6 +97,18 @@ has one consumer: a second claimant — the same path with another schedule, `cr
 contexts deliberately sharing one scheduler — fails at its start, naming both endpoints, instead of silently replacing the
 first one's schedule. Give it its own name: another path, or `jobName=` / `groupName=`.
 
+## A job paused on the scheduler
+
+A job paused on the scheduler (a host's panel, CLI or API) stays paused when its route starts again, on any store: the
+start applies the route's schedule to it and keeps the pause, and logs so. Resume it on the scheduler to fire it again;
+resumed within ten seconds of the start, it fires first at their end.
+
+On an in-memory store the stop removes the job (`deleteJob=true`, the default) or pauses it (`pauseJob=true`). A pause
+found at the stop is noted on the scheduler, and the next start of the route pauses the job again; the route's own
+`pauseJob` pause is lifted at its start. A job resumed while its route was stopped starts unpaused. The note lives with
+the scheduler: a job whose route never starts again keeps it until the scheduler shuts down, and another route that
+later takes the same job key on that scheduler starts paused (logged).
+
 ## A persistent or clustered store
 
 The store is shared — with this node's next start, or with the other nodes of a cluster — so a node never decides about

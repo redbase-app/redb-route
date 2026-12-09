@@ -5,8 +5,8 @@ using redb.Route.Expressions;
 namespace redb.Route.Xml.CoreElements;
 
 /// <summary>
-/// The core element set — every contribution is a facade over one DSL verb (Р1). This part
-/// holds the first vertical slice; the rest of the Ф0 catalog lives in
+/// The core element set — every contribution is a facade over one DSL verb. This part
+/// holds the first vertical slice; the rest of the catalog lives in
 /// <c>CoreContributions.Catalog.cs</c>, all through the same registry.
 /// </summary>
 internal static partial class CoreContributions
@@ -32,7 +32,7 @@ internal static partial class CoreContributions
             ctx.NoteEndpointUri(position, uri);
             return cur.To(uri);
         }),
-        // The step form of Р8 (amended 2026-11-05): <to><bean/></to> without the wrapper, one normalization into
+        // The step form (amended 2026-11-05): <to><bean/></to> without the wrapper, one normalization into
         // the bean: URI. A root <bean> is a declaration and never reaches here (the section loaders take it).
         Step("bean", (e, cur, ctx) =>
         {
@@ -170,7 +170,7 @@ internal static partial class CoreContributions
         }),
         Step("log", (e, cur, ctx) =>
         {
-            // Р5.1: children mean the rich scope, plain text means the simple form; both — error.
+            // Children mean the rich scope, plain text means the simple form; both — error.
             var text = string.Concat(e.Nodes().OfType<XText>().Select(t => t.Value));
             var children = e.Elements().ToList();
             if (children.Count > 0 && !string.IsNullOrWhiteSpace(text))
@@ -277,7 +277,7 @@ internal static partial class CoreContributions
         }),
         new DelegateContribution("split", XmlElementKind.Scope, (e, cur, ctx) =>
         {
-            // Ф0 §4.3: the source is the expr attribute or exactly one tokenizer child.
+            // The source is the expr attribute or exactly one tokenizer child.
             var expr = ctx.Attr(e, "expr");
             var tokenizers = e.Elements().Where(c => c.Name.LocalName
                 is "tokenizeLines" or "tokenizeXml" or "tokenizeJsonArray").ToList();
@@ -409,7 +409,7 @@ internal static partial class CoreContributions
         public void Print(XElement element, XmlCodeWriter code)
         {
             if (!Printers.TryGetValue(Name, out var printer))
-                throw new NotSupportedException($"core element <{Name}> has no printer — the Ф6 face is missing.");
+                throw new NotSupportedException($"core element <{Name}> has no printer — the print face is missing.");
             printer(element, code);
         }
     }

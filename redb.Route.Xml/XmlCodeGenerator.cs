@@ -8,9 +8,9 @@ using redb.Route.Core;
 namespace redb.Route.Xml;
 
 /// <summary>
-/// The Ф6 generator: a <c>.route.xml</c> document printed as the fluent C# it parses into — the
+/// The code generator: a <c>.route.xml</c> document printed as the fluent C# it parses into — the
 /// same traversal as the loader with a different receiver, each element printed by its own
-/// contribution (the Р21 print face), so the parser and the generator cannot drift apart.
+/// contribution (the print face), so the parser and the generator cannot drift apart.
 /// Readable style is for a human migrating off XML (descriptions become comments); machine style
 /// adds <c>#line</c> directives so diagnostics point back at the XML. The honesty check is
 /// mechanical: load the XML, run the generated <c>Configure</c>, and compare the two trees with

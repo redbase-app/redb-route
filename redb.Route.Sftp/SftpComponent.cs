@@ -37,7 +37,7 @@ public sealed class SftpComponent : ComponentBase
         // out of the route URI.
         if (!string.IsNullOrEmpty(options.ConnectionFactory))
         {
-            // A set-but-unknown name fails loud -- never a silent fallback to URI params (Ф11 Ж-1).
+            // A set-but-unknown name fails loud -- never a silent fallback to URI params.
             var factory = Context.GetRequiredFromRegistry<SftpConnectionFactory>(options.ConnectionFactory);
             factory.ApplyTo(options, uri);
         }

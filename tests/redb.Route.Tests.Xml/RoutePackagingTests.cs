@@ -14,8 +14,8 @@ public class DeepBeanTarget
 }
 
 /// <summary>
-/// Route-XML Ф5, the Tsak-independent half: a scaffolded project builds into the Ф5.1 package
-/// layout (manifest + L4 identity config + artifacts + resources) with the Ф5.4 checks as the
+/// The Tsak-independent half: a scaffolded project builds into the package
+/// layout (manifest + L4 identity config + artifacts + resources) with the packaging checks as the
 /// gate — a broken reference is a build error, never a deployment surprise — and every
 /// <c>{{key}}</c> without a default lands in the required-keys manifest.
 /// </summary>
@@ -51,7 +51,7 @@ public class RoutePackagingTests : IDisposable
             .Should().Contain("<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>",
                 "the build-time gate reads the runtime from TargetDir");
 
-        // The L4 config is module identity ONLY — no settings, no secrets (эскиз 11 §1.4).
+        // The L4 config is module identity ONLY — no settings, no secrets.
         using var l4 = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "config", "Orders.config.json")));
         l4.RootElement.EnumerateObject().Select(p => p.Name)
             .Should().BeEquivalentTo("//", "ContextName", "AutoStart");
@@ -565,7 +565,7 @@ public class RoutePackagingTests : IDisposable
             .Should().NotContain(w => w.Message.Contains("never runs"));
     }
 
-    // ── the Ф5.4 gate: negatives ─────────────────────────────────────────────
+    // ── the packaging gate: negatives ────────────────────────────────────────
 
     [Fact]
     public void BrokenMarkup_IsABuildError_WithThePosition()

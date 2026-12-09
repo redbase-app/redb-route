@@ -149,7 +149,7 @@ public sealed partial class S3Builder
     /// <summary>Presigned URL expiration in milliseconds. Default 3600000 (1h).</summary>
     public S3Builder PresignedUrlExpiration(long ms) { _presignedUrlExpiration = ms.ToString(); return this; }
 
-    // Streaming Upload verbs removed in часть B of the options sweep: the mode was never
+    // Streaming Upload verbs removed in the options sweep: the mode was never
     // implemented, and accumulate-then-write belongs to the core Aggregate(...) EIP.
 
     // ═══════════════════════════════════════════════════════════════════

@@ -20,6 +20,10 @@ namespace redb.Route.IbmMq;
 /// bare MQ queue name via <see cref="ReplyQueueName"/> for the producer to stamp on the request's
 /// <c>ReplyToQueueName</c>. The (non-JMS) MQ responder then puts the reply there by name.
 /// </para>
+/// <para>
+/// A lost XMS connection is reported to the producer through its exception listener: the requests waiting for a reply
+/// fail at once, and the producer's next send builds a new receiver (and a new temporary queue) on a new connection.
+/// </para>
 /// </summary>
 internal sealed class IbmMqXmsReplyReceiver
 {
@@ -30,6 +34,8 @@ internal sealed class IbmMqXmsReplyReceiver
     // (correlationKey, build): build makes the response for the request exchange the key belongs to, whose strategy
     // lets the reply's user headers in against that exchange.
     private readonly Action<string, Func<IExchange, RouteMessage>> _onReply;
+    private readonly Action<Exception> _onConnectionLost;
+    private volatile bool _stopping;
 
     private IConnection? _connection;
     private ISession? _session;
@@ -40,13 +46,15 @@ internal sealed class IbmMqXmsReplyReceiver
     public string ReplyQueueName { get; private set; } = string.Empty;
 
     public IbmMqXmsReplyReceiver(IbmMqEndpointOptions options, IbmMqConnectionFactory connection, ILogger? logger,
-        IHeaderFilterStrategy headerFilter, Action<string, Func<IExchange, RouteMessage>> onReply)
+        IHeaderFilterStrategy headerFilter, Action<string, Func<IExchange, RouteMessage>> onReply,
+        Action<Exception> onConnectionLost)
     {
         _options = options;
         _connectionFactory = connection;
         _logger = logger;
         _headerFilter = headerFilter;
         _onReply = onReply;
+        _onConnectionLost = onConnectionLost;
     }
 
     public async Task StartAsync(CancellationToken ct)
@@ -55,6 +63,7 @@ internal sealed class IbmMqXmsReplyReceiver
         await Task.Run(() =>
         {
             _connection = _connectionFactory.CreateXmsConnection();
+            _connection.ExceptionListener = OnConnectionException;
 
             _session = _connection.CreateSession(transacted: false, AcknowledgeMode.AutoAcknowledge);
 
@@ -82,6 +91,7 @@ internal sealed class IbmMqXmsReplyReceiver
 
     public Task StopAsync(CancellationToken ct)
     {
+        _stopping = true;
         try { _connection?.Stop(); } catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ XMS reply: error stopping connection"); }
         try { _consumer?.Close(); } catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ XMS reply: error closing consumer"); }
         try { _tempReplyQueue?.Dispose(); } catch (Exception ex) { _logger?.LogDebug(ex, "IBM MQ XMS reply: error deleting temp queue"); }
@@ -93,6 +103,14 @@ internal sealed class IbmMqXmsReplyReceiver
         _session = null;
         _connection = null;
         return Task.CompletedTask;
+    }
+
+    /// <summary>The XMS connection failed (a queue manager restart, a network cut): the producer reconnects.</summary>
+    private void OnConnectionException(Exception ex)
+    {
+        if (_stopping) return;
+        try { _onConnectionLost(ex); }
+        catch (Exception callbackEx) { _logger?.LogDebug(callbackEx, "IBM MQ XMS reply: error reporting a lost connection"); }
     }
 
     private void OnReply(XmsMessage message)

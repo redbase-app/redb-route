@@ -337,7 +337,7 @@ public class S3EndpointOptions : EndpointOptions
     public long PresignedUrlExpiration { get; set; } = 3_600_000;
 
     // The Streaming Upload Mode block (StreamingUploadMode, BatchMessageNumber, BatchSize,
-    // BufferSize, StreamingUploadTimeout, NamingStrategy) is gone - часть B of the options sweep.
+    // BufferSize, StreamingUploadTimeout, NamingStrategy) is gone since the options sweep.
     // Six options and a DSL verb promised camel-style accumulate-and-flush, and NOTHING read them
     // beyond Validate(): the mode was never implemented. Accumulate-then-write is the route's job
     // in this framework, and the core Aggregate(...) EIP already does it with completion by

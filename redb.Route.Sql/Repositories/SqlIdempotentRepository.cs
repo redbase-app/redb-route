@@ -46,6 +46,7 @@ public sealed class SqlIdempotentRepository : IIdempotentRepository
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
         ArgumentNullException.ThrowIfNull(options);
+        SqlConnections.RefuseLending(connectionFactory, nameof(SqlIdempotentRepository), nameof(connectionFactory));
         _connectionFactory = connectionFactory;
         _options = options;
     }

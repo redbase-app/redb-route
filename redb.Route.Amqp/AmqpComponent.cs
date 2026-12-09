@@ -135,7 +135,7 @@ public sealed class AmqpComponent : ComponentBase
     {
         if (!string.IsNullOrEmpty(options.ConnectionFactory))
         {
-            // A set-but-unknown name fails loud — never a silent fallback to URI params (Ф11 Ж-1).
+            // A set-but-unknown name fails loud — never a silent fallback to URI params.
             var registryFactory = Context.GetRequiredFromRegistry<AmqpConnectionFactory>(options.ConnectionFactory);
             Logger?.LogDebug("AMQP: using ConnectionFactory '{Name}' from registry", options.ConnectionFactory);
             return registryFactory;

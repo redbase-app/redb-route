@@ -104,7 +104,7 @@ public sealed class LlmProducerTests
         var prompt = "привет"; // 6 UTF-16 chars, 12 UTF-8 bytes
         await producer.Process(new Exchange(new Message(prompt)));
 
-        endpoint.BytesOut.Should().Be(12, "счётчик называется Bytes, а считались символы UTF-16");
+        endpoint.BytesOut.Should().Be(12, "the counter is called Bytes, yet UTF-16 chars were counted");
     }
 
     [Fact]

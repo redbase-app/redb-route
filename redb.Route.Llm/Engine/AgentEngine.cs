@@ -1114,15 +1114,15 @@ public sealed class AgentEngine : IAgentEngine
     /// <c>Properties</c> (including <c>LlmKeys.RedbName</c>), its <c>RouteId</c> and its
     /// DI scope, so scoped services the conversation resolved — principal, tenant
     /// accessor, per-exchange <c>IRedbService</c> — are the same instances inside the
-    /// tool. This is what <see cref="ILlmToolDescriptor"/> documents and what
-    /// <c>docs/LLM/PLAN.md §4.1</c> specified; building a naked exchange severed all of it.
+    /// tool. This is what <see cref="ILlmToolDescriptor"/> documents; building a naked
+    /// exchange severed all of it.
     /// </para>
     /// <para>
     /// <b>Linked</b> (shared scope) rather than a scope of its own: tool calls are
     /// dispatched sequentially inside one iteration (see the <c>foreach</c> in
     /// <see cref="RunAsync"/>), so there is no concurrent resolution on the shared
-    /// scope — the race that <c>docs/DI_SCOPE_PER_EXCHANGE.md</c> warns about applies to
-    /// parallel forks, not to an inline request/reply. A child scope would also defeat
+    /// scope — a race on a shared scope applies to parallel forks, not to an inline
+    /// request/reply. A child scope would also defeat
     /// the point: the tool would get an empty scope instead of the conversation's.
     /// </para>
     /// <para>

@@ -11,7 +11,7 @@ using SoapDsl = redb.Route.Soap.Fluent.Soap;
 namespace redb.Route.Tests.Soap;
 
 /// <summary>
-/// Ф6 live MTOM interop: an independent MTOM producer (Node.js <c>soap</c>, <c>forceMTOM</c>) ↔ our consumer.
+/// Live MTOM interop: an independent MTOM producer (Node.js <c>soap</c>, <c>forceMTOM</c>) ↔ our consumer.
 /// Node's <c>soap</c> implements MTOM on the client but not the server, so this is the meaningful direction.
 /// Both halves are proven: our <c>multipart/related</c> parser lifts the foreign stack's inbound XOP
 /// attachment, and the foreign client parses the MTOM attachment our consumer returns. GATED

@@ -105,7 +105,7 @@ public class SftpEndpointOptions : RemoteFileEndpointOptions
     //  TRANSFER OPTIONS (SFTP-specific)
     // ═══════════════════════════════════════════════════════════════════
 
-    // Binary and StepWise are gone (часть B of the options sweep): both were declared and read by
+    // Binary and StepWise are gone (the options sweep): both were declared and read by
     // nothing, and neither CAN mean anything here. SFTP has no text mode - the protocol moves raw
     // bytes, full stop. And it has no change-directory operation either (SSH_FXP_* requests carry
     // paths; a client-side "cd" is bookkeeping), so the FTP notion of step-wise navigation does

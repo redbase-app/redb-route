@@ -69,7 +69,7 @@ public sealed class AmqpEndpoint : EndpointBase<AmqpEndpointOptions>
     /// </summary>
     /// <summary>
     /// Terminus for the sender side. expiryPolicy and terminusTimeout ride here — both were
-    /// declared options that nothing read (часть B of the options sweep): ResolveExpiryPolicy()
+    /// declared options that nothing read (until the options sweep): ResolveExpiryPolicy()
     /// existed and was called by nobody.
     /// </summary>
     internal Target BuildTargetTerminus() => new()

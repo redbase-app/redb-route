@@ -32,7 +32,7 @@ public class MqttComponent : ComponentBase
         // source of the broker address and credentials, and Validate() requires a broker.
         if (!string.IsNullOrEmpty(options.ConnectionFactory))
         {
-            // A set-but-unknown name fails loud -- never a silent fallback to URI params (Ф11 Ж-1).
+            // A set-but-unknown name fails loud -- never a silent fallback to URI params.
             var factory = Context.GetRequiredFromRegistry<MqttConnectionFactory>(options.ConnectionFactory);
             factory.ApplyTo(options, uri);
         }

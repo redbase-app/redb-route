@@ -55,7 +55,7 @@ public static class RouteContextExtensions
     /// Resolves a named object from the context registry and FAILS LOUD when nothing is
     /// registered under the name. A typo in <c>connectionFactory=…</c> must never silently
     /// fall back to URI parameters or defaults — a working configuration and a
-    /// misconfiguration must be distinguishable (Ф11 волна Ж, Ж-1). A null context (no
+    /// misconfiguration must be distinguishable. A null context (no
     /// registry at all) fails the same way.
     /// </summary>
     /// <typeparam name="T">Expected registered type.</typeparam>

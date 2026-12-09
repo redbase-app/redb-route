@@ -15,7 +15,7 @@ using redb.Route.Processors;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф7: TLS and mutual TLS of the AS4 receiver on real loopback handshakes, after <c>As2TransportSecurityTests</c> and
+/// TLS and mutual TLS of the AS4 receiver on real loopback handshakes, after <c>As2TransportSecurityTests</c> and
 /// <c>SoapTransportSecurityTests</c>: a TLS receiver without a certificate refuses to start (as the SOAP receiver), one
 /// with a certificate terminates TLS and leaves no plaintext port, the certificate may come from the node, and a
 /// receiver that requires a client certificate refuses a handshake without one or with one outside its allow-list.

@@ -9,10 +9,10 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.Firebase.Integration;
 
 /// <summary>
-/// Consumer modes of the Firestore endpoint (Ф11 волна Г):
-/// Г1 — <c>Realtime=false</c> must run an honest poll loop (Delay/InitialDelay honored),
+/// Consumer modes of the Firestore endpoint:
+/// <c>Realtime=false</c> must run an honest poll loop (Delay/InitialDelay honored),
 /// not silently fall back to the snapshot listener;
-/// Г5 — <c>MaxConcurrency</c> bounds parallel processing within one snapshot.
+/// <c>MaxConcurrency</c> bounds parallel processing within one snapshot.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("FirebaseEnvSensitive")]
@@ -45,7 +45,7 @@ public sealed class FirestoreConsumerModesTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    // ── Г1: honest polling ──
+    // ── Honest polling ──
 
     [Fact]
     public async Task Polling_InitialDelay_IsHonored()
@@ -62,14 +62,14 @@ public sealed class FirestoreConsumerModesTests : IAsyncLifetime
         await consumer.Start();
         await Task.Delay(1200);
         received.Should().BeEmpty(
-            "Realtime=false обязан быть честным поллингом: до InitialDelay ничего не читается");
+            "Realtime=false must be honest polling: nothing is read before InitialDelay");
 
         var deadline = DateTime.UtcNow.AddSeconds(8);
         while (received.IsEmpty && DateTime.UtcNow < deadline)
             await Task.Delay(200);
         await consumer.Stop();
 
-        received.Should().Contain("doc1", "после InitialDelay поллинг обязан доставить документ");
+        received.Should().Contain("doc1", "after InitialDelay polling must deliver the document");
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class FirestoreConsumerModesTests : IAsyncLifetime
         _output.WriteLine($"Changes: {string.Join(", ", changes.Select(c => c.ChangeType))}");
     }
 
-    // ── Г5: bounded concurrency ──
+    // ── Bounded concurrency ──
 
     [Fact]
     public async Task Realtime_MaxConcurrency_BoundsParallelProcessing()
@@ -120,7 +120,7 @@ public sealed class FirestoreConsumerModesTests : IAsyncLifetime
 
         processor.Processed.Should().BeGreaterThanOrEqualTo(6);
         processor.MaxObserved.Should().Be(1,
-            "maxConcurrency=1 обязан сериализовать обработку снапшота");
+            "maxConcurrency=1 must serialize the snapshot processing");
     }
 
     // ── Helpers ──

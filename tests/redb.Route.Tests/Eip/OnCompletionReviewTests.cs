@@ -5,7 +5,7 @@ using redb.Route.TestKit;
 namespace redb.Route.Tests.Eip;
 
 /// <summary>
-/// Defects from the 2026-09-01 code review (docs/V4/REVIEW-CODE-2026-09-01.md, В1-В3). The copy an
+/// Defects from the 2026-09-01 code review. The copy an
 /// OnCompletion block receives shares its body with the live exchange, so releasing the copy must never
 /// close that body; the detached block runs with the caller's transaction suppressed, like WireTap; and
 /// a failing <c>When</c> can not change the route's own result.

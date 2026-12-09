@@ -3,13 +3,13 @@ using System.Reflection;
 namespace redb.Route.Xml.Packaging;
 
 /// <summary>
-/// Scaffolds a route project (эскиз 11 §1.1: an ordinary <c>.csproj</c> — VS Code, Visual
+/// Scaffolds a route project (an ordinary <c>.csproj</c> — VS Code, Visual
 /// Studio and Rider all open it — carrying the XML artifacts, the context document and the
 /// layered configuration in OUR convention): the L4 config holds module identity ONLY, secrets
 /// arrive through the merged context configuration at deploy time (the identity/context.json
 /// conveyor, never the everything-in-the-package legacy style), the generated XSD wires editor
 /// autocompletion with no extension of ours, and <c>redb-route-xml pack</c> turns the project
-/// into the Ф5.1 package layout with the Ф5.4 checks as the gate.
+/// into the package layout with the packaging checks as the gate.
 /// </summary>
 public static class RouteProjectScaffold
 {
@@ -69,7 +69,7 @@ public static class RouteProjectScaffold
                 <None Include="config/**/*.json" />
               </ItemGroup>
               <!-- Opt-in build-time packaging: dotnet build -p:PackRouteOnBuild=true -p:Version=1.0.0
-                   runs the Ф5.4 checks against the fresh build output and produces pkg/{name}-VERSION.tpkg. -->
+                   runs the packaging checks against the fresh build output and produces pkg/{name}-VERSION.tpkg. -->
               <Target Name="RoutePackage" AfterTargets="Build" Condition="'$(PackRouteOnBuild)' == 'true'">
                 <Exec Command="redb-route-xml pack &quot;$(MSBuildProjectDirectory)&quot; --version $(Version) --bin &quot;$(TargetDir).&quot;" />
               </Target>
@@ -120,7 +120,7 @@ public static class RouteProjectScaffold
             </routes>
             """);
 
-        // L4 — module identity ONLY (эскиз 11 §1.4). Everything else arrives through the merged
+        // L4 — module identity ONLY. Everything else arrives through the merged
         // context configuration at deploy time; secrets never ride inside the package.
         File.WriteAllText(Path.Combine(dir, RoutePackage.ConfigDir, $"{name}.config.json"), $$"""
             {

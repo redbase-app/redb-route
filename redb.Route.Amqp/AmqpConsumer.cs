@@ -45,12 +45,18 @@ public sealed partial class AmqpConsumer : IConsumer
     /// <summary>Number of messages successfully processed (summed across all worker loops).</summary>
     public long ProcessedCount => Interlocked.Read(ref _processedCount);
 
-    /// <summary>One competing consumer: its own AMQP session, receiver link and receive-loop task.</summary>
+    /// <summary>
+    /// One competing consumer: its own AMQP session, receiver link and receive-loop task, and the supervisor of its link.
+    /// A link the broker closes (a detach, or the connection under it lost) is attached again on a new session by the
+    /// worker's loop, so the session and the link change over the worker's life.
+    /// </summary>
     private sealed class Worker
     {
-        public Worker(Session session, ReceiverLink receiver) { Session = session; Receiver = receiver; }
-        public Session Session { get; }
-        public ReceiverLink Receiver { get; }
+        public Worker(int index, ConnectionSupervisor supervisor) { Index = index; Supervisor = supervisor; }
+        public int Index { get; }
+        public ConnectionSupervisor Supervisor { get; }
+        public Session? Session { get; set; }
+        public ReceiverLink? Receiver { get; set; }
         public Task? Loop { get; set; }
     }
 
@@ -94,38 +100,9 @@ public sealed partial class AmqpConsumer : IConsumer
         {
             for (var i = 0; i < workerCount; i++)
             {
-                // Every link waits for the broker's attach answer before Start returns. Without the wait a refused
-                // link (an unknown address, no permission) was only logged by the receive loop and the consumer stayed
-                // "started" without receiving, and on a topic the subscription did not exist yet when Start returned.
-                var attached = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-                var (session, receiver) = await _endpoint
-                    .CreateDedicatedReceiverAsync($"receiver-{_endpoint.Address}-{i}-{Guid.NewGuid():N}",
-                        (link, remote) => OnLinkAttached(link, remote, attached), ct)
-                    .ConfigureAwait(false);
-                var worker = new Worker(session, receiver);
+                var worker = new Worker(i, _endpoint.Supervise($"amqp:{_endpoint.Address} consumer worker {i}", _logger));
                 _workers.Add(worker);
-
-                string? address;
-                try
-                {
-                    address = await attached.Task
-                        .WaitAsync(TimeSpan.FromSeconds(_options.Timeout), ct).ConfigureAwait(false);
-                }
-                catch (TimeoutException ex)
-                {
-                    throw new InvalidOperationException(
-                        $"{ConsumerName} cannot start: the broker did not answer the receiver link within "
-                        + $"{_options.Timeout} s.", ex);
-                }
-
-                if (_options.Dynamic)
-                {
-                    // The broker names the dynamic node in its attach answer; the route reads that node.
-                    if (string.IsNullOrEmpty(address))
-                        throw new InvalidOperationException(
-                            $"{ConsumerName} cannot start: the broker created no dynamic node for the receiver link.");
-                    _address = address;
-                }
+                await AttachAsync(worker, ct).ConfigureAwait(false);
 
                 worker.Loop = _options.Batch is { } batch
                     ? Task.Run(() => BatchLoopAsync(worker, batch, _cts.Token), _cts.Token)
@@ -155,7 +132,7 @@ public sealed partial class AmqpConsumer : IConsumer
     /// the broker gave it); a refused one comes back without a source and is detached right after with the reason.
     /// Frames of a connection are handled one after another, so the detach cannot pass the handler subscribed here.
     /// </summary>
-    private void OnLinkAttached(ILink link, Attach remote, TaskCompletionSource<string?> attached)
+    private void OnLinkAttached(ILink link, Attach remote, TaskCompletionSource<string?> attached, string failing)
     {
         if (remote.Source is Source source)
         {
@@ -163,14 +140,127 @@ public sealed partial class AmqpConsumer : IConsumer
             return;
         }
 
-        link.Closed += (_, error) => attached.TrySetException(Refused(error));
+        link.Closed += (_, error) => attached.TrySetException(Refused(error, failing));
         if (link.IsClosed)
-            attached.TrySetException(Refused(link.Error));
+            attached.TrySetException(Refused(link.Error, failing));
     }
 
-    private InvalidOperationException Refused(Error? error) => new(
-        $"{ConsumerName} cannot start: the broker refused the receiver link"
+    private InvalidOperationException Refused(Error? error, string failing) => new(
+        $"{ConsumerName} {failing}: the broker refused the receiver link"
         + (error is null ? "." : $" ({error.Condition}: {error.Description})."));
+
+    private const string StartFailing = "cannot start";
+    private const string ReattachFailing = "cannot attach its receiver link again";
+
+    /// <summary>
+    /// Opens the worker's session and receiver link at start. The link waits for the broker's attach answer before
+    /// Start returns: without the wait a refused link (an unknown address, no permission) was only logged by the receive
+    /// loop and the consumer stayed "started" without receiving, and on a topic the subscription did not exist yet when
+    /// Start returned.
+    /// </summary>
+    private async Task AttachAsync(Worker worker, CancellationToken ct)
+    {
+        var (session, receiver, address) = await OpenLinkAsync(worker.Index, StartFailing, ct).ConfigureAwait(false);
+        worker.Session = session;
+        worker.Receiver = receiver;
+        if (_options.Dynamic)
+            _address = address!;
+    }
+
+    /// <summary>
+    /// A session and a receiver link the broker accepted, with the address its answer names. Nothing is left open when it
+    /// fails: no answer within <c>timeout</c>, a refusal, or a dynamic node the broker did not create.
+    /// </summary>
+    private async Task<(Session Session, ReceiverLink Receiver, string? Address)> OpenLinkAsync(int index, string failing,
+        CancellationToken ct)
+    {
+        var attached = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (session, receiver) = await _endpoint
+            .CreateDedicatedReceiverAsync($"receiver-{_endpoint.Address}-{index}-{Guid.NewGuid():N}",
+                (link, remote) => OnLinkAttached(link, remote, attached, failing), ct)
+            .ConfigureAwait(false);
+        try
+        {
+            string? address;
+            try
+            {
+                address = await attached.Task.WaitAsync(TimeSpan.FromSeconds(_options.Timeout), ct).ConfigureAwait(false);
+            }
+            catch (TimeoutException ex)
+            {
+                throw new InvalidOperationException(
+                    $"{ConsumerName} {failing}: the broker did not answer the receiver link within {_options.Timeout} s.", ex);
+            }
+
+            // The broker names the dynamic node in its attach answer; the route reads that node.
+            if (_options.Dynamic && string.IsNullOrEmpty(address))
+                throw new InvalidOperationException(
+                    $"{ConsumerName} {failing}: the broker created no dynamic node for the receiver link.");
+            return (session, receiver, address);
+        }
+        catch
+        {
+            await CloseLinkQuietlyAsync(session, receiver).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Attaches a worker's link again after the broker closed it: reports the loss to the worker's supervisor, closes what
+    /// is left of the old session, and opens a new session and link on the supervisor's schedule, one bounded attempt at
+    /// a time (the component replaces a closed connection on the way), until it succeeds or the consumer stops. While it
+    /// is away the endpoint's health says so. Returns false when the consumer stopped first. A dynamic node is a new
+    /// node with a new name after the reattach: senders find the consumer at <see cref="Address"/> again.
+    /// </summary>
+    private async Task<bool> ReattachAsync(Worker worker, CancellationToken ct)
+    {
+        // A failed receive can resume on the connection's frame pump; the reattach waits for frames, so it leaves it.
+        await Task.Yield();
+        var supervisor = worker.Supervisor;
+        supervisor.Lost(LinkLost(worker.Receiver));
+        await CloseLinkQuietlyAsync(worker.Session, worker.Receiver).ConfigureAwait(false);
+        worker.Receiver = null;
+        worker.Session = null;
+
+        return await supervisor.ReconnectAsync(async c =>
+        {
+            var (session, receiver, address) = await supervisor.AttemptAsync(
+                a => OpenLinkAsync(worker.Index, ReattachFailing, a),
+                late => _ = CloseLinkQuietlyAsync(late.Session, late.Receiver), c).ConfigureAwait(false);
+            worker.Session = session;
+            worker.Receiver = receiver;
+            if (_options.Dynamic && address != _address)
+            {
+                _logger?.LogWarning("AMQP consumer reads the new dynamic node {Address} after its link was attached again "
+                    + "(it read {Old})", address, _address);
+                _address = address!;
+            }
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Why the worker's link is gone: the broker's error on it, or a link closed without one.</summary>
+    private Exception LinkLost(ReceiverLink? receiver) => receiver?.Error is { } error
+        ? new AmqpException(error)
+        : new InvalidOperationException($"the receiver link of amqp:{_address} was closed");
+
+    // A close waits for the broker's answer; on a connection that is gone without a TCP close it would wait out the
+    // client's default, so the reattach does not start before this.
+    private TimeSpan CloseWait => TimeSpan.FromSeconds(Math.Max(1, _options.Timeout));
+
+    private async Task CloseLinkQuietlyAsync(Session? session, ReceiverLink? receiver)
+    {
+        if (receiver is { IsClosed: false })
+        {
+            try { await receiver.CloseAsync(CloseWait, null).ConfigureAwait(false); }
+            catch (Exception ex) { _logger?.LogDebug(ex, "Error closing an AMQP receiver link"); }
+        }
+
+        if (session is { IsClosed: false })
+        {
+            try { await session.CloseAsync(CloseWait, null).ConfigureAwait(false); }
+            catch (Exception ex) { _logger?.LogDebug(ex, "Error closing an AMQP session"); }
+        }
+    }
 
     /// <inheritdoc />
     public async Task Stop(CancellationToken ct = default)
@@ -244,6 +334,8 @@ public sealed partial class AmqpConsumer : IConsumer
                 try { await w.Session.CloseAsync().ConfigureAwait(false); }
                 catch (Exception ex) { _logger?.LogDebug(ex, "Error closing AMQP worker session during stop"); }
             }
+
+            _endpoint.Unsupervise(w.Supervisor);
         }
         _workers.Clear();
     }
@@ -256,11 +348,16 @@ public sealed partial class AmqpConsumer : IConsumer
             ? TimeSpan.FromSeconds(_options.ReceiveTimeout)
             : TimeSpan.FromSeconds(60);
 
-        var receiver = worker.Receiver;
-
         while (!ct.IsCancellationRequested)
         {
-            if (receiver is null or { IsClosed: true }) break;
+            // A link the broker closed, or lost with the connection under it, is attached again on the schedule.
+            var receiver = worker.Receiver;
+            if (receiver is null or { IsClosed: true })
+            {
+                if (!await ReattachAsync(worker, ct).ConfigureAwait(false))
+                    break;
+                continue;
+            }
 
             AmqpMessage? msg = null;
             try
@@ -283,6 +380,15 @@ public sealed partial class AmqpConsumer : IConsumer
             {
                 _logger?.LogDebug(ex, "AMQP receive cancelled during shutdown");
                 break;
+            }
+            catch (Exception ex) when (ex is AmqpException || receiver.IsClosed)
+            {
+                // The link went away under the receive: not an error of a message. A detach is thrown while the link is
+                // still closing (IsClosed is not yet set, and a receive throws again at once), so the loop does not wait
+                // for IsClosed: it reports the loss to the supervisor and attaches the link again now.
+                _logger?.LogDebug(ex, "AMQP receive ended with the link closed: address={Address}", _address);
+                if (!await ReattachAsync(worker, ct).ConfigureAwait(false))
+                    break;
             }
             catch (Exception ex)
             {
@@ -308,7 +414,8 @@ public sealed partial class AmqpConsumer : IConsumer
         var exchange = CreateExchange(msg);
 
         var receiver = worker.Receiver;
-        if (receiver is null or { IsClosed: true })
+        var session = worker.Session;
+        if (receiver is null or { IsClosed: true } || session is null)
         {
             _logger?.LogWarning("AMQP: receiver closed before message could be processed");
             return;
@@ -339,7 +446,7 @@ public sealed partial class AmqpConsumer : IConsumer
             // RPC reply, unless disableReplyTo
             if (!_options.DisableReplyTo && !string.IsNullOrEmpty(msg.Properties?.ReplyTo))
             {
-                await SendReplyAsync(worker.Session, exchange, msg.Properties.ReplyTo, msg.Properties.CorrelationId?.ToString())
+                await SendReplyAsync(session, exchange, msg.Properties.ReplyTo, msg.Properties.CorrelationId?.ToString())
                     .ConfigureAwait(false);
             }
 
@@ -359,7 +466,7 @@ public sealed partial class AmqpConsumer : IConsumer
                 span.Activity.RecordFailure(ex);
             // A pipeline failure is already counted by the core's StatisticsProcessor; a settle
             // failure AFTER a successful pipeline is invisible to the core, so the transport
-            // records it (ревью дуги, M13).
+            // records it.
             if (!pipelineFailed)
                 _endpoint.RecordError(ex);
             _logger?.LogError(ex, "AMQP message processing error: address={Address}, messageId={MessageId}",
@@ -581,12 +688,16 @@ internal sealed class AmqpAckAction : ITransactedAction
         return Task.CompletedTask;
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Gives the delivery back as a failed one: the <c>modified</c> outcome with <c>delivery-failed</c>, so the broker
+    /// counts the attempt and a message that always fails ends at its maximum delivery count (Artemis moves it to the
+    /// dead letter address). The <c>released</c> outcome is not counted, and such a message would come back without end.
+    /// </summary>
     public Task Rollback(CancellationToken ct = default)
     {
         if (Interlocked.Exchange(ref _settled, 1) != 0) return Task.CompletedTask;
-        _receiver.Release(_msg);
-        _logger?.LogDebug("AMQP nack (release/rollback)");
+        _receiver.Modify(_msg, deliveryFailed: true);
+        _logger?.LogDebug("AMQP nack (modified, delivery-failed)");
         return Task.CompletedTask;
     }
 }

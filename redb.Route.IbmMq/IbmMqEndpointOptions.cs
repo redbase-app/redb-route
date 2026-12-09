@@ -151,7 +151,7 @@ public sealed class IbmMqEndpointOptions : EndpointOptions
     public IbmMqReceiveMode ReceiveMode { get; set; } = IbmMqReceiveMode.Poll;
 
     /// <summary>Concurrent consumer sessions: a number or "auto" (= max(CPU, 2)). Default 1. Topics clamp to 1 (parallel subscriptions would duplicate delivery).</summary>
-    // A string so "auto" binds verbatim instead of silently degrading to the int default (В-7).
+    // A string so "auto" binds verbatim instead of silently degrading to the int default.
     public string? ConcurrentConsumers { get; set; }
 
     /// <summary>Resolved consumer parallelism (see <see cref="ConcurrencyOption"/>).</summary>
@@ -289,7 +289,7 @@ public sealed class IbmMqEndpointOptions : EndpointOptions
     /// </summary>
     public bool? Transacted { get; set; }
 
-    // DeadLetterQueue/MaxRedeliveries are gone (часть B of the options sweep): both were declared
+    // DeadLetterQueue/MaxRedeliveries are gone (the options sweep): both were declared
     // and read by nothing - a second vocabulary for poison handling next to the IMPLEMENTED one,
     // IBM MQ's native BackoutThreshold/BackoutQueue (BOTHRESH/BOQNAME) in the XMS engine.
 

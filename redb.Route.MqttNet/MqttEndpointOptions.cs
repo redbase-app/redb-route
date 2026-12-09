@@ -81,7 +81,7 @@ public sealed class MqttEndpointOptions : EndpointOptions
     /// generic <c>.Threads(N)</c> in the route, which would acknowledge on hand-off (before processing).
     /// Ordering is not preserved when &gt; 1.
     /// </summary>
-    // A string so "auto" binds verbatim instead of silently degrading to the int default (В-7).
+    // A string so "auto" binds verbatim instead of silently degrading to the int default.
     public string? ConcurrentConsumers { get; set; }
 
     /// <summary>Resolved consumer parallelism: 1, N, or auto = max(CPU, 2) (see <see cref="ConcurrencyOption"/>).</summary>

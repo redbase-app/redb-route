@@ -32,7 +32,7 @@ public abstract class ComponentBase : IComponent, IAsyncDisposable
     public abstract IEndpoint CreateEndpoint(EndpointUri uri);
 
     /// <summary>
-    /// Optional one-line path synonym for the structured XML form (Route-XML Ф0 §7.2):
+    /// Optional one-line path synonym for the structured XML form:
     /// kafka → <c>topic</c>, rabbitmq → <c>queue</c>, file → <c>directory</c>. Read by the XML
     /// loader, the component catalog and the generated schema — never from a hand-kept list.
     /// A component without an override is addressed by the universal <c>path</c> attribute.

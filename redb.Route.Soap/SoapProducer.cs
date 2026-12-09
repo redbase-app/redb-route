@@ -75,12 +75,12 @@ public sealed class SoapProducer : ConnectableProducer
                 : exchange.In.Body is { } fragment ? BodyText.Of(fragment) : string.Empty;
 
             var headerXml = BuildHeaderBlock(exchange.In.Headers);       // envelope <soap:Header> plane
-            // WS-Security UsernameToken (Ф4a): prepend a <wsse:Security> header when the factory supplies creds.
+            // WS-Security UsernameToken: prepend a <wsse:Security> header when the factory supplies creds.
             if (!string.IsNullOrEmpty(factory?.Username))
                 headerXml = SoapSecurity.BuildUsernameTokenHeader(factory!.Username!, factory.Password) + (headerXml ?? string.Empty);
             envelope = SoapEnvelope.Build(bodyXml, version, headerXml);
 
-            // WS-Security (Ф4b): sign with our cert, then encrypt to the partner's cert (sign-then-encrypt).
+            // WS-Security: sign with our cert, then encrypt to the partner's cert (sign-then-encrypt).
             if (factory?.SigningCert is not null || factory?.EncryptCert is not null)
             {
                 var doc = SafeXml.LoadDocument(envelope);
@@ -246,7 +246,7 @@ public sealed class SoapProducer : ConnectableProducer
     {
         var name = _endpoint.SoapOptions.ConnectionFactory;
         if (string.IsNullOrEmpty(name)) return null;
-        // A set-but-unknown name fails loud -- never a silent fallback (Ф11 Ж-1).
+        // A set-but-unknown name fails loud -- never a silent fallback.
         return ((_endpoint.Component as ComponentBase)?.Context).GetRequiredFromRegistry<SoapConnectionFactory>(name);
     }
 

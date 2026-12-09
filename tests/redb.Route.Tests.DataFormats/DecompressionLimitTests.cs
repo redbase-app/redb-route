@@ -3,7 +3,7 @@ using redb.Route.Serialization;
 namespace redb.Route.Tests.DataFormats;
 
 /// <summary>
-/// Code review 2026-09-01 (В9): GZip and Zip refuse a body that expands past the configured cap, so a
+/// Code review 2026-09-01: GZip and Zip refuse a body that expands past the configured cap, so a
 /// small compressed message cannot exhaust the process memory. The default cap is 128 MB; a format
 /// instance can be given its own.
 /// </summary>

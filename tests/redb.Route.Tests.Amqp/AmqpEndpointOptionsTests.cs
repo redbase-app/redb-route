@@ -182,12 +182,12 @@ public sealed class AmqpEndpointOptionsTests
     public void ExpiryPolicy_Typo_FailsLoud_AtValidation()
     {
         // The silent session-end fallback meant a durable subscription with expiryPolicy=nevr
-        // quietly lost messages between restarts (ревью дуги, M12; принцип A1 свипа).
+        // quietly lost messages between restarts.
         var opts = new AmqpEndpointOptions { ExpiryPolicy = "garbage" };
 
         var act = () => opts.Validate();
         act.Should().Throw<ArgumentException>()
-            .WithMessage("*expiryPolicy*", "ошибка обязана называть опцию")
-            .WithMessage("*link-detach*", "и перечислять валидные значения");
+            .WithMessage("*expiryPolicy*", "the error must name the option")
+            .WithMessage("*link-detach*", "and list the valid values");
     }
 }

@@ -11,7 +11,7 @@ using static redb.Route.Tests.As2.As2TestKit;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// What the receiver does for a request it cannot authenticate (REVIEW-2026-09-28 R1, R8): the partner is who
+/// What the receiver does for a request it cannot authenticate: the partner is who
 /// the agreement names, by its AS2 identifiers and its signature; until then its receipt URL is not called and
 /// its document does not reach the route.
 /// </summary>

@@ -6,7 +6,7 @@ using redb.Route.Kafka;
 namespace redb.Route.Tests.Kafka;
 
 /// <summary>
-/// Волна A6.1 плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN. The factory path used to resolve
+/// The options sweep. The factory path used to resolve
 /// configuration asymmetrically: brokers from the URI were honored, SASL/SSL from the URI were
 /// silently swallowed, the endpoint's DEFAULTS for autoOffsetReset/retries stomped the factory's
 /// explicit settings. The family rule (TcpConnectionFactory, WsConnectionFactory,
@@ -44,10 +44,10 @@ public sealed class KafkaFactoryPrecedenceTests
         var config = options.BuildConsumerConfig(Factory(), supplied);
 
         config.SaslUsername.Should().Be("uri-user",
-            "SASL с URI молча съедался фабрикой, хотя brokers с того же URI учитывался");
+            "SASL from the URI was silently swallowed by the factory, though brokers from the same URI was taken");
         config.SaslPassword.Should().Be("uri-pass");
         config.SaslMechanism.Should().Be(Confluent.Kafka.SaslMechanism.ScramSha256,
-            "не заданное на URI остаётся фабричным");
+            "what the URI does not set stays the factory's");
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class KafkaFactoryPrecedenceTests
         var config = options.BuildConsumerConfig(Factory(), supplied);
 
         config.AutoOffsetReset.Should().Be(Confluent.Kafka.AutoOffsetReset.Earliest,
-            "дефолт эндпоинта (Latest) затирал явную настройку фабрики");
+            "the endpoint default (Latest) overwrote the factory's explicit setting");
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class KafkaFactoryPrecedenceTests
         var config = options.BuildProducerConfig(Factory(), supplied);
 
         config.MessageSendMaxRetries.Should().Be(7,
-            "дефолт эндпоинта (3) затирал явную настройку фабрики");
+            "the endpoint default (3) overwrote the factory's explicit setting");
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class KafkaFactoryPrecedenceTests
         var config = options.BuildProducerConfig(Factory(), supplied);
 
         config.Acks.Should().Be(Confluent.Kafka.Acks.Leader,
-            "acks с URI на фабричном пути не применялся вовсе");
+            "acks from the URI was not applied at all on the factory path");
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed class KafkaFactoryPrecedenceTests
         config.Acks.Should().Be(Confluent.Kafka.Acks.All);
     }
 
-    // ── Ревью дуги: гибридные конфигурации через компонент ──
+    // ── Hybrid configurations through the component ──────────
 
     [Fact]
     public void FactorySaslCredentials_SatisfyAUriMechanism()
@@ -103,7 +103,7 @@ public sealed class KafkaFactoryPrecedenceTests
 
         var act = () => ctx.GetEndpoint(
             "kafka://orders?connectionFactory=cf&saslMechanism=ScramSha512&securityProtocol=SaslSsl&groupId=g");
-        act.Should().NotThrow("креды фабрики — второй легальный путь из текста ошибки");
+        act.Should().NotThrow("the factory's credentials are the second legal path from the error text");
     }
 
     [Fact]
@@ -120,13 +120,13 @@ public sealed class KafkaFactoryPrecedenceTests
 
         var endpoint = ctx.GetEndpoint("kafka://orders?connectionFactory=cf");
         var act = () => endpoint.CreateConsumer(Substitute.For<IProcessor>());
-        act.Should().NotThrow("фабричный GroupId обязан работать как дефолт");
+        act.Should().NotThrow("the factory's GroupId must work as the default");
     }
 
     [Fact]
     public void UriIdempotence_WithFactoryAcksLeader_FailsInTheConnectorsWords()
     {
-        // Review R5 (docs/kafka/REVIEW-2026-09-28.md): Validate() checks enableIdempotence against the endpoint's
+        // Validate() checked enableIdempotence against the endpoint's
         // acks only, so a factory's acks=leader reached librdkafka, which refused the client with its own error.
         var options = BindOptions("connectionFactory=cf&enableIdempotence=true", out var supplied);
         var factory = Factory();

@@ -21,14 +21,14 @@ public sealed class DeepDslShowcaseRoutes : RouteBuilder
         Context!.AddToRegistry("isStringList", XmlBeans.Create(Context!, "Acme.Demo.Predicates.IsStringList, Acme.Demo", [], []));
         Context!.AddToRegistry("isNonEmptyString", XmlBeans.Create(Context!, "Acme.Demo.Predicates.IsNonEmptyString, Acme.Demo", [], []));
 
-        // Ветвление по типу тела с богатым логом
+        // Branching by body type with a rich log
         var route0 = From("direct://demo-choice-richlog");
         route0.RouteId("demo-choice-richlog");
-        route0.Description("Ветвление по типу тела с богатым логом");
+        route0.Description("Branching by body type with a rich log");
         route0.SetHeader("step", "start");
         var s1 = route0.Choice();
         var b2 = s1.When(Context!.GetFromRegistry<IPredicate>("isStringList")!);
-        b2.Description("Тело - коллекция строк");
+        b2.Description("The body is a collection of strings");
         b2.SetHeader("branch", "list");
         var s3 = b2.Log(LogLevel.Information);
         s3.ShowRouteId();
@@ -48,7 +48,7 @@ public sealed class DeepDslShowcaseRoutes : RouteBuilder
         s4.EndSplit();
         b2.Log("list branch done [${routeId}]");
         var b6 = s1.When(Context!.GetFromRegistry<IPredicate>("isNonEmptyString")!);
-        b6.Description("Тело - непустая строка");
+        b6.Description("The body is a non-empty string");
         b6.SetHeader("branch", "string");
         b6.SetBody(Expr("STR:${body}"));
         var b7 = s1.Otherwise();
@@ -60,10 +60,10 @@ public sealed class DeepDslShowcaseRoutes : RouteBuilder
         s8.Message("route complete");
         s8.EndLog();
 
-        // TryCatch с богатым логом в catch
+        // TryCatch with a rich log in catch
         var route9 = From("direct://demo-trycatch-richlog");
         route9.RouteId("demo-trycatch-richlog");
-        route9.Description("TryCatch с богатым логом в catch");
+        route9.Description("TryCatch with a rich log in catch");
         var s10 = route9.Choice();
         var b11 = s10.When(Context!.GetFromRegistry<IPredicate>("isNonEmptyString")!);
         var s12 = b11.TryCatch();
@@ -79,10 +79,10 @@ public sealed class DeepDslShowcaseRoutes : RouteBuilder
         s12.EndTryCatch();
         s10.EndChoice();
 
-        // Вложенные скоупы: choice - when - split - richLog
+        // Nested scopes: choice - when - split - richLog
         var route15 = From("direct://demo-nested-scopes");
         route15.RouteId("demo-nested-scopes");
-        route15.Description("Вложенные скоупы: choice - when - split - richLog");
+        route15.Description("Nested scopes: choice - when - split - richLog");
         var s16 = route15.Choice();
         var b17 = s16.When("true");
         var s18 = b17.Split(Expr("body"));

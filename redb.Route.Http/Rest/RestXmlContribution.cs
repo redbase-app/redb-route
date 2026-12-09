@@ -6,8 +6,8 @@ using redb.Route.Xml;
 namespace redb.Route.Http.Rest;
 
 /// <summary>
-/// The <c>&lt;rest&gt;</c> element (Route-XML Ф0 §4.2, the REST DSL of this package): a
-/// container-level Р21 contribution — it lives beside <c>&lt;route&gt;</c> and applies to the
+/// The <c>&lt;rest&gt;</c> element (the REST DSL of this package): a
+/// container-level contribution — it lives beside <c>&lt;route&gt;</c> and applies to the
 /// route BUILDER, spawning the HTTP consumer routes the fluent <c>Rest(basePath, …)</c> would.
 /// A verb child handles its request either with <c>to=</c> or with inline steps — one of the
 /// two, never both.

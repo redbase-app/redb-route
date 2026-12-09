@@ -116,8 +116,8 @@ public sealed class RedisConnectionFactory
         if (!string.IsNullOrEmpty(SslHost))
             config.SslHost = SslHost;
 
-        // A typo must not silently drop the protocol policy the admin pinned (волна A1.3 плана
-        // KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN). Flags-enum: "Tls12, Tls13" is a valid value.
+        // A typo must not silently drop the protocol policy the admin pinned.
+        // Flags-enum: "Tls12, Tls13" is a valid value.
         if (!string.IsNullOrEmpty(SslProtocols))
         {
             if (!Enum.TryParse<System.Security.Authentication.SslProtocols>(SslProtocols, true, out var protocols))

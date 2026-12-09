@@ -70,9 +70,12 @@ public sealed class AzureServiceBusIntegrationTests
         var epProd = CreateEndpoint(Queue);
         var producer = epProd.CreateProducer();
         await producer.Start();
-        await producer.Process(new Exchange(new Message($"roundtrip-{tag}")));
+        var body = $"roundtrip-{tag}";
+        await producer.Process(new Exchange(new Message(body)));
         await producer.Stop();
         await epProd.Stop();
+        ((IEndpointStatistics)epProd).BytesOut.Should().Be(System.Text.Encoding.UTF8.GetByteCount(body),
+            "the send counts the message body it sent");
 
         var epCons = CreateEndpoint(Queue);
         var tcs = new TaskCompletionSource<string>();

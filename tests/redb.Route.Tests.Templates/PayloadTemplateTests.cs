@@ -68,7 +68,7 @@ public class PayloadTemplateTests
         (await Render("{{ body }}", MediaType.Text, "<&>\"")).Should().Be("<&>\"");
     }
 
-    // Code review 2026-09-01 (В10): escaping happens once, when a value is written to the result,
+    // Code review 2026-09-01: escaping happens once, when a value is written to the result,
     // whatever operators or filters produced it. Hooked into ObjectToString it ran at every conversion.
 
     [Fact]
@@ -240,7 +240,7 @@ public class PayloadTemplateTests
         ex.Which.Should().NotBeOfType<InvalidOperationException>("the method body must never run");
     }
 
-    // Code review 2026-09-01 (В14): the sandbox holds through the expr() bridge and the arguments too.
+    // Code review 2026-09-01: the sandbox holds through the expr() bridge and the arguments too.
 
     private sealed class Probe
     {

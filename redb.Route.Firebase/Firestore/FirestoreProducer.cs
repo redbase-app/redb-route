@@ -158,7 +158,7 @@ internal sealed class FirestoreProducer : ConnectableProducer
     {
         Google.Cloud.Firestore.Query query = collection;
 
-        // ${...} in Where is producer-Query-only (Г6): the query is built per exchange here,
+        // ${...} in Where is producer-Query-only: the query is built per exchange here,
         // so the template resolves against the current message.
         var where = _options.ResolveOption(_options.Where, exchange);
         if (where is not null)

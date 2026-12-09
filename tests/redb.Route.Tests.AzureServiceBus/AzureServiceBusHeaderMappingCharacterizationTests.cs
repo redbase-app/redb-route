@@ -7,7 +7,7 @@ namespace redb.Route.Tests.AzureServiceBus;
 
 /// <summary>
 /// What crosses an Azure Service Bus message today, producer to consumer: pinned before the header filter strategy
-/// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md) takes the rule over, so the transport's default keeps it exactly.
+/// takes the rule over, so the transport's default keeps it exactly.
 /// The producer sends every exchange header but its own <c>redbAsb.*</c> and null values as application properties,
 /// with their own types; the consumer takes every application property back.
 /// </summary>

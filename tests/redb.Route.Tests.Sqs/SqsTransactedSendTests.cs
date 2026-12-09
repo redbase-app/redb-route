@@ -28,11 +28,13 @@ public sealed class SqsTransactedSendTests
         new AmazonSQSClient(new BasicAWSCredentials("test", "test"),
             new AmazonSQSConfig { ServiceURL = ServiceUrl, AuthenticationRegion = Region });
 
-    private static IProducer SqsProducer(string queue, bool? transacted)
+    private static IProducer SqsProducer(string queue, bool? transacted) => SqsEndpoint(queue, transacted).CreateProducer();
+
+    private static IEndpoint SqsEndpoint(string queue, bool? transacted)
     {
         var builder = SqsDsl.Queue(queue).ServiceUrl(ServiceUrl).Region(Region).Credentials("test", "test").AutoCreateQueue();
         if (transacted is { } value) builder = builder.Transacted(value);
-        return new SqsComponent().CreateEndpoint(EndpointUriParser.Parse(builder.Build())).CreateProducer();
+        return new SqsComponent().CreateEndpoint(EndpointUriParser.Parse(builder.Build()));
     }
 
     private static Task InTransaction(IExchange exchange, Func<IExchange, CancellationToken, Task> body) =>
@@ -92,17 +94,22 @@ public sealed class SqsTransactedSendTests
         var queue = UniqueName("tx-commit");
         using var sqs = RawSqs();
         var queueUrl = (await sqs.CreateQueueAsync(queue)).QueueUrl;
-        var producer = SqsProducer(queue, transacted: null);
+        var endpoint = SqsEndpoint(queue, transacted: null);
+        var producer = endpoint.CreateProducer();
         await producer.Start();
         List<string>? insideTheBlock = null;
+        long bytesOutInsideTheBlock = -1;
 
         await InTransaction(new Exchange(new Message("committed")), async (ex, ct) =>
         {
             await producer.Process(ex, ct);
             insideTheBlock = await ReceiveAll(sqs, queueUrl);
+            bytesOutInsideTheBlock = ((IEndpointStatistics)endpoint).BytesOut;
         });
 
         insideTheBlock.Should().BeEmpty("nothing leaves before the database has committed");
+        bytesOutInsideTheBlock.Should().Be(0, "a deferred send counts when it goes out, after the commit");
+        ((IEndpointStatistics)endpoint).BytesOut.Should().Be(9, "the committed send counts its UTF-8 body");
         (await ReceiveAll(sqs, queueUrl)).Should().Equal("committed");
         await producer.Stop();
     }
@@ -122,7 +129,7 @@ public sealed class SqsTransactedSendTests
     [Fact]
     public async Task Sns_publish_without_transacted_joins_the_block_and_leaves_nothing_when_it_fails()
     {
-        var (sqs, queueUrl, producer) = await SnsSubscribedToAQueue(transacted: null);
+        var (sqs, queueUrl, producer, _) = await SnsSubscribedToAQueue(transacted: null);
         using (sqs)
         {
             await SendFromAFailedBlock(producer, "published-from-a-failed-block");
@@ -135,12 +142,13 @@ public sealed class SqsTransactedSendTests
     [Fact]
     public async Task Sns_publish_with_transacted_false_goes_out_at_once_even_from_a_failed_block()
     {
-        var (sqs, queueUrl, producer) = await SnsSubscribedToAQueue(transacted: false);
+        var (sqs, queueUrl, producer, endpoint) = await SnsSubscribedToAQueue(transacted: false);
         using (sqs)
         {
             await SendFromAFailedBlock(producer, "published-from-a-failed-block");
 
             (await ReceiveAll(sqs, queueUrl)).Should().ContainSingle().Which.Should().Be("published-from-a-failed-block");
+            ((IEndpointStatistics)endpoint).BytesOut.Should().Be(29, "a publish that went out at once counts its UTF-8 body");
         }
     }
 
@@ -173,7 +181,7 @@ public sealed class SqsTransactedSendTests
             "a rolled-back unit of work is not deleted, so the queue delivers the message again");
     }
 
-    private static async Task<(IAmazonSQS Sqs, string QueueUrl, IProducer Producer)> SnsSubscribedToAQueue(bool? transacted)
+    private static async Task<(IAmazonSQS Sqs, string QueueUrl, IProducer Producer, IEndpoint Endpoint)> SnsSubscribedToAQueue(bool? transacted)
     {
         var sqs = RawSqs();
         var queueUrl = (await sqs.CreateQueueAsync(UniqueName("snsq"))).QueueUrl;
@@ -187,7 +195,8 @@ public sealed class SqsTransactedSendTests
             .ServiceUrl(ServiceUrl).Region(Region).Credentials("test", "test")
             .AutoCreateTopic().SubscribeSnsToSqs(arn).RawMessageDelivery();
         if (transacted is { } value) builder = builder.Transacted(value);
-        var producer = new SnsComponent().CreateEndpoint(EndpointUriParser.Parse(builder.Build())).CreateProducer();
-        return (sqs, queueUrl, producer);
+        var endpoint = new SnsComponent().CreateEndpoint(EndpointUriParser.Parse(builder.Build()));
+        var producer = endpoint.CreateProducer();
+        return (sqs, queueUrl, producer, endpoint);
     }
 }

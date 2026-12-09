@@ -7,8 +7,8 @@ using redb.Route.Grpc;
 namespace redb.Route.Tests.Grpc;
 
 /// <summary>
-/// Admission limit on the gRPC consumer (план HTTP_CONCURRENCY_LIMITS_PLAN, волна В3,
-/// решение В-3б): UNARY calls are counted, overflow is shed with an HTTP-level 429 before any
+/// Admission limit on the gRPC consumer:
+/// UNARY calls are counted, overflow is shed with an HTTP-level 429 before any
 /// pipeline work; streaming and health methods are deliberately outside the limit.
 /// </summary>
 public class GrpcConcurrencyLimitTests : IAsyncLifetime
@@ -86,15 +86,15 @@ public class GrpcConcurrencyLimitTests : IAsyncLifetime
 
         var second = await PostUnary(client);
         second.StatusCode.Should().Be(HttpStatusCode.TooManyRequests,
-            "сверх лимита unary отбрасывается на HTTP-уровне до пайплайна");
+            "a unary call over the limit is rejected at the HTTP level before the pipeline");
         second.Headers.RetryAfter.Should().NotBeNull();
 
         gate.SetResult();
         (await first).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        processed.Should().Be(1, "отброшенный вызов не должен коснуться пайплайна");
+        processed.Should().Be(1, "a rejected call must not touch the pipeline");
         endpoint.Rejected.Should().Be(1);
-        endpoint.Errors.Should().Be(0, "отказ — не ошибка обработки");
+        endpoint.Errors.Should().Be(0, "a rejection is not a processing error");
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public class GrpcConcurrencyLimitTests : IAsyncLifetime
         var probe = await client.PostAsync(
             $"http://127.0.0.1:{_port}/grpc.health.v1.Health/Check", health);
         probe.StatusCode.Should().Be(HttpStatusCode.OK,
-            "health-проба вне лимита: оркестратор не должен флапать под нагрузкой");
+            "the health probe is outside the limit: the orchestrator must not flap under load");
 
         gate.SetResult();
         await held;

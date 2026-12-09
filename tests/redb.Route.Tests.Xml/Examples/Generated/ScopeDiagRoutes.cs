@@ -20,10 +20,10 @@ public sealed class ScopeDiagRoutes : RouteBuilder
     {
         Context!.AddToRegistry("scopeDiag", XmlBeans.Create(Context!, "Acme.Diagnostics.ScopeDiagProbe, Acme.Diagnostics", [], []));
 
-        // Диагностика скоупов параллельного сплиттера
+        // Diagnostics of the parallel splitter's scopes
         var route0 = From("timer://scope-diag?period=60000&delay=10000");
         route0.RouteId("demo-scope-diag");
-        route0.Description("Диагностика скоупов параллельного сплиттера");
+        route0.Description("Diagnostics of the parallel splitter's scopes");
         route0.AutoStart(false);
         route0.Log("[SCOPE-DIAG] Starting parallel split: 50 items, maxDop=5");
         route0.To("bean:#scopeDiag?method=Reset");

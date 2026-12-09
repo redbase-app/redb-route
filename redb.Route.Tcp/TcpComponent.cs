@@ -31,7 +31,7 @@ public class TcpComponent : ComponentBase
         // Named ConnectionFactory keeps the TLS certificate password out of the route URI.
         if (!string.IsNullOrEmpty(options.ConnectionFactory))
         {
-            // A set-but-unknown name fails loud -- never a silent fallback to URI params (Ф11 Ж-1).
+            // A set-but-unknown name fails loud -- never a silent fallback to URI params.
             var factory = Context.GetRequiredFromRegistry<TcpConnectionFactory>(options.ConnectionFactory);
             factory.ApplyTo(options, uri);
         }

@@ -102,7 +102,7 @@ public sealed class LlmProducer : ConnectableProducer
 
         // Endpoint-level statistics (consumed by tsak / tsak.web dashboard).
         // MessagesOut + Errors are tracked by ToProcessor; here we add bytes and timing.
-        // The prompt LEAVES the endpoint. It used to be recorded as BytesIn because until Ф14
+        // The prompt LEAVES the endpoint. It used to be recorded as BytesIn because earlier
         // RecordBytesOut did not exist. Counted in UTF-8 bytes, not UTF-16 chars.
         var promptBytes = userContent.OfType<LlmTextBlock>()
             .Sum(b => b.Text is null ? 0 : Encoding.UTF8.GetByteCount(b.Text));

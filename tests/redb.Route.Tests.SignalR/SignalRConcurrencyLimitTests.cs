@@ -9,7 +9,7 @@ using SignalRDsl = redb.Route.SignalR.SignalR;
 namespace redb.Route.Tests.SignalR;
 
 /// <summary>
-/// Admission limits on the SignalR hub (план HTTP_CONCURRENCY_LIMITS_PLAN, волна В4):
+/// Admission limits on the SignalR hub:
 /// <c>maxConnections</c> aborts an over-limit connection at OnConnected — before the Connected
 /// lifecycle event reaches the pipeline — and counts it in Rejected;
 /// <c>maxParallelInvocationsPerClient</c> is SignalR's own per-client invocation parallelism.
@@ -82,7 +82,7 @@ public sealed class SignalRConcurrencyLimitTests : IAsyncLifetime
             while (second.State == HubConnectionState.Connected && DateTime.UtcNow < deadline)
                 await Task.Delay(100);
             second.State.Should().NotBe(HubConnectionState.Connected,
-                "второе соединение сверх maxConnections=1 обязано быть оборвано");
+                "a second connection over maxConnections=1 must be dropped");
         }
         catch (Exception)
         {
@@ -90,13 +90,13 @@ public sealed class SignalRConcurrencyLimitTests : IAsyncLifetime
         }
 
         endpoint.Rejected.Should().BeGreaterThanOrEqualTo(1,
-            "каждый отбитый connect считается (транспортный fallback может пробовать несколько раз)");
+            "every rejected connect is counted (the transport fallback may try several times)");
 
         // The slot frees on disconnect: after the first client leaves, a new one gets in.
         await first.DisposeAsync();
         await Task.Delay(300);
         var third = await ConnectAsync(port);
-        third.State.Should().Be(HubConnectionState.Connected, "слот освободился после дисконнекта");
+        third.State.Should().Be(HubConnectionState.Connected, "the slot was freed after the disconnect");
     }
 
     [Fact]

@@ -10,7 +10,6 @@ namespace redb.Route.Tests.Sql;
 /// Covers the three options that were bound from the URI but never honoured:
 /// <c>procedureName</c> falling back to the URI path, <c>outputClass</c> (POCO mapping),
 /// and <c>outputHeader</c> (result to a header instead of the body).
-/// See docs/SQL_PROCEDURE_MODE_REGRESSION.md.
 /// </summary>
 public class SqlOutputMappingTests : IDisposable
 {

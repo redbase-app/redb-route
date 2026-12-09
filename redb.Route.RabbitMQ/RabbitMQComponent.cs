@@ -44,7 +44,7 @@ public sealed partial class RabbitMQComponent : ComponentBase
     /// <inheritdoc />
     public override string Scheme => "rabbitmq";
 
-    /// <summary>Structured XML form (Route-XML Ф0 §7.2): <c>&lt;rabbitmq queue="orders"/&gt;</c>.</summary>
+    /// <summary>Structured XML form: <c>&lt;rabbitmq queue="orders"/&gt;</c>.</summary>
     public override string? StructuredPathSynonym => "queue";
 
 
@@ -311,7 +311,7 @@ public sealed partial class RabbitMQComponent : ComponentBase
         // applied (matches the historical contract of RabbitMQConnectionFactory.Build()).
         if (!string.IsNullOrEmpty(options.ConnectionFactory))
         {
-            // A set-but-unknown name fails loud — never a silent fallback to URI params (Ф11 Ж-1).
+            // A set-but-unknown name fails loud — never a silent fallback to URI params.
             var registryFactory = Context.GetRequiredFromRegistry<RabbitMQConnectionFactory>(options.ConnectionFactory);
             registryFactory.Validate(options.ConnectionFactory);
             Logger?.LogDebug("RabbitMQ: using ConnectionFactory '{Name}' from registry", options.ConnectionFactory);

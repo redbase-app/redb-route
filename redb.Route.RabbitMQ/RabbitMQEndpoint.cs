@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
 using redb.Route.Abstractions;
 using redb.Route.Core;
+using redb.Route.Extensions;
 
 namespace redb.Route.RabbitMQ;
 
@@ -44,6 +45,26 @@ public sealed class RabbitMQEndpoint : EndpointBase<RabbitMQEndpointOptions>
 
     /// <summary>Typed options (exposed for consumer/producer).</summary>
     internal RabbitMQEndpointOptions EndpointOptions => Options;
+
+    /// <summary>
+    /// Whether the client brings a consumer back by itself after a lost connection: automatic recovery with topology
+    /// recovery, from the endpoint's options or from the registry connection factory it names. Otherwise the consumer
+    /// resubscribes on its own.
+    /// </summary>
+    internal bool ClientRestoresConsumers
+    {
+        get
+        {
+            if (Options.ConnectionFactory is { } name
+                && _component.Context.GetRequiredFromRegistry<RabbitMQConnectionFactory>(name) is { } factory)
+                return factory.AutomaticRecovery && factory.TopologyRecoveryEnabled;
+            return Options.AutomaticRecovery && Options.TopologyRecoveryEnabled;
+        }
+    }
+
+    /// <summary>The pooled connection a channel of this use runs over (the same one <see cref="CreateChannelAsync"/> takes).</summary>
+    internal Task<IConnection> GetConnectionAsync(RabbitMQConnectionUse use, CancellationToken ct)
+        => _component.GetOrCreateConnectionAsync(this, use, ct);
 
     /// <summary>Creates a RabbitMQ endpoint.</summary>
     public RabbitMQEndpoint(EndpointUri uri, RabbitMQComponent component, RabbitMQEndpointOptions options)

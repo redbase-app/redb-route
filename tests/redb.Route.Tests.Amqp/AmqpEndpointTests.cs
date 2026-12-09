@@ -53,7 +53,7 @@ public sealed class AmqpEndpointTests
         ep.Uri.Path.Should().Be("my-queue");
     }
 
-    // ── Часть B плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN: пара терминуса ──
+    // ── The options sweep: the terminus pair ──────────────────────────────────
 
     [Fact]
     public void Terminus_CarriesExpiryPolicyAndTimeout()
@@ -63,7 +63,7 @@ public sealed class AmqpEndpointTests
 
         var source = ep.BuildSourceTerminus();
         source.ExpiryPolicy.ToString().Should().Be("never",
-            "expiryPolicy обязан доезжать до терминуса, а не быть мёртвой опцией");
+            "expiryPolicy must reach the terminus, not be a dead option");
         source.Timeout.Should().Be(30u);
 
         var target = ep.BuildTargetTerminus();
@@ -77,7 +77,7 @@ public sealed class AmqpEndpointTests
         var ep = CreateEndpoint("amqp://my-queue?host=localhost");
 
         var source = ep.BuildSourceTerminus();
-        source.ExpiryPolicy.ToString().Should().Be("session-end", "дефолт AMQP 1.0");
+        source.ExpiryPolicy.ToString().Should().Be("session-end", "the AMQP 1.0 default");
         source.Timeout.Should().Be(0u);
     }
 }

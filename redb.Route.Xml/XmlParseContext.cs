@@ -102,7 +102,7 @@ public sealed class XmlParseContext
     }
 
     /// <summary>
-    /// Enforces the exactly-one-of rule for a pair of attributes (Ф0 §5: <c>value</c> vs
+    /// Enforces the exactly-one-of rule for a pair of attributes (<c>value</c> vs
     /// <c>expr</c>, <c>expr</c> vs <c>predicate</c>). Returns which one is present, or null after
     /// recording the error.
     /// </summary>
@@ -129,7 +129,7 @@ public sealed class XmlParseContext
     /// Parses the child elements of <paramref name="parent"/> as a step sequence into
     /// <paramref name="current"/>. Unknown elements and throwing contributions are recorded as
     /// errors and skipped, so one pass reports everything. The generic <c>id</c> /
-    /// <c>description</c> attributes (Р12) are applied after each step.
+    /// <c>description</c> attributes are applied after each step.
     /// </summary>
     public IRouteDefinition ParseSteps(XElement parent, IRouteDefinition current)
     {
@@ -180,7 +180,7 @@ public sealed class XmlParseContext
     /// Identity for a branch child (<c>&lt;when&gt;</c>, <c>&lt;otherwise&gt;</c>,
     /// <c>&lt;catch&gt;</c>, …) — parsed inside its parent's contribution, so the regular
     /// <c>Id()</c>/<c>Description()</c> chain (which targets the LAST OUTPUT) does not apply;
-    /// the attributes land on the branch definition itself (Р12: common to all elements).
+    /// the attributes land on the branch definition itself (common to all elements).
     /// </summary>
     public void ApplyBranchIdentity(XElement element, IRouteDefinition definition)
     {
@@ -192,7 +192,7 @@ public sealed class XmlParseContext
             step.StepDescription = description;
     }
 
-    // ── Endpoint URIs (the load-time scheme check, Ф0 §7.1) ──────────────────
+    // ── Endpoint URIs (the load-time scheme check) ───────────────────────────
 
     /// <summary>
     /// Notes an endpoint URI a step sends to, for the post-parse scheme check. URIs led by <c>{{…}}</c> or
@@ -215,7 +215,7 @@ public sealed class XmlParseContext
     /// <summary>
     /// One rule for the whole document: every element must live in the route namespace — an
     /// element from another (or the empty) namespace never passes as a core element on a
-    /// local-name match. Package namespaces will widen the allowed set together with the Ф4
+    /// local-name match. Package namespaces will widen the allowed set together with the
     /// catalog/XSD; until then the rule keeps every written document XSD-clean.
     /// </summary>
     internal void CheckElementNamespaces(XElement root)

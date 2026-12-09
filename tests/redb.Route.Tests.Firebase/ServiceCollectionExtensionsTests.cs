@@ -6,7 +6,7 @@ using redb.Route.Firebase;
 namespace redb.Route.Tests.Firebase;
 
 /// <summary>
-/// Acceptance test for the documented registration path (Ф11 волна Б):
+/// Acceptance test for the documented registration path:
 /// <c>AddRedbRoute()</c> + <c>AddRedbRouteFirebase()</c> must register the components in the
 /// route context through <see cref="IRouteContextConfigurator"/> — the hook
 /// <see cref="RouteHostedService"/> actually applies at startup. A lazy marker singleton
@@ -30,7 +30,7 @@ public sealed class ServiceCollectionExtensionsTests
             configurator.Configure(context);
 
         context.HasComponent("fcm").Should().BeTrue(
-            "AddRedbRouteFirebase обязан регистрировать компоненты через IRouteContextConfigurator");
+            "AddRedbRouteFirebase must register the components through IRouteContextConfigurator");
         context.HasComponent("fstore").Should().BeTrue();
         context.HasComponent("fbstorage").Should().BeTrue();
     }

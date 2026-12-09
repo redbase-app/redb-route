@@ -148,6 +148,8 @@ internal sealed class MqttProducer : ConnectableProducer
             throw;
         }
 
+        _endpoint.RecordBytesOut(message.Payload.Length);
+
         // Set result headers
         exchange.In.Headers[MqttHeaders.Topic] = topic;
         exchange.In.Headers[MqttHeaders.Qos] = (int)qos;

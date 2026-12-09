@@ -46,12 +46,12 @@ public sealed class FileRestartTests : IDisposable
         async Task CheckAsync(string payload, int round)
         {
             await System.IO.File.WriteAllTextAsync(Path.Combine(inbox, payload + ".txt"), payload);
-            await WaitForAsync(() => { lock (read) return read.Count == round; }, "файловый приёмник после рестарта читает");
+            await WaitForAsync(() => { lock (read) return read.Count == round; }, "the file receiver reads after a restart");
 
             var producer = ctx.GetEndpoint("direct://write").CreateProducer();
             await producer.Start();
             await producer.Process(new Exchange(new Message(payload)));
-            Directory.GetFiles(outbox).Should().HaveCount(round, "файловая отправка после рестарта пишет");
+            Directory.GetFiles(outbox).Should().HaveCount(round, "the file send writes after a restart");
         }
 
         await ctx.Start();

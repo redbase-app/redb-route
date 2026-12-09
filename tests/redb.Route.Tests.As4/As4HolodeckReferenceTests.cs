@@ -7,7 +7,7 @@ using redb.Route.As4.Security;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф1: a real message from Holodeck B2B 8.1.1 (capture <c>push-signed-encrypted-gzip</c>) decrypts and verifies
+/// A real message from Holodeck B2B 8.1.1 (capture <c>push-signed-encrypted-gzip</c>) decrypts and verifies
 /// on .NET — the SwA attachment signature, BST references, RSA-OAEP with MGF1-SHA256 and AES-128-GCM, as the
 /// eDelivery AS4 1.16 common profile has them. Every tampering is refused.
 /// </summary>

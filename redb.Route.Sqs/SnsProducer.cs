@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using Amazon.SimpleNotificationService;
 using Amazon.SimpleNotificationService.Model;
 using Microsoft.Extensions.Logging;
@@ -109,6 +110,7 @@ internal sealed class SnsProducer : ConnectableProducer
         async Task Publish(CancellationToken token)
         {
             var response = await _client!.PublishAsync(request, token).ConfigureAwait(false);
+            _endpoint.RecordBytesOut(Encoding.UTF8.GetByteCount(request.Message));
             exchange.In.Headers[SnsHeaders.MessageId] = response.MessageId;
             if (!string.IsNullOrEmpty(response.SequenceNumber))
                 exchange.In.Headers[SnsHeaders.SequenceNumber] = response.SequenceNumber;

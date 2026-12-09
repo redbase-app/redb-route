@@ -6,14 +6,14 @@ using redb.Route.Core;
 namespace redb.Route.Xml;
 
 /// <summary>
-/// The XSD of the route format, GENERATED from the element registry (Ф4 §2–3): the parser, the
+/// The XSD of the route format, GENERATED from the element registry: the parser, the
 /// schema and the catalog read one list, so they cannot drift apart. The schema covers the
 /// container skeleton (<c>&lt;routes&gt;</c>/<c>&lt;context&gt;</c>, <c>&lt;bean&gt;</c>,
 /// <c>&lt;route&gt;</c>) plus every registered element with its attributes, enum hints and
 /// content model. Package contributions appear automatically; the endpoint children of the
 /// structured form (§7.2) are open content until a component catalog supplies the scheme
-/// elements. One namespace, <c>urn:redb:route:1.0</c> (Р21); foreign-namespace attributes are
-/// tolerated (<c>anyAttribute ##other lax</c>, Р9), foreign elements are not.
+/// elements. One namespace, <c>urn:redb:route:1.0</c>; foreign-namespace attributes are
+/// tolerated (<c>anyAttribute ##other lax</c>), foreign elements are not.
 /// </summary>
 public static class XmlRouteSchema
 {
@@ -277,7 +277,7 @@ public static class XmlRouteSchema
                 Attribute(new AttributeSpec("enabled", AttributeType.String)),
                 ForeignAttributes()));
 
-    // ── the step <bean> (Р8 amended 2026-11-05) ─────────────────────────────
+    // ── the step <bean> (amended 2026-11-05) ────────────────────────────────
     // The one element name with two content models: the global <bean> is the declaration (<routes>, <context>,
     // nested bean values); the step <bean ref|beanType method/> is declared locally in the step group with its own
     // type. Two global declarations of one name would make the schema invalid, so the special case lives here only.
@@ -326,7 +326,7 @@ public static class XmlRouteSchema
 
         foreach (var attribute in spec.Attributes)
             type.Add(Attribute(attribute));
-        // Р12: id/description on every element (unless the spec already claims the names).
+        // Id/description on every element (unless the spec already claims the names).
         if (spec.Attributes.All(a => a.Name != "id"))
             type.Add(Attribute(new AttributeSpec("id", AttributeType.String)));
         if (spec.Attributes.All(a => a.Name != "description"))
@@ -464,7 +464,7 @@ public static class XmlRouteSchema
         }
         // The engine's own rule for an unknown parameter: a lenient connector takes it (http passes
         // it on, sql reads it), a strict one refuses the endpoint — so the editor refuses the
-        // attribute too. A foreign-namespace attribute is never an option (Р9) and stays legal.
+        // attribute too. A foreign-namespace attribute is never an option and stays legal.
         type.Add(new XElement(Xs + "anyAttribute",
             new XAttribute("namespace", component.Lenient ? "##any" : "##other"),
             new XAttribute("processContents", "lax")));

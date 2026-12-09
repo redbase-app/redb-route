@@ -10,7 +10,7 @@ using redb.Route.Processors.LoadBalancer;
 namespace redb.Route.Tests.Dsl;
 
 /// <summary>
-/// Route-XML Ф1.3: string overloads on the remaining lambda-only EIPs. Each test mirrors the
+/// String overloads on the remaining lambda-only EIPs. Each test mirrors the
 /// behaviour of the lambda form through a compiled route; a malformed expression fails at build
 /// (the StringExpression compiles at declaration).
 /// </summary>
@@ -229,7 +229,7 @@ public class StringOverloadsF13Tests : IAsyncLifetime
     [Fact]
     public async Task Aggregate_CompletionTimeout_DoesNotFlushAfterTheContextIsDisposed()
     {
-        // Review Ф1: the scan timer must die with the context. Before the fix nothing disposed
+        // Review: the scan timer must die with the context. Before the fix nothing disposed
         // processors at all (the resequencer's DisposeAsync was dead code), so a pending group
         // was flushed into a stopped pipeline by a background timer that lived forever.
         var flushed = 0;
@@ -253,7 +253,7 @@ public class StringOverloadsF13Tests : IAsyncLifetime
     [Fact]
     public async Task Aggregate_WithoutAnyCompletionCriterion_IsRefusedWhenTheBuilderRuns()
     {
-        // Review Ф1: the first version of this test discarded an un-awaited ThrowAsync and was
+        // Review: the first version of this test discarded an un-awaited ThrowAsync and was
         // green no matter what. Builder lambdas are deferred, so the declaration error surfaces
         // at Start() — and the assertion must actually await it.
         _context.AddRoutes(r =>

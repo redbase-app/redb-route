@@ -15,10 +15,10 @@ using As2Dsl = redb.Route.As2.Fluent.As2;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// Ф3 end-to-end tests: a real AS2 message travels over real HTTP (shared Kestrel) into the consumer,
+/// End-to-end tests: a real AS2 message travels over real HTTP (shared Kestrel) into the consumer,
 /// which decrypts + verifies + delivers the payload to a route and returns a synchronous MDN. One test
 /// drives the full producer→consumer loop; the other asserts the MDN structure. Loopback uses one
-/// certificate for both sides (distinct certs is the real scenario, validated in Ф8).
+/// certificate for both sides (distinct certs is the real scenario, validated in As2InteropTests).
 /// </summary>
 public class As2ReceiveTests
 {

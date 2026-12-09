@@ -22,7 +22,7 @@ public sealed class MainPipelineRoutes : RouteBuilder
         Context!.AddToRegistry("stamps", XmlBeans.Create(Context!, "Acme.Demo.DemoStamps, Acme.Demo", [], []));
         Context!.AddToRegistry("idempotentRepo", XmlBeans.Create(Context!, "redb.Route.Processors.InMemoryIdempotentRepository, redb.Route", [], []));
         var handler0 = OnException(typeof(global::System.Exception));
-        handler0.Description("Глобальный обработчик всех демо-маршрутов");
+        handler0.Description("Global handler of all demo routes");
         handler0.Handled(true);
         handler0.MaximumRedeliveries(2);
         handler0.RedeliveryDelay(TimeSpan.FromSeconds(1));
@@ -31,10 +31,10 @@ public sealed class MainPipelineRoutes : RouteBuilder
         handler0.Log("[GLOBAL-ERR] route=${routeId}: ${exception.type} - ${exception.message}, body=${body}", LogLevel.Error);
         handler0.Log("[GLOBAL-ERR] ${exception.message} - handled after retries");
 
-        // HTTP-вход демо-конвейера
+        // HTTP entry of the demo pipeline
         var route1 = From("http:{{demo.http.listen:0.0.0.0:5088}}/api/demo?inOut=true");
         route1.RouteId("demo-http-entry");
-        route1.Description("HTTP-вход демо-конвейера");
+        route1.Description("HTTP entry of the demo pipeline");
         route1.ConvertBody(typeof(global::System.String));
         var s2 = route1.Throttle(10);
         s2.Log("[1-HTTP] Received: body=${body}, contentType=${contentType}", LogLevel.Information);
@@ -62,10 +62,10 @@ public sealed class MainPipelineRoutes : RouteBuilder
         s3.EndIdempotentConsumer();
         s2.EndThrottle();
 
-        // Основной конвейер обработки
+        // Main processing pipeline
         var route4 = From("direct://pipeline");
         route4.RouteId("demo-pipeline");
-        route4.Description("Основной конвейер обработки");
+        route4.Description("Main processing pipeline");
         route4.Log("[2-PIPE] Pipeline started, traceId=${header.traceId}");
         var s5 = route4.Filter("length(body) > 0");
         s5.Log("[2-PIPE] Body is non-empty");

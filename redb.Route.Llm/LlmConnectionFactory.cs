@@ -102,7 +102,7 @@ public sealed class LlmConnectionFactory
 
     private int? _streamIdleTimeoutMs;
 
-    // Retries was removed (Ф11 мелочи): it was never read, and the Llm engine's resilience
+    // Retries was removed: it was never read, and the Llm engine's resilience
     // policy is deliberately fallback-to-another-factory, not retry-the-same-provider.
 
     /// <summary>

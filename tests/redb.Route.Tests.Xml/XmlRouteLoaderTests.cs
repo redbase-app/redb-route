@@ -13,7 +13,7 @@ public class XmlGreeter
 }
 
 /// <summary>
-/// Route-XML Ф2, first vertical slice: an XML document becomes a working route through the
+/// First vertical slice: an XML document becomes a working route through the
 /// existing DSL — with every error of a document collected in one pass, positions included,
 /// and the load-time checks the format promises (consumer ${...}, unregistered schemes).
 /// </summary>

@@ -69,13 +69,13 @@ internal sealed class SqlProcedureProducer : IProducer
         var factory = ResolveConnectionFactory();
         var sw = Stopwatch.StartNew();
 
-        await using var connection = await factory.CreateConnectionAsync(readOnly: _options.ReadOnly, ct).ConfigureAwait(false);
-        if (SqlAmbientTransaction.Refusal(connection) is { } refusal)
-            throw refusal;
+        // A lent connection (dataSource=redb) is the lender's: no transaction of this step's own, commands bound to the lender's.
+        await using var lease = await SqlConnections.OpenAsync(factory, exchange, _options.ReadOnly, ct).ConfigureAwait(false);
+        var connection = lease.Connection;
 
         var hasAmbientTx = Transaction.Current != null;
         DbTransaction? tx = null;
-        if (!hasAmbientTx)
+        if (!hasAmbientTx && !lease.IsBorrowed)
         {
             tx = _options.IsolationLevel.HasValue
                 ? await connection.BeginTransactionAsync(_options.IsolationLevel.Value, ct).ConfigureAwait(false)
@@ -84,7 +84,7 @@ internal sealed class SqlProcedureProducer : IProducer
 
         try
         {
-            await using var cmd = connection.CreateCommand();
+            await using var cmd = lease.CreateCommand();
             cmd.CommandTimeout = _options.CommandTimeout;
             if (tx != null) cmd.Transaction = tx;
 
@@ -176,6 +176,15 @@ internal sealed class SqlProcedureProducer : IProducer
             var param = cmd.CreateParameter();
             param.ParameterName = def.Name;
             param.DbType = def.DbType;
+            // A driver needs the size of a returned string and the precision of a returned decimal: SQL Server refuses
+            // a string output of size 0 and rounds a decimal output declared without a scale to an integer.
+            if (def.EffectiveSize is { } size)
+                param.Size = size;
+            if (def.EffectivePrecision is { } numeric)
+            {
+                param.Precision = numeric.Precision;
+                param.Scale = numeric.Scale;
+            }
             param.Direction = def.Direction switch
             {
                 SqlParamDirection.In => ParameterDirection.Input,
@@ -212,36 +221,14 @@ internal sealed class SqlProcedureProducer : IProducer
 
             cmd.Parameters.Add(param);
 
-            if (def.Direction is SqlParamDirection.Out or SqlParamDirection.InOut)
+            if (def.ReturnsValue)
                 outParams.Add((def.Name, param));
         }
 
         return outParams;
     }
 
-    private List<ProcedureParamDef> ParseProcedureParams()
-    {
-        var result = new List<ProcedureParamDef>();
-        if (string.IsNullOrEmpty(_options.ProcedureParams))
-            return result;
-
-        // Format: "IN:name:DbType,OUT:name:DbType,INOUT:name:DbType:expression"
-        var parts = _options.ProcedureParams.Split(',', StringSplitOptions.RemoveEmptyEntries);
-        foreach (var part in parts)
-        {
-            var segments = part.Split(':', 4);
-            if (segments.Length < 3) continue;
-
-            var direction = Enum.Parse<SqlParamDirection>(segments[0], ignoreCase: true);
-            var name = segments[1];
-            var dbType = Enum.Parse<DbType>(segments[2], ignoreCase: true);
-            var expression = segments.Length > 3 ? segments[3] : null;
-
-            result.Add(new ProcedureParamDef(direction, name, dbType, expression));
-        }
-
-        return result;
-    }
+    private List<SqlProcedureParamDefinition> ParseProcedureParams() => SqlProcedureParamDefinition.Parse(_options.ProcedureParams);
 
     /// <summary><c>SELECT name(:#p1, :#p2, …)</c> from the IN / INOUT parameters, in the provider's placeholder style.</summary>
     private string BuildFunctionCall(string functionName)
@@ -256,6 +243,4 @@ internal sealed class SqlProcedureProducer : IProducer
     }
 
     private ISqlConnectionFactory ResolveConnectionFactory() => _endpoint.ResolveConnectionFactory();
-
-    private readonly record struct ProcedureParamDef(SqlParamDirection Direction, string Name, DbType DbType, string? Expression);
 }

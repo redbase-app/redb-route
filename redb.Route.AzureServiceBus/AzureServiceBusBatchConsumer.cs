@@ -29,6 +29,7 @@ internal sealed class AzureServiceBusBatchConsumer : IConsumer
     private readonly List<(ServiceBusReceiver Receiver, Task Loop)> _workers = [];
     private CancellationTokenSource? _stop;
     private ILogger? _logger;
+    private AzureServiceBusConnectionWatch? _watch;
 
     public IEndpoint? Endpoint => _endpoint;
 
@@ -57,6 +58,7 @@ internal sealed class AzureServiceBusBatchConsumer : IConsumer
         if (_options.ParsedSubQueue is not null)
             receiverOptions.SubQueue = _options.ParsedSubQueue.Value;
 
+        _watch = new AzureServiceBusConnectionWatch(_endpoint, client, _options.SubscriptionName, _logger, probe: false);
         _stop = new CancellationTokenSource();
         _drain.Start(ct);
         var workers = _options.ResolvedMaxConcurrentCalls;
@@ -75,6 +77,8 @@ internal sealed class AzureServiceBusBatchConsumer : IConsumer
 
     public async Task Stop(CancellationToken ct = default)
     {
+        _watch?.Stop();
+        _watch = null;
         _stop?.Cancel();
         await _drain.DrainAsync(ct, _logger, $"asb:{_endpoint.EntityName}").ConfigureAwait(false);
         foreach (var (receiver, loop) in _workers)
@@ -108,8 +112,17 @@ internal sealed class AzureServiceBusBatchConsumer : IConsumer
             }
             catch (Exception ex) when (!stop.IsCancellationRequested)
             {
-                _endpoint.RecordError(ex);
-                _logger?.LogError(ex, "ASB batch receive error on {Entity}", _endpoint.EntityName);
+                // The client retried the receive by itself (RetryOptions) before it threw: a connection error is the
+                // supervisor's (health shows the loss and each failed receive), not a failed message.
+                if (_watch?.Report(ex) == true)
+                {
+                    _logger?.LogDebug(ex, "ASB batch receive: connection error on {Entity}", _endpoint.EntityName);
+                }
+                else
+                {
+                    _endpoint.RecordError(ex);
+                    _logger?.LogError(ex, "ASB batch receive error on {Entity}", _endpoint.EntityName);
+                }
                 try { await Task.Delay(1000, stop).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
                 continue;
@@ -156,11 +169,13 @@ internal sealed class AzureServiceBusBatchConsumer : IConsumer
     /// waiting at most <paramref name="wait"/>. A stop does not cancel a receive in flight: messages it locks are taken
     /// into the batch, and the stop then abandons the whole batch; a stop waits at most one receive.
     /// </summary>
-    private static async ValueTask<int> ReceiveIntoBatchAsync(ServiceBusReceiver receiver,
+    private async ValueTask<int> ReceiveIntoBatchAsync(ServiceBusReceiver receiver,
         List<ServiceBusReceivedMessage> into, int max, TimeSpan wait, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var received = await receiver.ReceiveMessagesAsync(max, wait, CancellationToken.None).ConfigureAwait(false);
+        // A receive that came back, empty or not, is the connection being there.
+        _watch?.Traffic();
         into.AddRange(received);
         ct.ThrowIfCancellationRequested();
         return received.Count;

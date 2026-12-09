@@ -535,7 +535,7 @@ public sealed class TelegramIntegrationTests
         {
             await producer.Process(new Exchange(new Message("hi")));
             await producer.Process(new Exchange(new Message("hi2")));
-            endpoint.MessagesOut.Should().Be(0, "MessagesOut пишет ядро, самозапись задваивала в маршруте");
+            endpoint.MessagesOut.Should().Be(0, "MessagesOut is written by the core, the own write doubled it in the route");
         }
         finally { await producer.Stop(); }
     }

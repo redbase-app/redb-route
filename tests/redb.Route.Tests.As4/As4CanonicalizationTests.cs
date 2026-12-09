@@ -6,7 +6,7 @@ using redb.Route.As4.Security;
 namespace redb.Route.Tests.As4;
 
 /// <summary>
-/// Ф7: the digest input of the Attachment-Content-Signature-Transform (SwA 1.1 §5.4.2, the rules of WSS4J):
+/// The digest input of the Attachment-Content-Signature-Transform (SwA 1.1 §5.4.2, the rules of WSS4J):
 /// Exclusive C14N for XML media types, CRLF line endings for other text, the bytes as they are for the rest.
 /// Interop with Holodeck over these rules is <c>As4HolodeckLiveTests.UncompressedTextPayload_*</c>.
 /// </summary>

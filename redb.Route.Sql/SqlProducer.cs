@@ -23,7 +23,8 @@ namespace redb.Route.Sql;
 /// <c>BeginTransaction()</c> DSL), the local transaction is skipped and the connection
 /// auto-enlists in the ambient <see cref="System.Transactions.TransactionScope"/>.
 /// This guarantees write atomicity (like EF <c>SaveChanges</c>) without requiring
-/// an explicit <c>?transacted=true</c> option.
+/// an explicit <c>?transacted=true</c> option. A connection a factory lends (<c>dataSource=redb</c>) is the lender's:
+/// the step begins no transaction on it and binds its command to the lender's transaction, if any.
 /// </remarks>
 internal sealed class SqlProducer : IProducer
 {
@@ -104,13 +105,13 @@ internal sealed class SqlProducer : IProducer
                 "inside the transaction, or read the stream outside it.");
         }
 
-        // The replica only when the endpoint's author declares the statement read-only: the SQL text cannot tell.
-        var connection = await factory.CreateConnectionAsync(readOnly: _options.ReadOnly, ct).ConfigureAwait(false);
-        if (SqlAmbientTransaction.Refusal(connection) is { } refusal)
-        {
-            await connection.DisposeAsync().ConfigureAwait(false);
-            throw refusal;
-        }
+        if (outputType == SqlOutputType.StreamList && factory.LendsConnection)
+            throw SqlConnections.StreamOnLentConnection(_options.DataSource);
+
+        // The replica only when the endpoint's author declares the statement read-only: the SQL text cannot tell. A lent
+        // connection (dataSource=redb) is the lender's: no transaction of this step's own, commands bound to the lender's.
+        var lease = await SqlConnections.OpenAsync(factory, exchange, _options.ReadOnly, ct).ConfigureAwait(false);
+        var connection = lease.Connection;
 
         // From here the connection is owned resource: everything that can throw — starting the
         // transaction included, since a dropped socket or a cancellation surfaces exactly there —
@@ -127,14 +128,14 @@ internal sealed class SqlProducer : IProducer
             // If ambient TransactionScope exists (route-level .Transacted()), the connection
             // auto-enlists — no local DbTransaction needed. Otherwise always wrap in a
             // local transaction for atomicity (like EF SaveChanges).
-            if (!hasAmbientTx)
+            if (!hasAmbientTx && !lease.IsBorrowed)
             {
                 tx = _options.IsolationLevel.HasValue
                     ? await connection.BeginTransactionAsync(_options.IsolationLevel.Value, ct).ConfigureAwait(false)
                     : await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
             }
 
-            cmd = connection.CreateCommand();
+            cmd = lease.CreateCommand();
             cmd.CommandText = sql;
             cmd.CommandTimeout = _options.CommandTimeout;
             if (tx != null) cmd.Transaction = tx;
@@ -202,15 +203,16 @@ internal sealed class SqlProducer : IProducer
         finally
         {
             if (!streamOwnsResources)
-                await ReleaseAsync(cmd, tx, connection).ConfigureAwait(false);
+                await ReleaseAsync(cmd, tx, lease).ConfigureAwait(false);
         }
     }
 
     /// <summary>
     /// Releases the command, the transaction and the connection, each even when the one before it failed (the first failure
-    /// propagates): a transaction whose disposal throws must not leave the connection out of the pool.
+    /// propagates): a transaction whose disposal throws must not leave the connection out of the pool. A lent connection is
+    /// given back, never closed.
     /// </summary>
-    private static async ValueTask ReleaseAsync(DbCommand? cmd, DbTransaction? tx, DbConnection connection)
+    private static async ValueTask ReleaseAsync(DbCommand? cmd, DbTransaction? tx, SqlConnectionLease lease)
     {
         try
         {
@@ -226,7 +228,7 @@ internal sealed class SqlProducer : IProducer
             }
             finally
             {
-                await connection.DisposeAsync().ConfigureAwait(false);
+                await lease.DisposeAsync().ConfigureAwait(false);
             }
         }
     }

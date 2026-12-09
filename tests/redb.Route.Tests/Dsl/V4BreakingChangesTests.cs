@@ -4,7 +4,7 @@ using redb.Route.TestKit;
 
 namespace redb.Route.Tests.Dsl;
 
-/// <summary>The 4.0 breaking bundle (docs/V4/09-BREAKING.md): string verbs that replaced the *Expression(string) synonyms, and the consumer-URI guard.</summary>
+/// <summary>The 4.0 breaking bundle: string verbs that replaced the *Expression(string) synonyms, and the consumer-URI guard.</summary>
 public class V4BreakingChangesTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(2);

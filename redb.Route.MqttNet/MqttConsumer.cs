@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Text;
-using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using MQTTnet;
 using MQTTnet.Formatter;
@@ -15,8 +14,8 @@ using redb.Route.Telemetry;
 namespace redb.Route.MqttNet;
 
 /// <summary>
-/// MQTT consumer that subscribes to a topic and forwards messages to the route processor.
-/// Uses MQTTnet's <see cref="IMqttClient"/> for the connection.
+/// MQTT consumer that subscribes to a topic and forwards messages to the route processor, on the core's
+/// <see cref="PushConsumer"/>: MQTTnet's <see cref="IMqttClient"/> calls a handler for every message.
 /// <para>
 /// Every message is acknowledged by the consumer after the route, never by MQTTnet on receipt, in serial and concurrent
 /// mode alike. MQTT has no negative acknowledgement: the broker sends an unacknowledged QoS 1 or QoS 2 message again
@@ -27,25 +26,27 @@ namespace redb.Route.MqttNet;
 /// paho-mqtt5 consumer as corrected by CAMEL-25793; unlike Paho, MQTTnet holds back the PUBREC of a QoS 2 message until
 /// the acknowledgement, so a QoS 2 message comes again as well.
 /// </para>
+/// <para>
+/// A connection the broker or the network drops is reported to the consumer's <see cref="ConnectionSupervisor"/>: the
+/// consumer connects again on the <c>RedbRoute:Reconnect</c> schedule and subscribes again when the broker did not keep
+/// the session, while the endpoint's health shows the loss. MQTTnet 5 has no client that does this by itself.
+/// </para>
 /// </summary>
-internal sealed class MqttConsumer : IConsumer
+internal sealed class MqttConsumer : PushConsumer
 {
     /// <summary>The first pause before a reconnect after a failed message; it doubles per failed message in a row.</summary>
     internal const int MinReconnectDelayMs = 1000;
 
     private readonly MqttEndpoint _endpoint;
-    public IEndpoint Endpoint => _endpoint;
-    private readonly IProcessor _processor;
     private readonly MqttEndpointOptions _options;
 
     private IMqttClient? _client;
-    private readonly InflightDrainGuard _drain = new();
-    private ILogger? _logger;
+    private ConnectionSupervisor? _supervisor;
 
-    // Concurrent-dispatch pool (only when ConcurrentConsumers > 1). Received messages are handed to a
-    // bounded channel + N workers; each message is settled only AFTER its worker finishes.
-    private Channel<MqttDispatch>? _queue;
-    private Task[]? _workers;
+    // Concurrent mode (ConcurrentConsumers > 1): MQTTnet calls the handler for one message at a time, so the handler hands
+    // each message to a task of its own and returns; _admission bounds those tasks and holds the handler back when they
+    // are all busy, so a fast broker does not pile messages up in the process.
+    private SemaphoreSlim? _admission;
 
     // Reconnect after a failed message on a kept session. _connection counts the connections of the client: a message is
     // acknowledged only on the connection it arrived on, its packet id means nothing on a later one (the broker sends it
@@ -54,227 +55,184 @@ internal sealed class MqttConsumer : IConsumer
     private int _connection;
     private int _failedReconnects;
     private int _reconnecting;
-    private volatile bool _stopping;
     private CancellationTokenSource? _reconnectCts;
     private Task? _reconnectTask;
 
-    private readonly record struct MqttDispatch(IExchange Exchange, MqttApplicationMessageReceivedEventArgs Args, int Connection);
-
-    /// <summary>Drain timeout for graceful stop (default 30s).</summary>
-    internal TimeSpan DrainTimeout { get => _drain.DrainTimeout; set => _drain.DrainTimeout = value; }
+    // 1 while the consumer disconnects the client itself (the reconnect after a failed message, the stop): the client's
+    // Disconnected event then is not a loss.
+    private int _ownDisconnect;
 
     /// <summary>The failed messages in a row that made the consumer reconnect (for tests).</summary>
     internal int FailedReconnects => Volatile.Read(ref _failedReconnects);
 
     internal MqttConsumer(MqttEndpoint endpoint, IProcessor processor, MqttEndpointOptions options)
+        : base(processor)
     {
         _endpoint = endpoint;
-        _processor = processor;
         _options = options;
-        _logger = (endpoint.Component as ComponentBase)?.Logger;
     }
 
-    /// <inheritdoc/>
-    public async Task Start(CancellationToken ct = default)
+    /// <inheritdoc />
+    protected override IEndpoint ConsumerEndpoint => _endpoint;
+
+    /// <inheritdoc />
+    protected override string ConsumerName => $"mqtt:{GetEffectiveTopic()}";
+
+    // ── PushConsumer steps ──
+
+    /// <inheritdoc />
+    protected override async Task SubscribeAsync(CancellationToken ct)
     {
-        _drain.Start(ct);
-        _stopping = false;
         Volatile.Write(ref _failedReconnects, 0);
         Volatile.Write(ref _reconnecting, 0);
+        Volatile.Write(ref _ownDisconnect, 0);
         _reconnectCts = new CancellationTokenSource();
+        var concurrency = _options.ResolvedConcurrentConsumers;
+        _admission = concurrency > 1 ? new SemaphoreSlim(concurrency, concurrency) : null;
 
+        var factory = _endpoint.MqttComponent.ClientFactory ?? new DefaultMqttClientFactory();
         try
         {
-            var brokerOptions = ResolveBrokerOptions();
-            var factory = _endpoint.MqttComponent.ClientFactory ?? new DefaultMqttClientFactory();
-
-            _client = await factory.CreateConnectedClientAsync(brokerOptions, _options.ClientId, ct)
+            _client = await factory.CreateConnectedClientAsync(ResolveBrokerOptions(), _options.ClientId, ct)
                 .ConfigureAwait(false);
+            _supervisor = SuperviseConnection($"{ConsumerName} consumer connection");
+            _client.DisconnectedAsync += OnDisconnected;
 
             await _client.SubscribeAsync(BuildSubscribeOptions(), ct).ConfigureAwait(false);
-
-            // Concurrent dispatch: start N workers that process messages in parallel. Serial (default) processes inline
-            // in the handler. Both settle each message after the route.
-            if (_options.ResolvedConcurrentConsumers > 1)
-            {
-                _queue = Channel.CreateBounded<MqttDispatch>(new BoundedChannelOptions(_options.ResolvedConcurrentConsumers)
-                {
-                    FullMode = BoundedChannelFullMode.Wait, // backpressure: throttle the receive loop to pool capacity
-                    SingleReader = false,
-                    SingleWriter = true // MQTTnet invokes the received-handler serially on one client
-                });
-                _workers = new Task[_options.ResolvedConcurrentConsumers];
-                for (var i = 0; i < _options.ResolvedConcurrentConsumers; i++)
-                    _workers[i] = Task.Run(() => WorkerLoop(_drain.ProcessingToken));
-            }
 
             // Attach handler AFTER subscribe to avoid receiving unrelated events on shared client
             _client.ApplicationMessageReceivedAsync += OnMessageReceived;
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "MQTT consumer Start failed for topic {Topic}", GetEffectiveTopic());
-            if (_client != null) { _client.Dispose(); _client = null; }
-            _reconnectCts.Dispose();
-            _reconnectCts = null;
-            _drain.Dispose();
+            Logger?.LogError(ex, "MQTT consumer Start failed for topic {Topic}", GetEffectiveTopic());
+            ReleaseClient();
             throw;
         }
 
-        _logger ??= (_endpoint.Component as ComponentBase)?.Logger;
-        _logger?.LogInformation("MQTT consumer started: {Server}:{Port} topic={Topic}", _options.Server, _options.Port, GetEffectiveTopic());
+        Logger?.LogInformation("MQTT consumer started: {Server}:{Port} topic={Topic}", _options.Server, _options.Port,
+            GetEffectiveTopic());
     }
 
-    /// <inheritdoc/>
-    public async Task Stop(CancellationToken ct = default)
+    /// <inheritdoc />
+    protected override async Task StopAcceptingAsync(CancellationToken ct)
     {
-        // A message that fails from here on is left as it is: no reconnect is started, a scheduled one is cancelled.
-        _stopping = true;
+        // A message that fails from here on is left as it is: no reconnect is started, a scheduled one is cancelled. A
+        // message that arrives is refused and left unacknowledged.
         _reconnectCts?.Cancel();
         if (_reconnectTask is { } reconnect)
         {
             try { await reconnect.ConfigureAwait(false); }
-            catch (Exception ex) { _logger?.LogDebug(ex, "MQTT: reconnect ended with an error during stop"); }
+            catch (Exception ex) { Logger?.LogDebug(ex, "MQTT: reconnect ended with an error during stop"); }
             _reconnectTask = null;
         }
+    }
 
-        if (_client != null)
+    /// <inheritdoc />
+    protected override async Task UnsubscribeAsync(CancellationToken ct)
+    {
+        var client = _client;
+        if (client is null)
+            return;
+
+        if (client.IsConnected)
         {
-            _client.ApplicationMessageReceivedAsync -= OnMessageReceived;
-
-            // Concurrent mode: stop accepting new work; workers finish the queued backlog.
-            _queue?.Writer.TryComplete();
-
-            // Drain in-flight (waits for the inflight count to hit zero; force-cancels on timeout)
-            await _drain.DrainAsync(ct, _logger, "mqtt").ConfigureAwait(false);
-
-            if (_workers != null)
+            // A kept session keeps its subscription, as in Camel: the unacknowledged messages of the session come to the
+            // next start.
+            if (!IsSessionKeptAfterDisconnect())
             {
-                try { await Task.WhenAll(_workers).ConfigureAwait(false); }
-                catch (OperationCanceledException) { }
-                _workers = null;
-            }
-
-            if (_client.IsConnected)
-            {
-                // A kept session keeps its subscription, as in Camel: the unacknowledged messages of the session come
-                // to the next start.
-                if (!IsSessionKeptAfterDisconnect())
-                {
-                    try
-                    {
-                        await _client.UnsubscribeAsync(
-                            new MqttClientUnsubscribeOptionsBuilder()
-                                .WithTopicFilter(GetEffectiveTopic())
-                                .Build(), ct).ConfigureAwait(false);
-                    }
-                    catch (Exception ex) { _logger?.LogWarning(ex, "MQTT: error unsubscribing during stop"); }
-                }
-
                 try
                 {
-                    await _client.DisconnectAsync(
-                        new MqttClientDisconnectOptionsBuilder()
-                            .WithReason(MqttClientDisconnectOptionsReason.NormalDisconnection)
+                    await client.UnsubscribeAsync(
+                        new MqttClientUnsubscribeOptionsBuilder()
+                            .WithTopicFilter(GetEffectiveTopic())
                             .Build(), ct).ConfigureAwait(false);
                 }
-                catch (Exception ex) { _logger?.LogWarning(ex, "MQTT: error disconnecting during stop"); }
+                catch (Exception ex) { Logger?.LogWarning(ex, "MQTT: error unsubscribing during stop"); }
             }
 
-            _client.Dispose();
+            Volatile.Write(ref _ownDisconnect, 1);
+            try
+            {
+                await client.DisconnectAsync(
+                    new MqttClientDisconnectOptionsBuilder()
+                        .WithReason(MqttClientDisconnectOptionsReason.NormalDisconnection)
+                        .Build(), ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) { Logger?.LogWarning(ex, "MQTT: error disconnecting during stop"); }
+        }
+
+        ReleaseClient();
+        Logger?.LogInformation("MQTT consumer stopped: {Server}:{Port}", _options.Server, _options.Port);
+    }
+
+    private void ReleaseClient()
+    {
+        if (_client is { } client)
+        {
+            client.ApplicationMessageReceivedAsync -= OnMessageReceived;
+            client.DisconnectedAsync -= OnDisconnected;
+            client.Dispose();
             _client = null;
         }
 
+        _supervisor = null;
         _reconnectCts?.Dispose();
         _reconnectCts = null;
-        _drain.Dispose();
-        _logger ??= (_endpoint.Component as ComponentBase)?.Logger;
-        _logger?.LogInformation("MQTT consumer stopped: {Server}:{Port}", _options.Server, _options.Port);
     }
+
+    // ── Messages ──
 
     private async Task OnMessageReceived(MqttApplicationMessageReceivedEventArgs args)
     {
         // The consumer settles every message itself, after the route; a message the stop leaves unprocessed is not
         // acknowledged either.
         args.AutoAcknowledge = false;
-
-        if (_drain.ProcessingToken.IsCancellationRequested)
+        if (IsStopping)
             return;
 
         var connection = Volatile.Read(ref _connection);
-        var exchange = CreateExchange(args.ApplicationMessage);
 
-        // Serial (default): process inline, one message at a time.
-        if (_queue is null)
+        // Serial (default): one message at a time, in the handler.
+        if (_admission is not { } admission)
         {
-            _drain.Increment(); // balanced by ProcessAndSettle's finally
-            await ProcessAndSettle(exchange, args, connection, _drain.ProcessingToken).ConfigureAwait(false);
+            await DispatchAndSettleAsync(args, connection).ConfigureAwait(false);
             return;
         }
 
-        // Concurrent: hand off to a worker, which settles after the route, so a fast producer keeps the receive loop
-        // moving while up to N messages process in parallel.
-        _drain.Increment(); // balanced by ProcessAndSettle's finally (worker path or inline fallback)
+        // Concurrent: wait for a free place, then run the message on a task of its own so the client delivers the next.
         try
         {
-            await _queue.Writer.WriteAsync(new MqttDispatch(exchange, args, connection), _drain.ProcessingToken).ConfigureAwait(false);
+            await admission.WaitAsync(StopToken).ConfigureAwait(false);
         }
-        catch (Exception) // ChannelClosedException / cancellation during shutdown
+        catch (OperationCanceledException)
         {
-            // Could not enqueue — process inline so the message is not lost.
-            await ProcessAndSettle(exchange, args, connection, _drain.ProcessingToken).ConfigureAwait(false);
+            return; // the stop began: left unacknowledged
         }
+
+        _ = Task.Run(async () =>
+        {
+            try { await DispatchAndSettleAsync(args, connection).ConfigureAwait(false); }
+            finally { admission.Release(); }
+        });
     }
 
-    private async Task WorkerLoop(CancellationToken ct)
-    {
-        try
-        {
-            await foreach (var d in _queue!.Reader.ReadAllAsync(ct).ConfigureAwait(false))
-                await ProcessAndSettle(d.Exchange, d.Args, d.Connection, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) { }
-        catch (ChannelClosedException) { }
-    }
-
-    private async Task ProcessAndSettle(IExchange exchange, MqttApplicationMessageReceivedEventArgs args, int connection,
-        CancellationToken ct)
+    private async Task DispatchAndSettleAsync(MqttApplicationMessageReceivedEventArgs args, int connection)
     {
         using var span = StartReceiveSpan(args.ApplicationMessage);
-        try
+        var dispatch = await DispatchAsync(() => CreateExchange(args.ApplicationMessage), span).ConfigureAwait(false);
+        switch (dispatch.Outcome)
         {
-            Exception? failure = null;
-            try
-            {
-                await _processor.Process(exchange, ct).ConfigureAwait(false);
-                exchange.ThrowIfUnhandledFailure();
-            }
-            // Our own stop is not a failure, and the message is left unacknowledged; any other cancellation, a timeout
-            // inside the route, is a failure.
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                failure = ex;
-                span.Activity.RecordFailure(ex);
-            }
-
-            if (failure is null)
-            {
+            case PushOutcome.Accepted:
                 if (await AcknowledgeAsync(args, connection).ConfigureAwait(false))
                     Volatile.Write(ref _failedReconnects, 0);
-            }
-            else
-            {
-                await SettleFailureAsync(args, connection, failure).ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            _drain.Decrement();
-            await exchange.DisposeAsync().ConfigureAwait(false);
+                break;
+            case PushOutcome.Rejected:
+                await SettleFailureAsync(args, connection, dispatch.Failure!).ConfigureAwait(false);
+                break;
+            default:
+                // Refused or returned by the stop: left unacknowledged, the broker sends it again on a kept session.
+                break;
         }
     }
 
@@ -287,16 +245,16 @@ internal sealed class MqttConsumer : IConsumer
     private async Task SettleFailureAsync(MqttApplicationMessageReceivedEventArgs args, int connection, Exception failure)
     {
         var message = args.ApplicationMessage;
-        if (_stopping)
+        if (IsStopping)
         {
-            _logger?.LogError(failure,
+            Logger?.LogError(failure,
                 "MQTT message processing failed: topic={Topic}; not acknowledged, the consumer is stopping", message.Topic);
             return;
         }
 
         if (message.QualityOfServiceLevel == MqttQualityOfServiceLevel.AtMostOnce || !IsSessionKeptAfterDisconnect())
         {
-            _logger?.LogError(failure,
+            Logger?.LogError(failure,
                 "MQTT message processing failed: topic={Topic}; acknowledged, the broker does not send it again " +
                 "(QoS {Qos}, session not kept after disconnect: cleanSession=false and sessionExpiryInterval > 0 keep it)",
                 message.Topic, (int)message.QualityOfServiceLevel);
@@ -304,7 +262,7 @@ internal sealed class MqttConsumer : IConsumer
             return;
         }
 
-        _logger?.LogError(failure,
+        Logger?.LogError(failure,
             "MQTT message processing failed: topic={Topic}; left unacknowledged, the consumer reconnects so that the " +
             "broker sends it again", message.Topic);
         ScheduleReconnect(connection);
@@ -318,7 +276,7 @@ internal sealed class MqttConsumer : IConsumer
     {
         if (connection != Volatile.Read(ref _connection))
         {
-            _logger?.LogDebug(
+            Logger?.LogDebug(
                 "MQTT: message on topic {Topic} is not acknowledged: it arrived on a connection the consumer has closed " +
                 "since, the broker sends it again", args.ApplicationMessage.Topic);
             return false;
@@ -331,7 +289,7 @@ internal sealed class MqttConsumer : IConsumer
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "MQTT: acknowledge failed: topic={Topic}", args.ApplicationMessage.Topic);
+            Logger?.LogWarning(ex, "MQTT: acknowledge failed: topic={Topic}", args.ApplicationMessage.Topic);
             return false;
         }
     }
@@ -349,6 +307,57 @@ internal sealed class MqttConsumer : IConsumer
         return options.ProtocolVersion != MqttProtocolVersion.V500 || options.SessionExpiryInterval > 0;
     }
 
+    // ── A lost connection ──
+
+    /// <summary>
+    /// The client lost its connection. A disconnect the consumer made itself (the stop, the reconnect after a failed
+    /// message) and a connect attempt that failed (the client was not connected) are not a loss. A loss is reported to
+    /// the supervisor once, and the consumer connects again on its schedule.
+    /// </summary>
+    private Task OnDisconnected(MqttClientDisconnectedEventArgs args)
+    {
+        if (IsStopping || !args.ClientWasConnected || Volatile.Read(ref _ownDisconnect) == 1)
+            return Task.CompletedTask;
+
+        ReportLost(args.Exception ?? new InvalidOperationException(
+            $"the connection to the broker was closed ({args.Reason}{(args.ReasonString is { } text ? $": {text}" : "")})"));
+        return Task.CompletedTask;
+    }
+
+    private void ReportLost(Exception cause)
+    {
+        if (_supervisor is { } supervisor && supervisor.Lost(cause))
+            _ = ResubscribeAsync(supervisor, ConnectAgainAsync);
+    }
+
+    /// <summary>
+    /// One attempt to bring the subscription back after a loss: connects the client again, bounded by the supervisor's
+    /// attempt timeout, and subscribes again when the broker did not keep the session. The messages of the lost
+    /// connection are no longer acknowledged: the broker sends them again on a kept session.
+    /// </summary>
+    private async Task ConnectAgainAsync(CancellationToken ct)
+    {
+        var client = _client ?? throw new InvalidOperationException($"{ConsumerName}: the client is gone");
+        var supervisor = _supervisor ?? throw new InvalidOperationException($"{ConsumerName}: the consumer is stopping");
+        Interlocked.Increment(ref _connection);
+
+        var sessionPresent = false;
+        if (!client.IsConnected)
+        {
+            // A connect given up at the attempt timeout may still finish; the next attempt finds the client connected.
+            var result = await supervisor.AttemptAsync(c => client.ConnectAsync(client.Options, c), static _ => { }, ct)
+                .ConfigureAwait(false);
+            sessionPresent = result.IsSessionPresent;
+        }
+
+        // The subscription is part of a kept session; subscribing again would make the broker send the retained message
+        // of the topic again.
+        if (!sessionPresent)
+            await client.SubscribeAsync(BuildSubscribeOptions(), ct).ConfigureAwait(false);
+    }
+
+    // ── Reconnect after a failed message ──
+
     /// <summary>
     /// The pause before the reconnect for the given failed message in a row: 1 second, doubled for each further one, up
     /// to <paramref name="maxDelayMs"/>, but never below 1 second, so a message that always fails does not reconnect in
@@ -364,7 +373,7 @@ internal sealed class MqttConsumer : IConsumer
     private void ScheduleReconnect(int connection)
     {
         var cts = _reconnectCts;
-        if (_stopping || cts is null || connection != Volatile.Read(ref _connection))
+        if (IsStopping || cts is null || connection != Volatile.Read(ref _connection))
             return; // a message of a closed connection: the reconnect that closed it covers it
 
         if (Interlocked.CompareExchange(ref _reconnecting, 1, 0) != 0)
@@ -372,12 +381,16 @@ internal sealed class MqttConsumer : IConsumer
 
         var attempt = Interlocked.Increment(ref _failedReconnects);
         var delay = ReconnectDelay(attempt, _options.MaxReconnectDelay);
-        _logger?.LogWarning("MQTT consumer on topic {Topic} reconnects in {Delay} ms (reconnect {Attempt} in a row)",
+        Logger?.LogWarning("MQTT consumer on topic {Topic} reconnects in {Delay} ms (reconnect {Attempt} in a row)",
             GetEffectiveTopic(), (long)delay.TotalMilliseconds, attempt);
-        _reconnectTask = Task.Run(() => ReconnectAsync(delay, cts.Token));
+        _reconnectTask = Task.Run(() => ReconnectAfterFailureAsync(delay, cts.Token));
     }
 
-    private async Task ReconnectAsync(TimeSpan delay, CancellationToken ct)
+    /// <summary>
+    /// The reconnect after a failed message on a kept session: disconnects and connects again so that the broker sends the
+    /// unacknowledged message again. A connect that fails here is a lost connection: the supervisor takes it over.
+    /// </summary>
+    private async Task ReconnectAfterFailureAsync(TimeSpan delay, CancellationToken ct)
     {
         try
         {
@@ -398,43 +411,43 @@ internal sealed class MqttConsumer : IConsumer
 
         // A new connection from here: the messages of the old one are no longer acknowledged (the broker sends them again).
         var connection = Interlocked.Increment(ref _connection);
+        Volatile.Write(ref _ownDisconnect, 1);
         try
         {
-            if (client.IsConnected)
-                await client.DisconnectAsync(new MqttClientDisconnectOptionsBuilder()
-                    .WithReason(MqttClientDisconnectOptionsReason.NormalDisconnection)
-                    .Build(), ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger?.LogWarning(ex, "MQTT: disconnect before the reconnect failed");
-        }
-        catch (OperationCanceledException)
-        {
+            try
+            {
+                if (client.IsConnected)
+                    await client.DisconnectAsync(new MqttClientDisconnectOptionsBuilder()
+                        .WithReason(MqttClientDisconnectOptionsReason.NormalDisconnection)
+                        .Build(), ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Logger?.LogWarning(ex, "MQTT: disconnect before the reconnect failed");
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            // The disconnect covers every message that failed until now; a message the broker sends again on the new
+            // connection may fail before this method returns and must be able to schedule the next reconnect.
             Volatile.Write(ref _reconnecting, 0);
-            return;
-        }
 
-        // The disconnect covers every message that failed until now; a message the broker sends again on the new
-        // connection may fail before this method returns and must be able to schedule the next reconnect.
-        Volatile.Write(ref _reconnecting, 0);
-
-        try
-        {
             var result = await client.ConnectAsync(client.Options, ct).ConfigureAwait(false);
 
             // The subscription is part of a kept session; subscribing again would make the broker send the retained
             // message of the topic again.
             if (!result.IsSessionPresent)
             {
-                _logger?.LogWarning(
+                Logger?.LogWarning(
                     "MQTT: the broker did not keep the session of the consumer on topic {Topic}: the failed message and " +
                     "the other unacknowledged ones are not sent again; subscribing again", GetEffectiveTopic());
                 await client.SubscribeAsync(BuildSubscribeOptions(), ct).ConfigureAwait(false);
             }
             else
             {
-                _logger?.LogInformation("MQTT consumer on topic {Topic} connected again (connection {Connection})",
+                Logger?.LogInformation("MQTT consumer on topic {Topic} connected again (connection {Connection})",
                     GetEffectiveTopic(), connection);
             }
         }
@@ -443,9 +456,14 @@ internal sealed class MqttConsumer : IConsumer
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "MQTT: reconnect after a failed message failed; trying again");
-            // The client does not connect again on its own after a disconnect it was asked for.
-            ScheduleReconnect(connection);
+            // The broker is not there to connect to: from here it is a lost connection, reconnected on the schedule.
+            Volatile.Write(ref _ownDisconnect, 0);
+            ReportLost(ex);
+        }
+        finally
+        {
+            Volatile.Write(ref _reconnecting, 0);
+            Volatile.Write(ref _ownDisconnect, 0);
         }
     }
 

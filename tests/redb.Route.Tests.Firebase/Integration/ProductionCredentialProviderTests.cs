@@ -9,7 +9,7 @@ namespace redb.Route.Tests.Firebase.Integration;
 /// <summary>
 /// The shipped <see cref="FirebaseCredentialProvider"/> against the live containers
 /// (docker-compose.tests.yml: <c>firebase-emulators</c> :8086, <c>firebase-gcs</c> :4443).
-/// Wave А2/А3 of docs/V4/11-FIREBASE.md: the production connect path must reach the
+/// The production connect path must reach the
 /// emulators via env vars on its own — no hand-built clients, no test-only providers.
 /// </summary>
 [Trait("Category", "Integration")]
@@ -57,7 +57,7 @@ public sealed class ProductionCredentialProviderTests : IDisposable
         await docRef.SetAsync(new Dictionary<string, object?> { ["ok"] = true });
         var snapshot = await docRef.GetSnapshotAsync();
 
-        snapshot.Exists.Should().BeTrue("продовый провайдер обязан сам находить эмулятор по FIRESTORE_EMULATOR_HOST");
+        snapshot.Exists.Should().BeTrue("the production provider must find the emulator by FIRESTORE_EMULATOR_HOST on its own");
         snapshot.GetValue<bool>("ok").Should().BeTrue();
         _output.WriteLine($"Firestore prod path OK: {docRef.Path}");
     }
@@ -86,7 +86,7 @@ public sealed class ProductionCredentialProviderTests : IDisposable
         using var download = new MemoryStream();
         await client.DownloadObjectAsync(TestBucket, name, download);
         Encoding.UTF8.GetString(download.ToArray()).Should().Be("prod-path",
-            "продовый провайдер обязан сам находить эмулятор по STORAGE_EMULATOR_HOST");
+            "the production provider must find the emulator by STORAGE_EMULATOR_HOST on its own");
         _output.WriteLine($"Storage prod path OK: {TestBucket}/{name}");
     }
 
@@ -101,7 +101,7 @@ public sealed class ProductionCredentialProviderTests : IDisposable
 
         act.Should().Throw<Exception>()
             .Which.Message.Should().Contain(Path.GetFileName(missing),
-                "credentialPath обязан реально использоваться, а не молча падать в ADC");
+                "credentialPath must really be used, not silently fall back to ADC");
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class ProductionCredentialProviderTests : IDisposable
 
         act.Should().Throw<Exception>()
             .Which.Message.Should().Contain(Path.GetFileName(missing),
-                "credentialPath обязан реально использоваться, а не молча падать в ADC");
+                "credentialPath must really be used, not silently fall back to ADC");
     }
 
     [Fact]
@@ -130,11 +130,11 @@ public sealed class ProductionCredentialProviderTests : IDisposable
 
         dbA.ProjectId.Should().Be("proj-a");
         dbB.ProjectId.Should().Be("proj-b",
-            "второй проект не имеет права молча получить базу первого");
-        dbA2.Should().BeSameAs(dbA, "клиент кэшируется по projectId");
+            "the second project must not silently get the first one's database");
+        dbA2.Should().BeSameAs(dbA, "the client is cached by projectId");
     }
 
-    // ── Г2: named FirebaseApp — без процесс-глобального DEFAULT ──
+    // ── Named FirebaseApp — no process-global DEFAULT ──
 
     [Fact]
     public void GetOrCreateApp_TwoProviders_SameArgs_NoCollision()
@@ -146,7 +146,7 @@ public sealed class ProductionCredentialProviderTests : IDisposable
         var app1 = p1.GetOrCreateApp(sa, "unit-proj");
         var act = () => p2.GetOrCreateApp(sa, "unit-proj");
 
-        act.Should().NotThrow("второй провайдер (registry-сценарий) не имеет права падать о процесс-глобальный app");
+        act.Should().NotThrow("a second provider (the registry case) must not fail on the process-global app");
         app1.Should().NotBeNull();
     }
 
@@ -162,7 +162,7 @@ public sealed class ProductionCredentialProviderTests : IDisposable
 
         app1.Should().NotBeNull();
         app2.Should().NotBeNull();
-        app2.Should().NotBeSameAs(app1, "два сервис-аккаунта = два независимых app");
+        app2.Should().NotBeSameAs(app1, "two service accounts = two independent apps");
     }
 
     [Fact]
@@ -174,10 +174,10 @@ public sealed class ProductionCredentialProviderTests : IDisposable
         provider.GetOrCreateApp(sa, "unit-proj");
 
         FirebaseAdmin.FirebaseApp.DefaultInstance.Should().BeNull(
-            "коннектор не имеет права занимать процесс-глобальный DEFAULT app хоста");
+            "the connector must not take the host's process-global DEFAULT app");
     }
 
-    // ── Г3: проект обязателен — никакого молчаливого default-project ──
+    // ── The project is required — no silent default project ──
 
     [Fact]
     public void GetFirestoreDb_NoProjectAnywhere_FailsWithGuidance()
@@ -192,7 +192,7 @@ public sealed class ProductionCredentialProviderTests : IDisposable
 
             act.Should().Throw<InvalidOperationException>()
                 .Which.Message.Should().Contain("FIREBASE_PROJECT",
-                    "отсутствие проекта — громкая ошибка с подсказкой, а не молчаливый default-project");
+                    "a missing project is a loud error with a hint, not a silent default project");
         }
         finally
         {

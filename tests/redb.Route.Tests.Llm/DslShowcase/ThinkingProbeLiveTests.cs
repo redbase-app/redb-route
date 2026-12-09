@@ -24,8 +24,7 @@ namespace redb.Route.Tests.Llm.DslShowcase;
 /// <para>
 /// Nothing here prints a secret or the thinking text. The artifact records field names, lengths, the
 /// first 16 hex digits of the block's SHA-256 (two runs can be compared without reading thoughts) and
-/// the provider's error text. Findings land in <c>16-0a-probe.json</c> next to the test binary and are
-/// transcribed into <c>docs/V4/llm-THINKING/PROVIDER-MATRIX.md</c> by hand.
+/// the provider's error text. Findings land in <c>16-0a-probe.json</c> next to the test binary.
 /// </para>
 /// <para>
 /// A probe whose history already carries the tool result expects an answer; only the opening turns

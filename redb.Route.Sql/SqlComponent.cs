@@ -22,7 +22,7 @@ public class SqlComponent : ComponentBase
     /// <inheritdoc />
     public override string Scheme => "sql";
 
-    /// <summary>The path of a sql: URI IS the query text — the structured XML form takes it from CDATA content (Route-XML Ф0 §7.2).</summary>
+    /// <summary>The path of a sql: URI IS the query text — the structured XML form takes it from CDATA content.</summary>
     public override bool PathIsText => true;
 
     /// <inheritdoc />
@@ -85,6 +85,17 @@ public class SqlEndpoint : EndpointBase<SqlEndpointOptions>
     /// </summary>
     public string QueryOrProcedure => Uri.Path;
 
+    /// <summary>
+    /// Resolves a data source whose factory is registered already, so <c>dataSource=redb</c> on a context without redb, or
+    /// <c>dataSource=redb:&lt;name&gt;</c> naming no service, fails when the context starts the endpoint (the context logs it
+    /// and reports degraded mode) instead of at the first exchange.
+    /// </summary>
+    public override Task Start(CancellationToken ct = default)
+    {
+        ResolveRegisteredFactoryAtStart();
+        return base.Start(ct);
+    }
+
     /// <inheritdoc />
     public override IProducer CreateProducer()
     {
@@ -112,20 +123,47 @@ public class SqlEndpoint : EndpointBase<SqlEndpointOptions>
     /// Resolves <see cref="ISqlConnectionFactory"/> using registry lookup:
     /// <list type="number">
     ///   <item>Context registry: <c>context.GetFromRegistry&lt;ISqlConnectionFactory&gt;(dataSource)</c></item>
+    ///   <item>A name with a qualifier (<c>redb:orders</c>) no factory is registered under: the factory under the part
+    ///   before the first <c>:</c>, asked for the rest (<see cref="ISqlConnectionFactory.ForQualifier"/>)</item>
     ///   <item>Inline <c>connectionString</c> from the URI</item>
     /// </list>
+    /// A factory that lends its connection is asked for the bare name too, so it can refuse a lender that is not there.
     /// </summary>
     internal ISqlConnectionFactory ResolveConnectionFactory()
+        => TryResolveRegisteredFactory() ?? ResolveUnregisteredFactory();
+
+    /// <summary>
+    /// The endpoint's and the consumer's start: resolves a data source whose factory is registered already, so a lending
+    /// factory refuses a missing lender before the first exchange. A data source not registered yet is resolved per
+    /// exchange, as before.
+    /// </summary>
+    /// <returns>The factory, or null when the data source is not registered yet (or a connection string is used).</returns>
+    internal ISqlConnectionFactory? ResolveRegisteredFactoryAtStart() => TryResolveRegisteredFactory();
+
+    private ISqlConnectionFactory? TryResolveRegisteredFactory()
+    {
+        if (Options.DataSource is not { } dataSource || SqlComponent.Context is not { } context)
+            return null;
+
+        if (context.GetFromRegistry<ISqlConnectionFactory>(dataSource) is { } factory)
+            return factory.LendsConnection ? factory.ForQualifier(null) : factory;
+
+        var colon = dataSource.IndexOf(':');
+        if (colon > 0 && colon < dataSource.Length - 1
+            && context.GetFromRegistry<ISqlConnectionFactory>(dataSource[..colon]) is { } qualified)
+            return qualified.ForQualifier(dataSource[(colon + 1)..]);
+
+        return null;
+    }
+
+    private ISqlConnectionFactory ResolveUnregisteredFactory()
     {
         if (Options.DataSource != null)
         {
-            var factory = SqlComponent.Context?.GetFromRegistry<ISqlConnectionFactory>(Options.DataSource);
-            if (factory != null)
-                return factory;
-
             throw new InvalidOperationException(
                 $"DataSource '{Options.DataSource}' is not found in context registry. " +
-                "Register it via context.AddToRegistry(name, ISqlConnectionFactory).");
+                "Register it via context.AddToRegistry(name, ISqlConnectionFactory). dataSource=redb and " +
+                "dataSource=redb:<name> come with redb.Route.Core: services.AddRedbRouteCore() or context.AddRedbSqlDataSource().");
         }
 
         if (Options.ConnectionString != null)

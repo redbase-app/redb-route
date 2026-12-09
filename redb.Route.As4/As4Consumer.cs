@@ -593,7 +593,7 @@ internal sealed class As4Consumer : IConsumer
     }
 
     /// <summary>
-    /// Who sent the message (docs/as4/09 No. 10, as camel-cxf with WSS4J takes the principal from the signature): the
+    /// Who sent the message (as camel-cxf with WSS4J takes the principal from the signature): the
     /// envelope signer first — its subject, thumbprint and the agreement it authenticated — then the TLS client
     /// certificate when the partner presented one, then whatever the host's principal resolver adds.
     /// </summary>
@@ -719,7 +719,7 @@ internal sealed class As4Consumer : IConsumer
         }
     }
 
-    /// <summary>Upper bound on one decompressed payload: ten times the request limit, at most 1 GB (docs/as4, 09 No. 12).</summary>
+    /// <summary>Upper bound on one decompressed payload: ten times the request limit, at most 1 GB, so a compression bomb cannot exhaust memory.</summary>
     private long MaxDecompressedBytes => Math.Min(_options.MaxRequestBodySize * 10, 1L << 30);
 
     private static Task WriteSignal(HttpContext http, (string ContentType, byte[] Body) signal) =>

@@ -64,7 +64,7 @@ internal sealed class AzureServiceBusEndpoint : EndpointBase<AzureServiceBusEndp
             if (!string.IsNullOrWhiteSpace(Options.ConnectionFactory))
             {
                 // A set-but-unknown name fails loud — a typo must never silently
-                // fall back to URI parameters (Ф11 Ж-1).
+                // fall back to URI parameters.
                 var context = (Component as ComponentBase)?.Context;
                 var factory = context.GetRequiredFromRegistry<AzureServiceBusConnectionFactory>(
                     Options.ConnectionFactory);

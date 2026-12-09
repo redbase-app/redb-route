@@ -141,7 +141,7 @@ public sealed class RedbPromptTemplateRegistry : IPromptTemplateRegistry
         }
         else if (string.Equals(existing.value_string, key, StringComparison.Ordinal))
         {
-            // The Р6 upsert contract: re-setting the version you own updates it in place.
+            // The upsert contract: re-setting the version you own updates it in place.
             existing.Props.Body = template.Body;
             existing.Props.Description = template.Description;
             // The framework does not auto-stamp date_modify; bump it ourselves

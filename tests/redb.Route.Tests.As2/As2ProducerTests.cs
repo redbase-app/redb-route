@@ -15,10 +15,10 @@ using As2Dsl = redb.Route.As2.Fluent.As2;
 namespace redb.Route.Tests.As2;
 
 /// <summary>
-/// Ф2 producer tests: the AS2 send side POSTs a well-formed, signed+encrypted S/MIME message with the
+/// Producer tests: the AS2 send side POSTs a well-formed, signed+encrypted S/MIME message with the
 /// required AS2 headers. A loopback <see cref="HttpListener"/> captures the request; the body is
 /// reconstructed and run back through the crypto engine (decrypt → verify → extract) to prove it is a
-/// valid AS2 message on the wire. Interop against real AS2 servers is Ф8.
+/// valid AS2 message on the wire. Interop against real AS2 servers is in As2InteropTests.
 /// </summary>
 public class As2ProducerTests
 {
@@ -133,7 +133,7 @@ public class As2ProducerTests
         var name = (string?)typeof(ConnectableProducer)
             .GetProperty("ProducerName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .GetValue(producer);
-        name.Should().NotContain("s3cr3t", "пароль из userinfo не должен попадать в логи started/stopped");
+        name.Should().NotContain("s3cr3t", "the userinfo password must not reach the started/stopped logs");
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public class As2ProducerTests
         await producer.Stop();
 
         seenHost.Should().Be($"127.0.0.1:{port}",
-            "Host — hop-by-hop заголовок HTTP-транспорта, а не полезная нагрузка AS2-моста");
+            "Host is a hop-by-hop header of the HTTP transport, not a payload of the AS2 bridge");
     }
 
     private static int FreePort() => global::redb.Route.Tests.Shared.TestPorts.Next();

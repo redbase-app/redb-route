@@ -28,7 +28,7 @@ internal sealed class FirebaseStorageConsumer : DrainableConsumer
     private ConcurrentDictionary<string, bool>? _previousIdempotentRepo;
     private readonly bool _idempotent;
 
-    // Named repository (Д4): the shared IIdempotentRepository contract of the route-level
+    // Named repository: the shared IIdempotentRepository contract of the route-level
     // IdempotentConsumer EIP — dedup survives consumer restarts (and process restarts with
     // a persistent implementation).
     private IIdempotentRepository? _sharedRepo;
@@ -276,7 +276,7 @@ internal sealed class FirebaseStorageConsumer : DrainableConsumer
 
     private string SharedKey(string objectName) => $"{_endpoint.BucketName}/{objectName}";
 
-    /// <summary>Releases the two-phase claim so a failed object is offered again (Д4).</summary>
+    /// <summary>Releases the two-phase claim so a failed object is offered again.</summary>
     private async Task ReleaseSharedClaimAsync(string objectName, CancellationToken ct)
     {
         if (_sharedRepo is null) return;

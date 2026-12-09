@@ -7,6 +7,7 @@ using redb.Route.Core;
 using redb.Route.Sql;
 using redb.Route.Sql.Connection;
 using redb.Route.Tests.Sql.E2E.Infrastructure;
+using ConnectionState = System.Data.ConnectionState;
 
 namespace redb.Route.Tests.Sql;
 

@@ -155,6 +155,25 @@ public class MqttProducerTests
     }
 
     [Fact]
+    public async Task Process_RecordsPayloadBytesOut_OnlyForPublishedMessages()
+    {
+        var endpoint = CreateEndpointWithMocks(out var mockClient, out _, out _);
+        var producer = endpoint.CreateProducer();
+        await producer.Start();
+
+        await producer.Process(new Exchange(new Message("héllo")));   // 6 bytes in UTF-8
+
+        ((IEndpointStatistics)endpoint).BytesOut.Should().Be(6, "the published payload is counted in wire bytes");
+
+        mockClient.PublishAsync(Arg.Any<MqttApplicationMessage>(), Arg.Any<CancellationToken>())
+            .Returns<Task<MqttClientPublishResult>>(_ => throw new InvalidOperationException("broker refused"));
+        var failed = () => producer.Process(new Exchange(new Message("not sent")));
+        await failed.Should().ThrowAsync<InvalidOperationException>();
+
+        ((IEndpointStatistics)endpoint).BytesOut.Should().Be(6, "a publish that failed sent nothing");
+    }
+
+    [Fact]
     public async Task Process_TopicOverrideFromHeader()
     {
         MqttApplicationMessage? capturedMessage = null;

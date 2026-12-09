@@ -6,10 +6,10 @@ using redb.Route.Expressions;
 namespace redb.Route.Tests.Expressions;
 
 /// <summary>
-/// <c>stats(target, metric)</c> — endpoint measurements as values in the expression language
-/// (METRICS_IN_ROUTE_PLAN, П2), so a route can branch on them: turn traffic away from a degraded
+/// <c>stats(target, metric)</c> — endpoint measurements as values in the expression language,
+/// so a route can branch on them: turn traffic away from a degraded
 /// endpoint, alarm on a cancellation storm, log its own counters without capturing the context.
-/// Built on П1 (<see cref="IExchange.Context"/>); every failure is an authoring error and says so
+/// Built on <see cref="IExchange.Context"/>; every failure is an authoring error and says so
 /// loudly rather than routing messages on a silent null.
 /// </summary>
 [Collection("ExpressionResolver")]

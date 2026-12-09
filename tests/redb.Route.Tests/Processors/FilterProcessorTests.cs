@@ -81,8 +81,7 @@ public class FilterProcessorTests
         act.Should().Throw<ArgumentNullException>();
     }
 
-    // ────────────────── DSL compilation (Phase 0 / T0.1 fixators) ──────────────────
-    // See redb.Route/docs/EIP_SCOPE_FIX_PLAN.md § 1.1.
+    // ────────────────── DSL compilation ──────────────────
     // These tests validate end-to-end behaviour of the .Filter(...) DSL when compiled
     // by OldRouteCompiler and executed through PipelineProcessor. They should both PASS
     // once Phase 1 ships (CompileFilter wired through FilterProcessor + scope form).

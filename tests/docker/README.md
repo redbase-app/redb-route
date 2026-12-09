@@ -78,6 +78,53 @@ needs access to the Docker socket; the gRPC and SOAP interop tests call `docker 
 Interop suites that do not find their service skip those tests (`REDB_AS2_INTEROP=1` turns the AS2 skip into a
 failure).
 
+## Broker faults
+
+Some tests break the broker on purpose: they restart its container or pause it, and check that the connector
+reconnects (`tests/Shared/Conformance`: `BrokerFault`, `IConnectorStand`). They run only where a variable names the
+broker's container (`REDB_TEST_IBMMQ_CONTAINER` for IBM MQ, `REDB_TEST_RABBITMQ_CONTAINER` for RabbitMQ,
+`REDB_TEST_AMQP_CONTAINER` for Artemis, `REDB_TEST_MQTT_CONTAINER` for Mosquitto, `REDB_TEST_KAFKA_CONTAINER` for Kafka,
+`REDB_TEST_ASB_CONTAINER` for the Service Bus emulator) and skip everywhere else, the release gate included. The restart case of the shared connector tests
+(`ConnectorConformance`, which a suite inherits) also needs `REDB_TEST_BROKER_FAULTS`; the script sets both. Run them
+by hand on a docker host, from a copy of the repository:
+
+```bash
+bash redb.Route/tests/docker/run-fault-suite.sh --image <sdk image> --broker ibmmq \
+     --project redb.Route.Tests.IbmMq --wait 300 \
+     --filter 'FullyQualifiedName~IbmMqReconnectTests|FullyQualifiedName~IbmMqConformanceTests'
+bash redb.Route/tests/docker/run-fault-suite.sh --image <sdk image> --broker rabbitmq \
+     --project redb.Route.Tests.RabbitMQ \
+     --filter 'FullyQualifiedName~RabbitMQReconnectTests|FullyQualifiedName~RabbitMQConformanceTests'
+bash redb.Route/tests/docker/run-fault-suite.sh --image <sdk image> --broker artemis \
+     --project redb.Route.Tests.Amqp --filter AmqpReconnectTests
+bash redb.Route/tests/docker/run-fault-suite.sh --image <sdk image> --broker mosquitto \
+     --project redb.Route.Tests.MqttNet --filter MqttReconnectTests
+bash redb.Route/tests/docker/run-fault-suite.sh --image <sdk image> --broker kafka \
+     --project redb.Route.Tests.Kafka --filter 'FullyQualifiedName~KafkaReconnectTests|FullyQualifiedName~KafkaConformanceTests'
+bash redb.Route/tests/docker/run-fault-suite.sh --image <sdk image> --broker servicebus --test-minutes 35 \
+     --project redb.Route.Tests.AzureServiceBus \
+     --filter 'FullyQualifiedName~AsbReconnectTests|FullyQualifiedName~AsbConformanceTests|FullyQualifiedName~AsbSessionConformanceTests'
+```
+
+The Kafka set runs against one KRaft node at localhost:39092, not the compose file's three: stopping one node of three
+tests a leader change, not a lost connection. The Service Bus set starts the emulator with its own SQL Edge container
+(SQL at 14330, AMQP at 5672) and the entities of `servicebus/Config.json`; only the emulator is stopped by the tests.
+Each emulator restart takes one and a half to two minutes, so the Service Bus set runs past the default 20 minutes.
+The Kafka and Service Bus conformance classes need these stands, so they are built only when the script sets
+`RedbBrokerFaultRun`; the release gate does not see them.
+
+The other sets are run by hand before a release that touches the connector's connection handling. Before every
+release the IBM MQ and RabbitMQ sets are run by hand: IBM MQ with the filter above, RabbitMQ with the whole suite
+but its TLS tests (`--filter 'FullyQualifiedName!~RabbitMQTlsBrokerTests'`). `RabbitMQTlsBrokerTests` stay with the
+release gate, which brings up the TLS and OAuth2 brokers (`rabbitmq-tls`, `rabbitmq-oauth2`); the fault runner starts
+only the plain broker.
+
+The script builds the suite in its own short-lived container and runs the tests with `--no-build` in a second one
+(build servers left in a test container kept it alive after the last test), starts the broker with host networking,
+waits for the broker's own health command (RabbitMQ: its "Server startup complete" log line, because its CLI run early
+stops it), and fails the run when the test host does not exit within 60 s of the summary, printing its processes and thread names. Each stage has a time limit (`--build-minutes`, `--test-minutes`): the build in the SDK test image hangs now and then, cause not found, and the limit is the guard; the run then fails and cleans up. `--wait` raises the tests' waits for a slow host. Everything it
+starts is removed when it ends.
+
 ## Host ports
 
 | Port | Service | | Port | Service |

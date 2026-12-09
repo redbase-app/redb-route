@@ -21,6 +21,15 @@ public interface IRouteLifecycleListener
     /// <summary>Fired when an exchange times out (per-exchange processing timeout from Phase 5).</summary>
     Task OnExchangeTimedOut(string routeId, string exchangeId, TimeSpan elapsed, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>
+    /// Fired when a supervised connection of an endpoint changes: lost, a reconnect attempt failed, restored. The
+    /// listener gets the event from the context's queue after the change, so it cannot hold up or break the reconnect; an
+    /// exception it throws is logged. React with what the context already offers: alert, or stop, restart or fail the
+    /// route (<c>controlbus:route</c>, <see cref="IRouteContext"/>). Do not resend messages from here: a send that failed
+    /// on a lost connection may have arrived.
+    /// </summary>
+    Task OnConnectionEvent(Core.ConnectionEvent connectionEvent, CancellationToken ct) => Task.CompletedTask;
+
     // ── Exchange-level events (NotifyBuilder / test-kit seam) ──
 
     /// <summary>Fired when an exchange enters a route's pipeline, before any step runs.</summary>

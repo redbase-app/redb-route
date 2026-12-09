@@ -7,7 +7,7 @@ using redb.Route.Validation;
 namespace redb.Route.Tests.Processors;
 
 /// <summary>
-/// Route-XML Ф1.1: step identity and label in message history. <c>Id("...")</c> replaces the
+/// Step identity and label in message history. <c>Id("...")</c> replaces the
 /// generated node id, <c>Description("...")</c> replaces the type-derived label; neither shifts
 /// the generated ids of neighbouring nodes, and a duplicate step id fails route validation.
 /// </summary>

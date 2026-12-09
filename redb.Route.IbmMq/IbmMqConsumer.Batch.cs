@@ -34,11 +34,12 @@ public sealed partial class IbmMqConsumer
             {
                 collected = await collector.CollectAsync(stop).ConfigureAwait(false);
             }
-            catch (MQException ex) when (ex.ReasonCode is MQC.MQRC_Q_MGR_QUIESCING or MQC.MQRC_CONNECTION_BROKEN)
+            catch (MQException ex) when (IbmMqConnectionLoss.IsConnectionLost(ex.ReasonCode))
             {
-                if (!stop.IsCancellationRequested)
-                    _logger?.LogWarning("IBM MQ connection interrupted: RC={ReasonCode}", ex.ReasonCode);
-                return;
+                // The lost connection backed out what was collected under syncpoint; connect again and collect anew.
+                if (stop.IsCancellationRequested || !await ReconnectWorkerAsync(worker, ex, stop).ConfigureAwait(false))
+                    return;
+                continue;
             }
             catch (Exception ex)
             {

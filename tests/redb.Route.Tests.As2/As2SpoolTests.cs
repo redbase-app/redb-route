@@ -12,8 +12,8 @@ namespace redb.Route.Tests.As2;
 
 /// <summary>
 /// A received message goes through the core stream cache, as the AS4 receiver's does: the request, each decrypted and
-/// decompressed stage, and the payload are spooled to a temporary file past the threshold instead of held in memory
-/// (REVIEW-2026-09-28 R4). <c>streamBody</c> hands the spooled payload to the route as a <c>Stream</c>.
+/// decompressed stage, and the payload are spooled to a temporary file past the threshold instead of held in memory.
+/// <c>streamBody</c> hands the spooled payload to the route as a <c>Stream</c>.
 /// </summary>
 public class As2SpoolTests
 {

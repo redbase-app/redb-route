@@ -792,7 +792,7 @@ public class HttpProducerTests : IAsyncLifetime
         await producer.Stop();
     }
 
-    // ── Часть B плана KAFKA_HARDENING_AND_OPTIONS_SWEEP_PLAN: preserveHostHeader ──
+    // ── The options sweep: preserveHostHeader ─────────────────────────────────────
 
     [Fact]
     public async Task Default_ProxiedRequest_CarriesTheTargetHost()
@@ -812,7 +812,7 @@ public class HttpProducerTests : IAsyncLifetime
 
         _lastRequestHeaders.Should().ContainKey("Host")
             .WhoseValue.Should().Be($"localhost:{_port}",
-                "по умолчанию исходящий запрос обязан нести хост ЦЕЛИ, а не оригинала");
+                "by default the outgoing request must carry the TARGET's host, not the original's");
     }
 
     [Fact]
@@ -832,7 +832,7 @@ public class HttpProducerTests : IAsyncLifetime
 
         _lastRequestHeaders.Should().ContainKey("Host")
             .WhoseValue.Should().Be("upstream.example.com",
-                "reverse-proxy сценарий: цель должна видеть хост оригинального запроса");
+                "reverse proxy case: the target must see the host of the original request");
     }
 
     [Fact]
@@ -898,9 +898,9 @@ public class HttpProducerTests : IAsyncLifetime
         await producer.Stop();
 
         capture.Entries.Should().Contain(e => e.Level == LogLevel.Error,
-            "сбой запроса обязан логироваться");
+            "a request failure must be logged");
         capture.Entries.Select(e => e.Message).Should()
-            .NotContain(m => m.Contains("s3cr3t"), "пароль из userinfo не должен утекать в лог ошибки");
+            .NotContain(m => m.Contains("s3cr3t"), "the userinfo password must not leak into the error log");
     }
 
     /// <summary>Captures every log entry for assertions on emitted messages.</summary>

@@ -6,7 +6,7 @@ using redb.Route.Xml.CoreElements;
 namespace redb.Route.Tests.Xml;
 
 /// <summary>
-/// Route-XML Ф4 §2–3: the XSD is generated from the element registry, so the parser, the schema
+/// The XSD is generated from the element registry, so the parser, the schema
 /// and the catalog read one list and cannot drift apart — pinned by tests, not by discipline.
 /// </summary>
 public class XmlRouteSchemaTests
@@ -168,7 +168,7 @@ public class XmlRouteSchemaTests
             </routes>
             """);
 
-        problems.Should().BeEmpty("Р9: a foreign-namespace attribute is tolerated (anyAttribute ##other lax)");
+        problems.Should().BeEmpty("a foreign-namespace attribute is tolerated (anyAttribute ##other lax)");
     }
 
     [Fact]

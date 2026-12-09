@@ -5,7 +5,7 @@ using redb.Route.TestKit;
 namespace redb.Route.Tests.Templates;
 
 /// <summary>
-/// Code review 2026-09-01 (В11): the compile cache is process-wide, so it must be keyed by the resolved
+/// Code review 2026-09-01: the compile cache is process-wide, so it must be keyed by the resolved
 /// file, not by the relative name — two base directories are two templates, and an edited file is a
 /// new template for the next context that starts.
 /// </summary>

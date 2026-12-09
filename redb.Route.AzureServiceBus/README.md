@@ -103,6 +103,9 @@ The consumer uses `ServiceBusProcessor` with callback-based message delivery.
     .DeadLetterReason("ProcessingFailed"))
 ```
 
+A stop of the consumer (single or session) receives nothing more and waits up to 30 s for the messages in work; they
+finish and are settled as above. Only after that time is the route's cancellation token cancelled.
+
 ### ReceiveAndDelete
 
 Messages are removed from the queue immediately upon receipt. No acknowledgement needed:
@@ -335,6 +338,10 @@ services.AddRedbRouteAzureServiceBus();
 
 ### Retry
 
+These are the Service Bus client's retries of a call to the service that failed (`ServiceBusRetryOptions`), not
+attempts of the route: a message the route fails is not run again in the process. With `ackMode=manual` the entity
+delivers it again up to its `MaxDeliveryCount`; with `ackMode=auto` it is gone.
+
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `retryMaxRetries` | `3` | Max retry count |
@@ -410,6 +417,24 @@ Anything else — `0`, a negative, a typo — fails at endpoint creation naming 
 int-typed option silently fell back to 1). Raising the value trades ordering for throughput:
 messages from the same queue are processed out of order, and your processors must be safe to
 run in parallel.
+
+## A lost connection
+
+The Service Bus client reconnects by itself, for the processor, the session processor and the batch receiver alike.
+While the connection is lost, the endpoint's health is `Warning`, then `Critical` once an attempt failed, and `Healthy`
+when it is back; a Warning is logged when it is lost and an Information when it is back, and `Reconnects` counts each
+return. A loss is not counted in `Errors`. The batch receiver learns of the return from its next receive. The
+processors give no event for it, so while the connection is lost the consumer peeks the entity's dead-letter queue on
+the `RedbRoute:Reconnect` schedule, through its own client: it needs only the Listen right the consumer has and locks
+nothing (each peek is bounded to 10 s and ends with the route's stop); the next message restores it too, whichever
+comes first.
+
+Only communication errors start a lost connection. While it is connected, an entity that does not exist, a refused
+claim and other errors the client reports are counted in `Errors` as before, and health shows them as recent errors,
+not as a connection being retried. While the connection is lost, every error of a receive belongs to the loss and is
+the reason health shows (a namespace coming back may refuse the entity for a moment). A lost session lock is neither
+an error nor a lost connection: the session processor accepts a session again by itself, and a message it cut short is
+counted where it failed.
 
 ## Tracing
 

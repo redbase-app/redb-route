@@ -7,8 +7,8 @@ using redb.Route.Xml;
 namespace redb.Route.Tests.Xml;
 
 /// <summary>
-/// Route-XML Ф3.2: <see cref="RouteDescriber"/> — deterministic, human-readable text over a
-/// definition tree, the one visitor shared by equivalence tests (here), the Ф6 generator
+/// <see cref="RouteDescriber"/> — deterministic, human-readable text over a
+/// definition tree, the one visitor shared by equivalence tests (here), the code generator
 /// round-trip and Mermaid. The key promise: a route loaded from XML and the same route written
 /// in post-V4 C# describe IDENTICALLY.
 /// </summary>
@@ -128,7 +128,7 @@ public class RouteDescriberTests : IAsyncLifetime
     [Fact]
     public void BranchChildren_CarryIdAndDescriptionToo()
     {
-        // Р12: id/description are common to ALL elements — including the branch children
+        // Id/description are common to ALL elements — including the branch children
         // (<when>, <otherwise>, <catch>) that are parsed inside their parent's contribution.
         _context.AddXmlRoutesFromContent("""
             <routes xmlns="urn:redb:route:1.0">
