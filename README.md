@@ -2377,8 +2377,10 @@ All cluster coordination is behind **abstract interfaces** (`ILeaderElection`, `
 - **Deterministic shutdown ordering.** Hooks fire in reverse order; per-context drain isolated by `CancellationToken.None` so one slow context cannot abort the rest.
 
 For a deeper feature reference and deployment recipes, see the
-[redb.Tsak repository](https://github.com/redbase-app/redb-tsak) — its `README.md`, `API_GUIDE.md`
-and `DEPLOYMENT.md` cover the runtime container end to end.
+[redb.Tsak repository](https://github.com/redbase-app/redb-tsak) — its
+[README](https://github.com/redbase-app/redb-tsak/blob/main/README.md),
+[API guide](https://github.com/redbase-app/redb-tsak/blob/main/API_GUIDE.md) and
+[deployment guide](https://github.com/redbase-app/redb-tsak/blob/main/DEPLOYMENT.md) cover the runtime container end to end.
 
 ---
 

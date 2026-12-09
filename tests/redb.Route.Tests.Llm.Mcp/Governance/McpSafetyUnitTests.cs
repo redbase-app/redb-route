@@ -17,7 +17,7 @@ public sealed class McpSafetyUnitTests
     };
 
     /// <summary>
-    /// The trap from <c>docs/V4/llm/00-INVENTORY.md</c> §1.6 п.28: <c>McpSafetyOverride.ToolNamePattern</c>
+    /// A trap: <c>McpSafetyOverride.ToolNamePattern</c>
     /// is matched against the <b>raw</b> server-side tool name, while the operator and the model see the
     /// sanitized <c>{server}__{tool}</c> form. Copying the model-facing name into the pattern therefore
     /// matches nothing — silently, falling back to <c>DefaultSafety</c>.

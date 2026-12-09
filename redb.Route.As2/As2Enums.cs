@@ -1,8 +1,7 @@
 namespace redb.Route.As2;
 
 /// <summary>
-/// How the receiver returns the MDN (Message Disposition Notification) receipt.
-/// See <c>docs/as2/01-AS2-PROTOCOL.md §4</c>.
+/// How the receiver returns the MDN (Message Disposition Notification) receipt (RFC 4130 §7).
 /// </summary>
 public enum As2MdnMode
 {

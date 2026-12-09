@@ -9,7 +9,7 @@ namespace redb.Route.Tests.Firebase.Integration;
 /// <summary>
 /// The shipped <see cref="FirebaseCredentialProvider"/> against the live containers
 /// (docker-compose.tests.yml: <c>firebase-emulators</c> :8086, <c>firebase-gcs</c> :4443).
-/// Wave А2/А3 of docs/V4/11-FIREBASE.md: the production connect path must reach the
+/// The production connect path must reach the
 /// emulators via env vars on its own — no hand-built clients, no test-only providers.
 /// </summary>
 [Trait("Category", "Integration")]

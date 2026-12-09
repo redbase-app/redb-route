@@ -555,7 +555,7 @@ loopback handshakes above), and Pull and asynchronous receipts, which are out of
 | 7 | Rest of the profile, TLS / mutual TLS, MIME canonicalization of `text/*`, certificate validity | done |
 | 8 | Transactions, limits, statistics, telemetry, shared host, Route-XML | done by tests; live Tsak and Jaeger check with the release |
 | 9 | Interop: Holodeck both ways, Domibus both ways, redelivery | done, live |
-| review | Findings of 2026-09-28 (`docs/as4/REVIEW-2026-09-28.md`) R1–R10 | done |
+| review | Findings of the review of 2026-09-28, ten items | done |
 | 11 | Release: CHANGELOG, connector roadmap, VS Code catalog, packaging | done, released |
 | conformance | eDelivery conformance tests, AS4 Profile 1.16 Common Profile: 76 of 76 required tests (2026-11-04) | done for 4.6.1, listed by the European Commission 2026-11-19 |
 

@@ -188,7 +188,7 @@ public class JsonPathDialectSnapshotTests
     private static string Normalize(string text) => text.Replace("\r\n", "\n").Trim();
 
     // Recorded 2026-09-01 on JsonPath.Net 3.0.2 + System.Text.Json right after the migration. The same corpus was
-    // recorded on the Newtonsoft engine first; the lines that changed are listed in docs/V4/10-NEWTONSOFT.md §6
+    // recorded on the Newtonsoft engine first, and these lines changed with the migration
     // (dates stay strings, single-quoted JSON rejected, numbers rendered invariant, negative slices and
     // JsonNode bodies now work, arrays/objects to string give JSON text, empty filter to bool gives false).
     private const string Snapshot = """

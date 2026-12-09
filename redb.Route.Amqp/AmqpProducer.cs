@@ -40,7 +40,7 @@ public sealed class AmqpProducer : ConnectableProducer
 
     // ── Local transactions (localTransactions=true) ──
     // The client's own transaction support goes through System.Transactions, and its discharge never got an answer from
-    // the broker (docs/TRANSACTED_BATCH_COMMIT_2026_09_19.md); driven by hand on the public protocol types — a coordinator
+    // the broker; driven by hand on the public protocol types — a coordinator
     // link, Declare, sends carrying TransactionalState, Discharge — the same broker answers at once. One transaction at a
     // time per producer: they take turns.
     private readonly SemaphoreSlim _transactionTurn = new(1, 1);

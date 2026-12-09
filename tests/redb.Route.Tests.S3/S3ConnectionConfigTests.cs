@@ -5,7 +5,7 @@ using redb.Route.S3;
 namespace redb.Route.Tests.S3;
 
 /// <summary>
-/// Ф11 волна S-Б (finding S-5 of docs/V4/REVIEW-S3.md): connection options that were
+/// Connection options that were
 /// declared, documented and bound — but never reached the AWS SDK config.
 /// </summary>
 public sealed class S3ConnectionConfigTests
@@ -72,8 +72,8 @@ public sealed class S3ConnectionConfigTests
     [Fact]
     public async Task ConnectionFactoryTypo_FailsLoud_NeverFallsBackToUriParams()
     {
-        // Ф11 волна Ж (Ж-1): опечатка в connectionFactory = молчаливое подключение
-        // с URI-кредами — рабочая конфигурация и мисконфигурация неразличимы.
+        // A typo in connectionFactory used to connect silently
+        // with the URI credentials — a working configuration and a misconfiguration looked the same.
         await using var ctx = new RouteContext();
         var component = new S3Component();
         ctx.AddComponent(component);

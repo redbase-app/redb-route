@@ -292,7 +292,7 @@ public static class RouteDefinitionCamelDslExtensions
     // member always wins over an extension — and, until the template engines were unified, they
     // led into a different dialect than the members did. Removed 2026-08-28.
     //
-    // TransformExpression(string) went the same way in 4.0 (docs/V4/09-BREAKING.md §4, option б):
+    // TransformExpression(string) went the same way in 4.0:
     // the suffix means "takes an IExpression" everywhere else in the DSL, and a string form of the
     // same thing is a second way to say it. Write Transform(Expr("${...}")).
 

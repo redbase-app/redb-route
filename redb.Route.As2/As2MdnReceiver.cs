@@ -15,7 +15,7 @@ namespace redb.Route.As2;
 /// Receives asynchronous MDN receipts a partner posts back to our <c>Receipt-Delivery-Option</c> URL.
 /// Parses the MDN, compares its MIC with the one recorded for <c>Original-Message-ID</c>, applies the agreement's
 /// signed-MDN policy, delivers the verdict to the route (<see cref="As2Headers.MdnConfirmed"/>), and answers 200. Bound to an
-/// <c>As2.ReceiveMdn(path)</c> endpoint. See <c>docs/as2/02-DESIGN.md §9</c>.
+/// <c>As2.ReceiveMdn(path)</c> endpoint.
 /// </summary>
 internal sealed class As2MdnReceiver : IConsumer
 {

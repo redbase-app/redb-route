@@ -7,9 +7,8 @@
     every one of those packages was pinned here, by hand, at the last vulnerable version of its .NET line. Pkcs was
     pinned nowhere: it came in transitively, in four versions. One file now raises the direct references, pins the
     transitive one where it enters the graph, and the build refuses a vulnerable package (NuGetAudit below).
-    Plan and audit of 2026-10-15: redb.Route/docs/as4/11-XML-HARDENING.md.
 
-    Two branches, by how the project manages its package versions (RELEASE_ARTIFACTS.md, E28):
+    Two branches, by how the project manages its package versions:
     - central package management (Directory.Packages.props of a module): the guarded packages get their PackageVersion
       HERE and nowhere else. A module file that lists one of them again fails the build (NU1506 as an error below):
       the module's entry is evaluated first and would win, and a lower version passed in Debug with a warning only.
@@ -128,7 +127,7 @@
   <!--
     ============ Packages of the ASP.NET Core line of the target framework ============
     Not a security baseline: packages that run on top of the ASP.NET Core shared framework the project targets, so
-    each target framework takes the package of its own line (RELEASE_ARTIFACTS.md, E28). A module file cannot say
+    each target framework takes the package of its own line. A module file cannot say
     that: its PackageVersion is one version for every target, and a multi-targeted package then builds for one line
     only. Same two branches as above; a module file that lists one of these again fails the build (NU1506).
   -->

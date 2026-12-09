@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.Firebase.Integration;
 
 /// <summary>
-/// Wave А4 of docs/V4/11-FIREBASE.md: a faulted Firestore listener must not kill the
+/// A faulted Firestore listener must not kill the
 /// consumer silently — the error is recorded on the endpoint and the subscription is
 /// re-created. The fault is injected through the <c>SnapshotInterceptor</c> test seam
 /// (a throw from the snapshot callback faults <c>ListenerTask</c> in the SDK).

@@ -7,7 +7,7 @@ namespace redb.Route.As2;
 /// Describes an AS2 trading partner: our key material, the partner's certificate, identifiers and the
 /// agreed profile (algorithms, MDN mode). Registered by name in the route context registry and referenced
 /// from a URI via <c>connectionFactory=name</c> — so certificates never live in the URI. This mirrors the
-/// framework-wide ConnectionFactory pattern (RabbitMQ/Telegram/...). See <c>docs/as2/02-DESIGN.md §4</c>.
+/// framework-wide ConnectionFactory pattern (RabbitMQ/Telegram/...).
 /// </summary>
 public sealed class As2ConnectionFactory
 {

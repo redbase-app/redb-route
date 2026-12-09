@@ -98,7 +98,7 @@ public class As4ConsumerTests
     [Fact]
     public async Task Principal_IsTheEnvelopeSigner_WithTheAgreementItAuthenticated()
     {
-        // docs/as4/09 No. 10, as camel-cxf with WSS4J: the principal comes from the signature.
+        // As camel-cxf with WSS4J: the principal comes from the signature.
         System.Security.Claims.ClaimsPrincipal? principal = null;
         await using var stand = await Stand.StartAsync(e => { principal = ExchangePrincipal.Get(e); return Task.CompletedTask; });
 

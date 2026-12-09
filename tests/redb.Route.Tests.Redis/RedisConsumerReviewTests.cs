@@ -7,7 +7,7 @@ using StackExchange.Redis;
 namespace redb.Route.Tests.Redis;
 
 /// <summary>
-/// The consumer side of the Redis connector review (docs/BUG_REDIS_CONNECTOR_REVIEW_2026_09_18.md, items 1, 2, 3, 7, 8):
+/// The consumer side of the Redis connector review:
 /// PSUBSCRIBE subscribes to a pattern, XREAD without a group moves on through the stream, a group consumer acknowledges
 /// after the route and says NOACK when it means it, a failed stream entry is claimed again, and a list consumer with a
 /// processing list loses nothing.

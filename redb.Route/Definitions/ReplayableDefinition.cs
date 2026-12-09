@@ -11,7 +11,7 @@ namespace redb.Route.Definitions;
 /// after it). <see cref="CreateProcessor"/> wraps that body in a <see cref="CheckpointProcessor"/>
 /// (which snapshots the exchange on each pass) and registers the compiled body in the context's
 /// checkpoint registry so <see cref="IRouteContext.ReplayAsync(string, string, IExchange, System.Threading.CancellationToken)"/>
-/// can re-run it — no synthetic endpoint (see docs/REPLAY_CHECKPOINTS_PLAN.md §5).
+/// can re-run it — no synthetic endpoint.
 /// <para>
 /// At the very start of a route the body is the whole pipeline and no <c>End</c> is needed (an
 /// unclosed scope is structurally valid); in the middle or when several markers are used, close with
@@ -57,7 +57,7 @@ public class ReplayableDefinition : RouteDefinitionBase<ReplayableDefinition>, I
     {
         ICompositeScope => NestingVerdict.Forbid(
             $"checkpoint '{_markerName}' cannot cross a {ancestor.GetType().Name} boundary; " +
-            "extract the segment into a direct: sub-route (see docs/REPLAY_CHECKPOINTS_PLAN.md §6)."),
+            "extract the segment into a direct: sub-route."),
         IDurableScope => NestingVerdict.Warn(
             $"checkpoint '{_markerName}' is inside a {ancestor.GetType().Name}: a manual replay runs " +
             "OUTSIDE that transaction and may duplicate processing — ensure idempotency (§10)."),

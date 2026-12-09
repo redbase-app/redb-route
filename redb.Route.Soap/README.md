@@ -376,7 +376,7 @@ Both builders implicitly convert to the endpoint URI (shown in the comments), so
 - **Node.js `crypto` (OpenSSL)** decrypts our WSS-encrypted envelope end to end — RSA-OAEP key unwrap +
   AES-256-CBC — proving the encryption layout interoperates (`SoapEncryptionInteropTests`).
 
-Honest boundaries (documented in `../../docs/SOAP_CONNECTOR_PLAN.md`):
+Honest boundaries:
 
 - **Runtime WSDL import** is absent in .NET Core by design — use a static WSDL contract + Pojo types.
 - **WSDL generation from CLR types** (reflection, as CXF/CoreWCF) is not done — contract-first is the model.

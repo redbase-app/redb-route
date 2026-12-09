@@ -74,7 +74,7 @@ public sealed record As4ErrorCode(string Code, string ShortDescription, string C
     public static readonly As4ErrorCode DysfunctionalReliability = new("EBMS:0201", "DysfunctionalReliability", "Processing", As4ErrorSeverity.Failure,
         "Reliable messaging processing failed.");
 
-    /// <summary>EBMS:0202 — the message could not be delivered to its consumer. Not raised today: a route failure is answered EBMS:0004 (docs/as4/REVIEW-2026-09-28.md, R12).</summary>
+    /// <summary>EBMS:0202 — the message could not be delivered to its consumer. Not raised today: a route failure is answered EBMS:0004 (Other).</summary>
     public static readonly As4ErrorCode DeliveryFailure = new("EBMS:0202", "DeliveryFailure", "Communication", As4ErrorSeverity.Failure,
         "The message could not be delivered.");
 

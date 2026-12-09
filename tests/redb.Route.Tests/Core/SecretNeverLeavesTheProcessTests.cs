@@ -13,8 +13,7 @@ using redb.Route.TestKit;
 namespace redb.Route.Tests.Core;
 
 /// <summary>
-/// The end-to-end regression `docs/SECURITY_URI_REDACTION_PLAN.md` asks for, and the evidence behind
-/// BR-3 in `redb.Tsak/docs/BOUNDARIES_AND_FOLLOWUPS.md` §1: a route whose consumer URI carries secrets
+/// The end-to-end regression for URI secret redaction: a route whose consumer URI carries secrets
 /// in every shape (query parameter, connector-specific name, userinfo password) is compiled, started
 /// and stopped, and **no** secret may appear on any surface that leaves the process — log lines, span
 /// tags, metric labels, the route DTO the dashboard reads, or the health-check payload.

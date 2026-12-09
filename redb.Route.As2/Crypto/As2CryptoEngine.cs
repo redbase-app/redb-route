@@ -9,7 +9,7 @@ namespace redb.Route.As2.Crypto;
 /// Default AS2 crypto engine, built on MimeKit's S/MIME support (Bouncy Castle underneath) — the same
 /// cryptographic foundation the AS2 industry (camel-as2, OpenAS2, Mendelson) interoperates on.
 /// Uses an in-memory <see cref="TemporarySecureMimeContext"/> per operation with the relevant certificate
-/// imported, so no on-disk certificate store is required. See <c>docs/as2/02-DESIGN.md §5</c>.
+/// imported, so no on-disk certificate store is required.
 /// </summary>
 internal sealed class As2CryptoEngine : IAs2CryptoEngine
 {

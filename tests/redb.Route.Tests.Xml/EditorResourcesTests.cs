@@ -9,7 +9,7 @@ namespace redb.Route.Tests.Xml;
 /// The VS Code extension reads four generated resources: media/redb-route-1.0.catalog.xsd (the schema
 /// catalog.xml binds the namespace to, so it is the one the editor validates a document against),
 /// media/redb-route-1.0.xsd, media/redb-route-elements.json (palette and property panels) and media/redb-route-dataformats.json (formats on &lt;dataFormat&gt; and &lt;marshal type&gt;). Regenerating
-/// them is a hand step at release time (RELEASE_ARTIFACTS.md, «VS Code extension»), and nothing noticed when
+/// them is a hand step at release time, and nothing noticed when
 /// it was skipped: <c>&lt;route tracing="false"&gt;</c> reached the engine in 4.2.2, the editor went on
 /// refusing the attribute, and logHandled/logContinued were about to repeat it (2026-10-08).
 ///
@@ -87,7 +87,7 @@ public class EditorResourcesTests
         var path = Path.Combine(MediaDir, "redb-route-1.0.catalog.xsd");
         MissingCoreAttributes(DeclaredAttributes(path)).Should().BeEmpty(
             $"{Path.GetFileName(path)} is regenerated from the element list — " +
-            "run the three redb-route-xml commands of RELEASE_ARTIFACTS.md (VS Code extension) and commit the result");
+            "run redb-route-xml catalog, elements and xsd with --bin and commit the result");
     }
 
     [Fact]

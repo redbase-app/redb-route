@@ -110,8 +110,7 @@ A raw `transactional.id` in `additionalProperties` is refused: it would put the 
 transactional mode with nobody opening transactions. So is `enable.auto.commit=true` (a timer would
 commit records read but not yet processed, whatever `ackMode` says), and, for a `transacted=true` or
 `transactionalIdPrefix` producer, an `enable.idempotence` or `acks` that contradicts it. The rule
-holds for the endpoint's `additionalProperties` and for those of a named connection factory alike. The decisions and their reasons are in
-docs/KAFKA_EOS_2026_09_19.md.
+holds for the endpoint's `additionalProperties` and for those of a named connection factory alike.
 
 A parameter the endpoint cannot read — a misspelt option, or a value of the wrong type — is refused
 by name when the endpoint is created: a misspelt `transactionalIdPrefix` would otherwise leave the

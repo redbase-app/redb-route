@@ -111,7 +111,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
 
     // Replay checkpoints: compiled marker body per (routeId, markerName). Populated at compile time
     // so ReplayAsync can re-run the tail directly (no synthetic endpoint) and Tsak can list markers
-    // before any traffic. See docs/REPLAY_CHECKPOINTS_PLAN.md.
+    // before any traffic.
     private readonly Dictionary<(string RouteId, string Marker), (IProcessor Body, bool Exposed)> _checkpoints
         = new();
     // Route currently being compiled — set around definition.CreateProcessor so a nested

@@ -6,7 +6,7 @@ namespace redb.Route.Tests.Kafka;
 
 /// <summary>
 /// What crosses a Kafka record today, producer to consumer: pinned before the header filter strategy
-/// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md) takes the rule over, so the transport's default keeps it exactly.
+/// takes the rule over, so the transport's default keeps it exactly.
 /// The producer sends every exchange header but its own <c>redbKafka.*</c>, as text; the consumer takes every record
 /// header back, as text. A control header of another transport (<c>redbHttp.Method</c>) and a credential cross too.
 /// </summary>

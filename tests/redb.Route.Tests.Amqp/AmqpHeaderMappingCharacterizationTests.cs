@@ -6,7 +6,7 @@ namespace redb.Route.Tests.Amqp;
 
 /// <summary>
 /// What crosses an AMQP 1.0 message today, both ways of a request-reply: pinned before the header filter strategy
-/// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md) takes the rule over, so the transport's default keeps it exactly.
+/// takes the rule over, so the transport's default keeps it exactly.
 /// The producer and the replying consumer send every exchange header but their own <c>redbAmqp.*</c>, the AMQP standard
 /// property names and null values; the consumer takes every application property back.
 /// </summary>

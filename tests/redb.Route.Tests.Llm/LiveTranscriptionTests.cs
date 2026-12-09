@@ -19,7 +19,7 @@ namespace redb.Route.Tests.Llm;
 ///
 /// <para>Включается переменной <c>REDB_STT_BASE_URL</c> — например
 /// <c>http://127.0.0.1:8083/v1/</c> (whisper.cpp server, Speaches, LM Studio или
-/// <c>TGChatLmm/deploy/stt</c>). Не задана — факт пропускается, как и остальные живые.</para>
+/// локальный контейнер распознавания речи). Не задана — факт пропускается, как и остальные живые.</para>
 /// </summary>
 public sealed class LiveTranscriptionTests
 {

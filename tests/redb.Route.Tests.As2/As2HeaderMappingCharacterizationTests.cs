@@ -8,7 +8,7 @@ namespace redb.Route.Tests.As2;
 
 /// <summary>
 /// What crosses an AS2 message today, producer to consumer: pinned before the header filter strategy
-/// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md) takes the rule over, so the transport's default keeps it exactly.
+/// takes the rule over, so the transport's default keeps it exactly.
 /// The producer sends every exchange header but its own <c>redbAs2.*</c>, <c>As2Headers.NonBridgedHeaders</c> (the
 /// MIME and AS2 fields it sets itself) and null values as HTTP headers; the consumer takes every request header but
 /// pseudo-headers, the wrapper and hop-by-hop fields and the credentials that authenticated the hop.

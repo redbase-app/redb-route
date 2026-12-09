@@ -167,7 +167,8 @@ public sealed class KafkaEndpointOptionsTests
         // enables idempotence + Acks.All but does NOT set transactional.id — configuring one would put
         // librdkafka into transactional mode requiring BeginTransaction/Commit around every Produce,
         // which the connector does not implement (a deferred Produce would throw "Local: Erroneous
-        // state"). See redb.Route.Kafka/KafkaEndpointOptions.BuildProducerConfig + KAFKA_TRANSACTIONS_TODO.md.
+        // state"). See redb.Route.Kafka/KafkaEndpointOptions.BuildProducerConfig; Kafka transactions are the
+        // separate transactionalIdPrefix option.
         config.EnableIdempotence.Should().BeTrue();
         config.Acks.Should().Be(Confluent.Kafka.Acks.All);
         config.TransactionalId.Should().BeNull("transactional.id must stay unset in deferred-idempotent mode");

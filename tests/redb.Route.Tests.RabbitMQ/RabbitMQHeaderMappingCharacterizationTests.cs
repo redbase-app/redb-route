@@ -6,7 +6,7 @@ namespace redb.Route.Tests.RabbitMQ;
 
 /// <summary>
 /// What crosses a RabbitMQ message today, both ways of a request-reply: pinned before the header filter strategy
-/// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md) takes the rule over, so the transport's default keeps it exactly.
+/// takes the rule over, so the transport's default keeps it exactly.
 /// The producer and the replying consumer send every exchange header but their own <c>redbRmq.*</c>, the AMQP basic
 /// property names and null values; the consumer (a delivery and an RPC reply alike) takes every AMQP header back.
 /// </summary>

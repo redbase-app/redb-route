@@ -7,7 +7,7 @@ using redb.Route.Controllers.Attributes;
 namespace redb.Route.Tests.Controllers;
 
 /// <summary>
-/// BR-4 (`redb.Tsak/docs/BOUNDARIES_AND_FOLLOWUPS.md` §1): an unhandled exception in an action used to
+/// An unhandled exception in an action used to
 /// travel to the caller as its own text, so a path, a connection string or an internal service name
 /// left the process through an HTTP response — and it was written nowhere else, so the operator could
 /// not even see what the caller saw. The caller gets a generic message; the detail goes to the log.

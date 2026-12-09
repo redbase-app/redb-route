@@ -11,9 +11,8 @@ using redb.Route.RedbCore;
 namespace redb.Route.Tests.Llm.Storage;
 
 /// <summary>
-/// Lookups read the unique key, not <c>value_string</c> (STORAGE_UNIQUE_KEYS_PLAN.md, Ф4 in its
-/// no-migration form, owner decision 2026-09-10). Level A made every write carry
-/// <c>ValueUnique = RedbUniqueKey.Normalize(key)</c>; the reads still searched
+/// Lookups read the unique key, not <c>value_string</c>, without a data migration. Every write carries
+/// <c>ValueUnique = RedbUniqueKey.Normalize(key)</c>; the reads used to search
 /// <c>value_string</c> — an unindexed scan on MSSQL, and a different column than the one the
 /// barrier converges on.
 /// <para>

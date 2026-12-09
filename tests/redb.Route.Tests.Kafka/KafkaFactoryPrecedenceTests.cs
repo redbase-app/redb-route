@@ -126,7 +126,7 @@ public sealed class KafkaFactoryPrecedenceTests
     [Fact]
     public void UriIdempotence_WithFactoryAcksLeader_FailsInTheConnectorsWords()
     {
-        // Review R5 (docs/kafka/REVIEW-2026-09-28.md): Validate() checks enableIdempotence against the endpoint's
+        // Validate() checked enableIdempotence against the endpoint's
         // acks only, so a factory's acks=leader reached librdkafka, which refused the client with its own error.
         var options = BindOptions("connectionFactory=cf&enableIdempotence=true", out var supplied);
         var factory = Factory();

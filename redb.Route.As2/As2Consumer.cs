@@ -20,8 +20,7 @@ namespace redb.Route.As2;
 /// AS2 receive side (server): registers a POST route on the shared Kestrel host; checks the sender's identifiers,
 /// decrypts and verifies the inbound S/MIME message against the pinned partner certificate, enforces the agreement,
 /// computes the MIC, hands the business payload to the route, and answers with the MDN the request asked for:
-/// synchronously, or posted to the receipt URL when the message authenticated and the agreement allows it. See
-/// <c>docs/as2/02-DESIGN.md §6</c> and <c>docs/as2/REVIEW-2026-09-28.md</c>.
+/// synchronously, or posted to the receipt URL when the message authenticated and the agreement allows it.
 /// </summary>
 internal sealed class As2Consumer : IConsumer
 {

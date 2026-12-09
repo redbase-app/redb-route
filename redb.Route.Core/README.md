@@ -37,7 +37,7 @@ await using var scope = context.CreateRedbScope("audit-db");
 await scope.Service.SaveAsync(record, ct);
 ```
 
-**Which service you get where, hosts, transactions: docs/REDB_SERVICE_GUIDE.md.**
+**Which service you get where, hosts, transactions: [REDB_SERVICE_GUIDE.md](../REDB_SERVICE_GUIDE.md).**
 
 ### Query storage from a route: props and base fields
 

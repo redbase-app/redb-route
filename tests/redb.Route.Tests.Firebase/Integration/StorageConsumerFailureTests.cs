@@ -11,7 +11,7 @@ namespace redb.Route.Tests.Firebase.Integration;
 /// <summary>
 /// Failure semantics of the Storage polling consumer against fake-gcs-server
 /// (docker-compose.tests.yml, container <c>firebase-gcs</c> on :4443).
-/// Wave А1/А5 of docs/V4/11-FIREBASE.md: an exchange that failed processing must
+/// An exchange that failed processing must
 /// never lose the object — no delete, no move to the success pocket, no idempotent
 /// "seen" mark; with MoveFailed set the object is quarantined instead.
 /// </summary>

@@ -165,8 +165,7 @@ public sealed class RedbCostBudgetStore : ICostBudgetStore
             await redb.LockForUpdateAsync(id).ConfigureAwait(false);
 
             // Re-read BY QUERY after the lock, not redb.LoadAsync. The core has since
-            // stopped serving the zero-DB cache shortcut inside a transaction
-            // (docs/BUG_REDB_CORE_CACHE_AND_AMBIENT_TX.md п.1), but the query path
+            // stopped serving the zero-DB cache shortcut inside a transaction, but the query path
             // guarantees a fresh row read regardless of cache mode or core version —
             // and a stale pre-lock copy here would lose another node's increments,
             // the exact defect this lock exists to prevent.

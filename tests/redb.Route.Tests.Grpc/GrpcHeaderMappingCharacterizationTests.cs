@@ -6,7 +6,7 @@ namespace redb.Route.Tests.Grpc;
 
 /// <summary>
 /// What crosses a gRPC call today, all four points: pinned before the header filter strategy
-/// (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md) takes the rule over, so the transport's default keeps it exactly.
+/// takes the rule over, so the transport's default keeps it exactly.
 /// The producer sends every exchange header but its own <c>redbGrpc.*</c>, the reserved <c>grpc-*</c> keys and null
 /// values as request metadata (keys lowercased by gRPC); the consumer takes every request metadata entry but the
 /// pseudo-headers, <c>grpc-*</c> and the reserved keys (the control prefixes of every transport: <c>redbHttp.</c>,

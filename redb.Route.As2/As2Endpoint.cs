@@ -6,7 +6,7 @@ namespace redb.Route.As2;
 
 /// <summary>
 /// AS2 endpoint. Extends <see cref="EndpointBase{TOptions}"/> so it gets statistics, health and Tsak
-/// visibility for free (see <c>docs/as2/00-ARCHITECTURE.md §3</c>). Produces an <see cref="As2Producer"/>
+/// visibility for free. Produces an <see cref="As2Producer"/>
 /// (send) or an <see cref="As2Consumer"/> (receive server) depending on the DSL side.
 /// </summary>
 public sealed class As2Endpoint : EndpointBase<As2EndpointOptions>

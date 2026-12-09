@@ -20,7 +20,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <!-- MimeKit provides the S/MIME crypto (sign/encrypt/compress, MIC) on the Bouncy Castle foundation —
-       the same one the AS2 industry (camel-as2, OpenAS2, Mendelson) interoperates on. See docs/as2/02-DESIGN §5.
+       the same one the AS2 industry (camel-as2, OpenAS2, Mendelson) interoperates on.
        Version aligned with redb.Route.Mail's MailKit 4.16.0 (which depends on MimeKit 4.16.0). -->
   <ItemGroup>
     <PackageReference Include="MimeKit" />

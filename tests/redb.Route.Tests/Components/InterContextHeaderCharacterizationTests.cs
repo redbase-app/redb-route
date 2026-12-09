@@ -7,7 +7,7 @@ namespace redb.Route.Tests.Components;
 
 /// <summary>
 /// What crosses between two contexts today: pinned before the header filter strategy reaches <c>direct-vm:</c> and
-/// <c>vm:</c> (docs/V4/headers/01-HEADER-FILTER-STRATEGY.md, §4.4). <c>direct-vm:</c> hands the called context the
+/// <c>vm:</c>. <c>direct-vm:</c> hands the called context the
 /// caller's own exchange: every header goes, and every header the called route sets or removes is the caller's when
 /// the call returns. <c>vm:</c> hands it a copy: every header goes, and nothing comes back.
 /// </summary>

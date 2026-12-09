@@ -117,7 +117,7 @@ public sealed class KafkaLoudConfigTests
         act.Should().Throw<ArgumentException>().WithMessage("*saslUsername*");
     }
 
-    // ── additionalProperties: both sources, one list of refused properties (review R1, docs/kafka/REVIEW-2026-09-28.md) ──
+    // ── additionalProperties: both sources, one list of refused properties ──
 
     private static KafkaEndpointOptions WithProperty(string name, string value, string? transactionalIdPrefix = null) =>
         new()

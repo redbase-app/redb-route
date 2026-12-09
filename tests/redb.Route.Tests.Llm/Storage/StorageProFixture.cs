@@ -81,8 +81,7 @@ public sealed class StorageProFixture : IAsyncLifetime
                 c.SkipHashValidationOnCacheCheck = false;
                 c.EnablePropsCache = false;
                 // PVT prefilter: a cutting step that narrows the value-side scan before the aggregation.
-                // Measured on 97k objects at 3x with fewer buffers (docs/PVT_PREFILTER_PLAN.md §13,
-                // variant D). The plan says it landed in all three Pro providers, so it is on here for all
+                // It is in all three Pro providers, so it is on here for all
                 // three — SQLite included, whose dialect guards the planner itself (SqlitePrefilterGuards).
                 c.EnablePvtPrefilter = true;
             });

@@ -1,7 +1,7 @@
 <Project>
   <!--
     Central package versions for every redb.Route project (src, tests, demos, tools) and for the public redb-route
-    mirror, which carries this file next to Directory.Build.props (RELEASE_ARTIFACTS.md, E28). Projects name a package
+    mirror, which carries this file next to Directory.Build.props. Projects name a package
     without a version; the version lives here.
 
     Versions shared with other redb modules (Microsoft.Extensions.*, the database drivers, the test stack) are written
@@ -152,11 +152,11 @@
 
   <!-- redb packages: the monorepo ProjectReferences, rewritten for the public repository. -->
   <ItemGroup>
-    <PackageVersion Include="redb.Core.Pro" Version="4.7.8" />
-    <PackageVersion Include="redb.MSSql" Version="4.7.8" />
-    <PackageVersion Include="redb.MSSql.Pro" Version="4.7.8" />
-    <PackageVersion Include="redb.Postgres" Version="4.7.8" />
-    <PackageVersion Include="redb.Postgres.Pro" Version="4.7.8" />
+    <PackageVersion Include="redb.Core.Pro" Version="4.7.9" />
+    <PackageVersion Include="redb.MSSql" Version="4.7.9" />
+    <PackageVersion Include="redb.MSSql.Pro" Version="4.7.9" />
+    <PackageVersion Include="redb.Postgres" Version="4.7.9" />
+    <PackageVersion Include="redb.Postgres.Pro" Version="4.7.9" />
   </ItemGroup>
 </Project>
 

@@ -10,8 +10,8 @@ using Xunit.Abstractions;
 namespace redb.Route.Tests.S3;
 
 /// <summary>
-/// Failure semantics of the S3 polling consumer against MinIO (:9000) — Ф11 волна S-А,
-/// findings S-1..S-4 of docs/V4/REVIEW-S3.md: a failed exchange must never lose the object
+/// Failure semantics of the S3 polling consumer against MinIO (:9000) —
+/// findings S-1..S-4 of the S3 review: a failed exchange must never lose the object
 /// (S-1); the idempotent mark must be written after success, never at filter time — objects
 /// beyond MaxMessagesPerPoll and failed objects must be re-offered (S-2); exchanges must
 /// carry the endpoint's ScopeFactory so per-exchange DI scopes work (S-4).

@@ -326,7 +326,7 @@ public sealed class KafkaIntegrationTests
     [Fact]
     public async Task Producer_PassingARecordOn_KeepsItsKey()
     {
-        // Review R3 (docs/kafka/REVIEW-2026-09-28.md): the consumer put the record's key on the exchange and the
+        // The consumer put the record's key on the exchange and the
         // producer dropped it with the other redbKafka.* headers: a passthrough changed partition and compaction.
         var topic = $"test-key-carry-{Guid.NewGuid():N}";
 
@@ -377,7 +377,7 @@ public sealed class KafkaIntegrationTests
     [Fact]
     public async Task Consumer_BatchMode_GivesARecordTheSameHeadersAsSingleMode()
     {
-        // Review R4 (docs/kafka/REVIEW-2026-09-28.md): the batch path left out redbKafka.Key and redbKafka.Timestamp,
+        // The batch path left out redbKafka.Key and redbKafka.Timestamp,
         // so a route reading the key worked record by record and got null once maxPollRecords was set.
         var topic = $"test-batch-shape-{Guid.NewGuid():N}";
         await ProduceMessage(topic, "shape-test", key: "order-42");
@@ -420,7 +420,7 @@ public sealed class KafkaIntegrationTests
     [Fact]
     public async Task TransactedProducer_DeferredCommit_RecordsTheSameMetadataAsAnImmediateSend()
     {
-        // Review R6 (docs/kafka/REVIEW-2026-09-28.md): the deferred send wrote three of the four redbKafka.Sent.*
+        // The deferred send wrote three of the four redbKafka.Sent.*
         // headers; redbKafka.Sent.Timestamp was there outside .Transacted() and null inside it.
         var topic = $"test-tx-metadata-{Guid.NewGuid():N}";
         var ep = CreateEndpoint(topic, "transacted=true&recordMetadata=true");

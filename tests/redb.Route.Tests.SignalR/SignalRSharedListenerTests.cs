@@ -15,9 +15,8 @@ namespace redb.Route.Tests.SignalR;
 
 /// <summary>
 /// A hub on a listener it shares with other route contexts, as on a Tsak worker: every hub has a container of its
-/// own and joins or leaves the running listener without touching anything else on it. The S1 to S5 scenarios are
-/// those of the Honest report of 2026-10-21 (doc/route/REPORT-2026-10-21-signalr-shared-listener.md): one
-/// <see cref="SharedHttpServerManager"/> for all contexts, an HTTP context next to the hub context, the hub context
+/// own and joins or leaves the running listener without touching anything else on it. The S1 to S5 scenarios are:
+/// one <see cref="SharedHttpServerManager"/> for all contexts, an HTTP context next to the hub context, the hub context
 /// with or without a broadcast endpoint (<c>mode=server</c>), and a restart that disposes the hub context and starts a
 /// new one with the same routes.
 /// </summary>

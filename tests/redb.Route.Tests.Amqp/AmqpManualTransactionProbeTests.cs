@@ -10,7 +10,7 @@ namespace redb.Route.Tests.Amqp;
 /// <summary>
 /// PROBE: does the broker (ActiveMQ Artemis on localhost:5673) answer an AMQP 1.0 transaction driven by hand — a
 /// controller link to its coordinator, Declare, sends carrying TransactionalState, Discharge — the way the client's
-/// System.Transactions path never got an answer to its discharge (docs/TRANSACTED_BATCH_COMMIT_2026_09_19.md)?
+/// System.Transactions path never got an answer to its discharge?
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class AmqpManualTransactionProbeTests

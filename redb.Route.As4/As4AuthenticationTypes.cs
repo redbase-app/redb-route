@@ -2,7 +2,7 @@ namespace redb.Route.As4;
 
 /// <summary>
 /// Authentication types of the identities an AS4 receiver puts on the exchange principal (<c>ExchangePrincipal</c>): the
-/// envelope signer first, then the TLS client certificate when the partner presented one (docs/as4/09 No. 10).
+/// envelope signer first, then the TLS client certificate when the partner presented one.
 /// </summary>
 public static class As4AuthenticationTypes
 {

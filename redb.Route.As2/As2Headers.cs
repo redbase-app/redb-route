@@ -8,7 +8,7 @@ namespace redb.Route.As2;
 /// Canonical-plane rule (from the IBM MQ usr-folder decision): each header has ONE source of truth and the
 /// consumer and producer never disagree. The load-bearing example is <c>Content-Type</c> — the transport
 /// value is the <c>multipart/signed</c> wrapper; the business payload's real content type lives on
-/// <c>Message.ContentType</c>. See <c>docs/as2/02-DESIGN.md §8</c>.
+/// <c>Message.ContentType</c>.
 /// </para>
 /// </summary>
 public static class As2Headers
