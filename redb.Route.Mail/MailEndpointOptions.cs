@@ -335,7 +335,7 @@ public class MailEndpointOptions : EndpointOptions
             ? ("producer", "an imap or pop3 consumer")
             : ("consumer", "an smtp producer");
         throw new InvalidOperationException(
-            $"{scheme} {self} '{EndpointUri.Sanitize(uri.NormalizedKey)}' sets {string.Join(", ", written)}: " +
+            $"{scheme} {self} '{uri.MaskedKey}' sets {string.Join(", ", written)}: " +
             $"only {reader} reads {(written.Count == 1 ? "it" : "them")}.");
     }
 

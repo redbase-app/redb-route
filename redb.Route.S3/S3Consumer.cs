@@ -420,7 +420,7 @@ internal sealed class S3Consumer : DrainableConsumer
         // An object carries no trace context: its span is a root, never a child of the activity the poll runs under.
         using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
             (_endpoint.Component as ComponentBase)?.Context,
-            $"{_endpoint.BucketName} receive", ActivityKind.Consumer, "redb.system", "s3", _endpoint.Uri.NormalizedKey,
+            $"{_endpoint.BucketName} receive", ActivityKind.Consumer, "redb.system", "s3", _endpoint.Uri.MaskedKey,
             null, static (_, _) => null, destination: _endpoint.BucketName, operation: "receive");
         IncrementInflight();
         try

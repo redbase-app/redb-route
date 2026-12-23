@@ -24,6 +24,7 @@ public sealed class TcpProducer : ConnectableProducer
     private readonly Encoding _encoding;
     private TcpClient? _client;
     private Stream? _stream;
+    private TcpLineReader? _lines;
     private X509Certificate2? _clientCertificate;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
@@ -58,6 +59,7 @@ public sealed class TcpProducer : ConnectableProducer
         {
             await _stream.DisposeAsync().ConfigureAwait(false);
             _stream = null;
+            _lines = null;
         }
         _client?.Dispose();
         _client = null;
@@ -98,7 +100,7 @@ public sealed class TcpProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"tcp {_options.Host}:{_options.Port}", ActivityKind.Client,
             "network.transport", "tcp",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: $"{_options.Host}:{_options.Port}");
 
         try
@@ -138,15 +140,23 @@ public sealed class TcpProducer : ConnectableProducer
             // reconnect once silently, retry. If the second attempt also fails, bubble up.
             try
             {
-                await SendAndOptionallyReadAsync(exchange, data, ct).ConfigureAwait(false);
+                try
+                {
+                    await SendAndOptionallyReadAsync(exchange, data, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not TcpFrameLimitException && _options.Reconnect && IsStaleConnectionError(ex))
+                {
+                    Logger?.LogDebug(ex,
+                        "TCP stale pooled connection to {Host}:{Port} detected; reconnecting and retrying once",
+                        _options.Host, _options.Port);
+                    await ReconnectAsync(ct).ConfigureAwait(false);
+                    await SendAndOptionallyReadAsync(exchange, data, ct).ConfigureAwait(false);
+                }
             }
-            catch (Exception ex) when (_options.Reconnect && IsStaleConnectionError(ex))
+            catch (TcpFrameLimitException)
             {
-                Logger?.LogDebug(ex,
-                    "TCP stale pooled connection to {Host}:{Port} detected; reconnecting and retrying once",
-                    _options.Host, _options.Port);
-                await ReconnectAsync(ct).ConfigureAwait(false);
-                await SendAndOptionallyReadAsync(exchange, data, ct).ConfigureAwait(false);
+                await ReplaceConnectionAsync(ct).ConfigureAwait(false);
+                throw;
             }
         }
         finally
@@ -170,7 +180,7 @@ public sealed class TcpProducer : ConnectableProducer
         if (_options.InOut)
         {
             var response = await TcpCodec.ReadMessageAsync(
-                _stream!, _options.Framing, _options.Delimiter, _options.ReadChunkSize, ct)
+                _stream!, _lines, _options, ct)
                 .ConfigureAwait(false);
 
             if (response is not null)
@@ -274,6 +284,34 @@ public sealed class TcpProducer : ConnectableProducer
         }
 
         _stream = netStream;
+        _lines = TcpCodec.LineReaderFor(netStream, _options);
+    }
+
+    /// <summary>
+    /// After a reply over the size limit the rest of it is still on the wire, so the connection cannot be read on: it
+    /// is closed and one new connection is opened, because the server did answer. If that fails, the next send finds
+    /// no connection, as after any other loss.
+    /// </summary>
+    private async Task ReplaceConnectionAsync(CancellationToken ct)
+    {
+        if (_stream is not null)
+        {
+            await _stream.DisposeAsync().ConfigureAwait(false);
+            _stream = null;
+            _lines = null;
+        }
+        _client?.Dispose();
+        _client = null;
+
+        try
+        {
+            await ConnectTcpAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Logger?.LogWarning(ex, "TCP producer could not open a new connection to {Host}:{Port}",
+                _options.Host, _options.Port);
+        }
     }
 
     private async Task ReconnectAsync(CancellationToken ct)

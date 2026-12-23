@@ -73,8 +73,8 @@ internal sealed class RedbBridgeHub(SignalREndpoint endpoint) : Hub
             // Post-process: group management commands
             await HandleGroupCommands(exchange).ConfigureAwait(false);
 
-            if (exchange.Exception is not null && !exchange.ExceptionHandled)
-                throw new HubException(exchange.Exception.Message);
+            if (exchange.Exception is { } failure && !exchange.ExceptionHandled)
+                throw ClientError(failure, method, options.DetailedErrors);
 
             // InOut: return Out body
             if (options.InOut && exchange.HasOut && exchange.Out!.Body is not null)
@@ -87,6 +87,18 @@ internal sealed class RedbBridgeHub(SignalREndpoint endpoint) : Hub
             await exchange.DisposeAsync().ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// What the client learns of a route error. A <see cref="HubException"/> the route threw is meant for the client and
+    /// keeps its text, as in ASP.NET Core; any other text stays on the server (SQL, paths, names of the inside) unless
+    /// <c>detailedErrors</c> is on. The full error is in the log either way.
+    /// </summary>
+    private static HubException ClientError(Exception failure, string method, bool detailed) => failure switch
+    {
+        HubException own => new HubException(own.Message),
+        _ when detailed => new HubException(failure.Message),
+        _ => new HubException($"The call '{method}' failed on the server."),
+    };
 
     /// <inheritdoc />
     public override async Task OnConnectedAsync()

@@ -25,7 +25,7 @@ public sealed class SoapProducer : ConnectableProducer
     protected override IEndpoint ProducerEndpoint => _endpoint;
 
     /// <inheritdoc />
-    protected override string ProducerName => $"soap:{EndpointUri.Sanitize(_endpoint.Uri.NormalizedKey)}";
+    protected override string ProducerName => _endpoint.Uri.ToString();
 
     /// <inheritdoc />
     protected override Task ConnectAsync(CancellationToken ct)
@@ -57,6 +57,8 @@ public sealed class SoapProducer : ConnectableProducer
                      ?? factory?.DefaultAction;
 
         var httpContentType = SoapEnvelope.ContentType(version, action);
+        // A body stream that cannot seek (Kestrel's request body allows no synchronous reads) is read asynchronously here.
+        await ForwardOnlyBody.BufferAsync(exchange, ct).ConfigureAwait(false);
         byte[] envelope;
 
         if (dataFormat == SoapDataFormat.Message)
@@ -104,7 +106,7 @@ public sealed class SoapProducer : ConnectableProducer
         using var span = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"soap {action ?? "call"}", ActivityKind.Client, "rpc.system", "soap",
-            _endpoint.Uri.NormalizedKey);
+            _endpoint.Uri.MaskedKey);
         if (span is { IsAllDataRequested: true } && !string.IsNullOrEmpty(action))
             span.SetTag("rpc.method", action);
 

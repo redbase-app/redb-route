@@ -127,6 +127,11 @@ seconds (clamped to 1–60 s) and retries, up to 3 attempts, respecting the
 pipeline cancellation token. This is mandatory — retrying a 429 immediately
 escalates to a temporary token ban.
 
+After a polling error that is not fatal, the consumer pauses before Telegram.Bot retries `getUpdates`. The pause
+is 1 s, doubled after each failed retry up to 30 s, at least the `retry_after` of a
+`429`, starts over after a `getUpdates` that is answered, and ends when the route stops. A revoked token (`401`) or a
+second stream (`409`) stops the polling instead, as before.
+
 ---
 
 ## Concurrency

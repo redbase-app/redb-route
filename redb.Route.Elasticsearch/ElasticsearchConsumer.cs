@@ -240,7 +240,7 @@ internal sealed class ElasticsearchConsumer : DrainableConsumer
         using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
             (_endpoint.Component as ComponentBase)?.Context,
             $"es {_endpoint.IndexName} receive", ActivityKind.Consumer, "db.system", "elasticsearch",
-            _endpoint.Uri.NormalizedKey, null, static (_, _) => null, destination: _endpoint.IndexName, operation: "receive");
+            _endpoint.Uri.MaskedKey, null, static (_, _) => null, destination: _endpoint.IndexName, operation: "receive");
         await ProcessWithTracking(exchange, span, ct).ConfigureAwait(false);
     }
 

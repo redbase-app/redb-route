@@ -30,9 +30,11 @@ internal static class ExpressionValues
     /// instead of restating it. Camel spells the source as a string prefix on each language
     /// (<c>header:payload</c>); an ordinary expression is better, because a typo in
     /// <c>header.payloadd</c> is then a parse the route can check rather than a string nobody read.
+    /// A stream that cannot seek is read once and its bytes become the body (<see cref="redb.Route.Core.ForwardOnlyBody"/>).
     /// </remarks>
     internal static object? ReadInput(IExpression? source, IExchange exchange)
-        => source is null ? exchange.In.getBody<object>() : source.Evaluate<object?>(exchange);
+        => redb.Route.Core.ForwardOnlyBody.Readable(exchange,
+            source is null ? exchange.In.getBody<object>() : source.Evaluate<object?>(exchange));
 
     /// <summary>
     /// The message a language gives when it has nothing to read — which is a different situation

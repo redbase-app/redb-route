@@ -140,7 +140,7 @@ internal sealed class FirestorePollingConsumer : DrainableConsumer
     private TransportSpan StartReceiveSpan() => RouteTelemetryExtensions.StartConsumerSpan<object?>(
         (_endpoint.Component as ComponentBase)?.Context,
         $"firestore {_endpoint.CollectionPath} receive", ActivityKind.Consumer, "db.system", "firestore",
-        _endpoint.Uri.NormalizedKey, null, static (_, _) => null, destination: _endpoint.CollectionPath, operation: "receive");
+        _endpoint.Uri.MaskedKey, null, static (_, _) => null, destination: _endpoint.CollectionPath, operation: "receive");
 
     private async Task EmitRemovedAsync(string docId, Timestamp readTime, CancellationToken ct)
     {

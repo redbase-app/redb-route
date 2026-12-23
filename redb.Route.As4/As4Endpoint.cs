@@ -47,11 +47,11 @@ public sealed class As4Endpoint : EndpointBase<As4EndpointOptions>
             // as4:?partner=...: the address is the partner's, scheme and query included.
             if (Uri.Path.Length > 0)
                 throw new InvalidOperationException(
-                    $"AS4 send endpoint '{EndpointUri.Sanitize(Uri.NormalizedKey)}' has a receive path; a send endpoint is " +
+                    $"AS4 send endpoint '{Uri.MaskedKey}' has a receive path; a send endpoint is " +
                     "as4s://host[:port]/path, or as4:?partner=... to use the partner's Address.");
             if (Options.UseTls || Options.AddressQuery is not null)
                 throw new InvalidOperationException(
-                    $"AS4 send endpoint '{EndpointUri.Sanitize(Uri.NormalizedKey)}' has no address, so as4s and addressQuery say nothing: " +
+                    $"AS4 send endpoint '{Uri.MaskedKey}' has no address, so as4s and addressQuery say nothing: " +
                     "the partner's Address gives scheme and query. Write as4:?partner=....");
         }
         return new As4Producer(this, Options);
@@ -78,7 +78,7 @@ public sealed class As4Endpoint : EndpointBase<As4EndpointOptions>
         var side = creating == EndpointRole.Producer ? "send" : "receive";
         var other = creating == EndpointRole.Producer ? "receive" : "send";
         throw new InvalidOperationException(
-            $"AS4 {side} endpoint '{EndpointUri.Sanitize(Uri.NormalizedKey)}' sets {string.Join(", ", written)}: " +
+            $"AS4 {side} endpoint '{Uri.MaskedKey}' sets {string.Join(", ", written)}: " +
             $"only a {other} endpoint reads {(written.Count == 1 ? "it" : "them")}.");
     }
 }

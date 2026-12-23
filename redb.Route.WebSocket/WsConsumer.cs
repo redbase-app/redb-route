@@ -84,25 +84,62 @@ public sealed class WsConsumer : IConsumer
                 $"No WebSocket client with connection id '{connectionId}' on {_endpoint.ConsumerPath}. " +
                 "The client may have disconnected since the exchange that carried the id.");
 
+        // The clients are served side by side, a bounded number at a time, so a slow one costs the others nothing and
+        // a large audience does not open a send per client at once.
         var sent = 0;
-        foreach (var (id, socket) in targets)
-        {
-            if (socket.State != WebSocketState.Open) continue;
-            try
+        await Parallel.ForEachAsync(targets,
+            new ParallelOptions { MaxDegreeOfParallelism = BroadcastParallelism, CancellationToken = ct },
+            async (target, token) =>
             {
-                await socket.SendAsync(data, type, endOfMessage: true, ct).ConfigureAwait(false);
-                sent++;
-            }
-            catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException)
-            {
-                // One dead socket must not fail a broadcast to everyone else; it is dropped from
-                // the registry and its handler's finally will finish the cleanup.
-                _logger?.LogDebug(ex, "WebSocket push skipped a closed client: {ConnectionId}", id);
-                _clients.TryRemove(id, out _);
-            }
-        }
+                if (await SendToClientAsync(target.Key, target.Value, data, type, token).ConfigureAwait(false))
+                    Interlocked.Increment(ref sent);
+            }).ConfigureAwait(false);
 
         return sent;
+    }
+
+    /// <summary>How many clients one broadcast sends to at the same time.</summary>
+    internal const int BroadcastParallelism = 16;
+
+    /// <summary>
+    /// Sends one message to one client within <c>sendTimeout</c>. A client that does not take it in time is
+    /// disconnected; a closed one is dropped from the registry. Returns whether the message went out.
+    /// </summary>
+    internal async Task<bool> SendToClientAsync(string id, System.Net.WebSockets.WebSocket socket, ReadOnlyMemory<byte> data,
+        WebSocketMessageType type, CancellationToken ct)
+    {
+        if (socket.State != WebSocketState.Open) return false;
+        using var timeout = _options.SendTimeout > 0 ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
+        timeout?.CancelAfter(_options.SendTimeout);
+        try
+        {
+            await socket.SendAsync(data, type, endOfMessage: true, timeout?.Token ?? ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _logger?.LogWarning(
+                "WebSocket consumer {Path} disconnected client {ConnectionId}: it did not take a message within " +
+                "sendTimeout ({SendTimeout} ms)", _endpoint.ConsumerPath, id, _options.SendTimeout);
+            try
+            {
+                socket.Abort();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The connection ended meanwhile and its context is gone (on .NET 8 Abort throws then): nothing to abort.
+            }
+            _clients.TryRemove(id, out _);
+            return false;
+        }
+        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException)
+        {
+            // One dead socket must not fail a broadcast to everyone else; it is dropped from
+            // the registry and its handler's finally will finish the cleanup.
+            _logger?.LogDebug(ex, "WebSocket push skipped a closed client: {ConnectionId}", id);
+            _clients.TryRemove(id, out _);
+            return false;
+        }
     }
 
     /// <summary>The base URL the server is listening on. Available after Start().</summary>
@@ -174,29 +211,37 @@ public sealed class WsConsumer : IConsumer
         // Signal cancellation to all handlers: the receive loops exit and stop taking new frames.
         _cts?.Cancel();
 
-        // Drain in-flight message processing before the listener goes away.
-        await _drain.DrainAsync(ct, _logger, "WebSocket").ConfigureAwait(false);
-
-        // Give up our route; the listener itself stops only when the last route on it is gone,
-        // because HTTP/gRPC/SOAP consumers may still be serving the same port.
-        if (_registration is not null && _serverManager is not null)
+        // A stop that fails part-way (a callback of the route throws when the drain cancels it) still cuts the clients
+        // off and gives the port back: the failure goes on to the caller after that.
+        try
         {
-            _serverManager.UnregisterRoute(_registration);
-            _registration = null;
-            await _serverManager.StopIfEmpty(_options.Host, _options.Port, ct).ConfigureAwait(false);
+            // Drain in-flight message processing before the listener goes away.
+            await _drain.DrainAsync(ct, _logger, "WebSocket").ConfigureAwait(false);
         }
-
-        // Close any sockets still open (their handlers already left the receive loop).
-        foreach (var (id, ws) in _clients)
+        finally
         {
-            ws.Dispose();
-            _clients.TryRemove(id, out _);
-        }
+            // Give up our route; the listener itself stops only when the last route on it is gone,
+            // because HTTP/gRPC/SOAP consumers may still be serving the same port.
+            if (_registration is not null && _serverManager is not null)
+            {
+                _serverManager.UnregisterRoute(_registration);
+                _registration = null;
+                await _serverManager.StopIfEmpty(_options.Host, _options.Port, ct).ConfigureAwait(false);
+            }
 
-        _cts?.Dispose();
-        _cts = null;
-        _connectionSemaphore?.Dispose();
-        _drain.Dispose();
+            // Close any sockets still open (their handlers already left the receive loop).
+            foreach (var (id, ws) in _clients)
+            {
+                ws.Dispose();
+                _clients.TryRemove(id, out _);
+            }
+
+            _cts?.Dispose();
+            _cts = null;
+            // The admission semaphore lives as long as the consumer: a route that is stopped and started again uses
+            // this consumer once more. It holds no wait handle, so there is nothing to release here.
+            _drain.Dispose();
+        }
         _logger ??= (_endpoint.Component as ComponentBase)?.Logger;
         _logger?.LogInformation("WebSocket consumer stopped");
     }
@@ -302,6 +347,14 @@ public sealed class WsConsumer : IConsumer
                     if (result.MessageType == WebSocketMessageType.Close)
                         return;
 
+                    if (WsMessageLimitException.Passes(ms.Length, result.Count, _options.MaxMessageSize))
+                    {
+                        _logger?.LogWarning("WebSocket consumer {Path} closed the connection from {RemoteEndpoint}: {Reason}",
+                            _endpoint.ConsumerPath, remoteEp, WsMessageLimitException.Describe(_options.MaxMessageSize));
+                        await CloseTooBigAsync(ws).ConfigureAwait(false);
+                        return;
+                    }
+
                     ms.Write(buffer, 0, result.Count);
                 }
                 while (!result.EndOfMessage);
@@ -322,7 +375,7 @@ public sealed class WsConsumer : IConsumer
             using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
                 (_endpoint.Component as ComponentBase)?.Context,
                 $"ws {_endpoint.ConsumerPath} receive", ActivityKind.Consumer, "messaging.system", "websocket",
-                _endpoint.Uri.NormalizedKey, null, static (_, _) => null,
+                _endpoint.Uri.MaskedKey, null, static (_, _) => null,
                 destination: _endpoint.ConsumerPath, operation: "receive", links: links);
 
             _drain.Increment();
@@ -353,14 +406,16 @@ public sealed class WsConsumer : IConsumer
                         {
                             if (string.IsNullOrEmpty(chunk)) continue;
                             var bytes = _encoding.GetBytes(chunk);
-                            await ws.SendAsync(bytes, WebSocketMessageType.Text,
-                                endOfMessage: true, _drain.ProcessingToken).ConfigureAwait(false);
+                            if (!await SendToClientAsync(connectionId, ws, bytes, WebSocketMessageType.Text,
+                                    _drain.ProcessingToken).ConfigureAwait(false))
+                                break;
                         }
                     }
                     else
                     {
                         var (responseData, responseType) = ResolveResponseBody(exchange);
-                        await ws.SendAsync(responseData, responseType, endOfMessage: true, _drain.ProcessingToken).ConfigureAwait(false);
+                        await SendToClientAsync(connectionId, ws, responseData, responseType, _drain.ProcessingToken)
+                            .ConfigureAwait(false);
                     }
                 }
 
@@ -373,6 +428,30 @@ public sealed class WsConsumer : IConsumer
                 _drain.Decrement();
             }
         }
+    }
+
+    /// <summary>
+    /// Sends the close frame 1009, then reads and drops what the other side still sends until its close frame comes,
+    /// for two seconds at most: a socket closed with unread data goes out as a reset, and the other side would never
+    /// see the 1009. The socket is aborted afterwards in any case.
+    /// </summary>
+    internal static async Task CloseTooBigAsync(System.Net.WebSockets.WebSocket ws)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await ws.CloseOutputAsync(WebSocketCloseStatus.MessageTooBig, "Message over maxMessageSize", cts.Token)
+                .ConfigureAwait(false);
+            var drop = new byte[8192];
+            while ((await ws.ReceiveAsync(drop, cts.Token).ConfigureAwait(false)).MessageType != WebSocketMessageType.Close)
+            {
+            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The close frame could not go out; the socket is aborted below either way.
+        }
+        ws.Abort();
     }
 
     private IExchange BuildExchange(byte[] data, WebSocketMessageType msgType,

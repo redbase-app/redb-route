@@ -367,7 +367,7 @@ public class SignalRConsumerTests : IAsyncLifetime
 
         var act = async () => await client.InvokeAsync<object?>("Invoke", "Send", new object?[] { "error test" });
         await act.Should().ThrowAsync<HubException>()
-            .WithMessage("*boom*");
+            .WithMessage("*Send*failed*");
     }
 
     // ── Null body ──

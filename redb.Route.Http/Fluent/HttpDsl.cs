@@ -288,7 +288,7 @@ public sealed class HttpBuilder
     /// <summary>Enable request-reply (InOut) exchange pattern.</summary>
     public HttpBuilder InOut() { _inOut = true; return this; }
 
-    /// <summary>Enable request body streaming (consumer: body = Stream instead of byte[]).</summary>
+    /// <summary>Enable request body streaming (consumer: body = Stream instead of byte[]). The body is the request stream itself: it allows synchronous reads for this request only, so expressions, Process steps and beans can read it; a synchronous read holds a pool thread while the body arrives. The XSD and JSON Schema checks, the claim check and the connectors read it asynchronously. For a large body put <c>.StreamCaching()</c> before a step that reads it synchronously.</summary>
     public HttpBuilder StreamRequest() { _streamRequest = true; return this; }
 
     /// <summary>Enable response body streaming (producer: Out body = Stream instead of byte[]).</summary>

@@ -362,7 +362,7 @@ public sealed class AmqpConsumer : IConsumer
         var span = RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_address} receive", ActivityKind.Consumer,
-            "messaging.system", "amqp", _endpoint.Uri.NormalizedKey,
+            "messaging.system", "amqp", _endpoint.Uri.MaskedKey,
             msg.ApplicationProperties?.Map,
             static (map, name) => map is not null && map.TryGetValue(name, out var raw) ? raw?.ToString() : null,
             destination: _address, operation: "receive");

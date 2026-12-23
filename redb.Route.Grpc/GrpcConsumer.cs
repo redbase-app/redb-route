@@ -206,7 +206,7 @@ public class GrpcConsumer : IConsumer
         // one, else from the traceparent the call carries; without either the span is a root.
         using var span = RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
-            "grpc receive", ActivityKind.Server, "rpc.system", "grpc", _endpoint.Uri.NormalizedKey,
+            "grpc receive", ActivityKind.Server, "rpc.system", "grpc", _endpoint.Uri.MaskedKey,
             http.Request.Headers, static (headers, name) => headers.TryGetValue(name, out var value) ? value.ToString() : null,
             InboundParent.HostRequest);
         // MessagesIn is counted by the core StatisticsProcessor around the routed pipeline.

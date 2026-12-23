@@ -120,7 +120,7 @@ public sealed class ExecConsumer : IConsumer
         // run of the command (the producer's client span) and the route sit under it.
         using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
             ctx, $"exec {Path.GetFileName(_options.Command ?? string.Empty)} receive", ActivityKind.Consumer,
-            "process.executable.name", Path.GetFileName(_options.Command ?? string.Empty), _endpoint.Uri.NormalizedKey,
+            "process.executable.name", Path.GetFileName(_options.Command ?? string.Empty), _endpoint.Uri.MaskedKey,
             null, static (_, _) => null, operation: "receive");
 
         // The scheduler owns this exchange for the whole tick: dispose it in finally so its

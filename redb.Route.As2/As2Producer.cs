@@ -155,7 +155,7 @@ internal sealed class As2Producer : ConnectableProducer
         // when the header is already there, and the partner would see the previous hop instead of this send.
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             _endpoint.Context, $"{profile.As2To} send", ActivityKind.Client, "messaging.system", "as2",
-            _endpoint.Uri.NormalizedKey, destination: profile.PartnerUrl, operation: "send");
+            _endpoint.Uri.MaskedKey, destination: profile.PartnerUrl, operation: "send");
         RouteTelemetryExtensions.InjectTraceContext(activity, request, static (r, name, value) =>
         {
             r.Headers.Remove(name);

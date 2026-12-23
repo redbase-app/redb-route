@@ -225,7 +225,7 @@ internal sealed class FirebaseStorageConsumer : DrainableConsumer
     {
         using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
             (_endpoint.Component as ComponentBase)?.Context,
-            $"gcs {_endpoint.BucketName} receive", ActivityKind.Consumer, "redb.system", "gcs", _endpoint.Uri.NormalizedKey,
+            $"gcs {_endpoint.BucketName} receive", ActivityKind.Consumer, "redb.system", "gcs", _endpoint.Uri.MaskedKey,
             null, static (_, _) => null, destination: _endpoint.BucketName, operation: "receive");
         await ProcessWithTracking(exchange, span, ct).ConfigureAwait(false);
         return exchange.Exception is null || exchange.ExceptionHandled;

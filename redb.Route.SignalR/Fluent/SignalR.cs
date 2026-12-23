@@ -40,6 +40,7 @@ public sealed class SignalRBuilder
     // Common
     private string? _method;
     private bool? _inOut;
+    private bool? _detailedErrors;
 
     // Transport
     private SignalRTransport? _transport;
@@ -86,6 +87,9 @@ public sealed class SignalRBuilder
 
     /// <summary>Enable request-response (InOut) exchange pattern.</summary>
     public SignalRBuilder InOut(bool value = true) { _inOut = value; return this; }
+
+    /// <summary>Consumer: send the text of a route error to the client instead of a general text.</summary>
+    public SignalRBuilder DetailedErrors(bool value = true) { _detailedErrors = value; return this; }
 
     // ── Transport ───────────────────────────────────────────────────
 
@@ -182,6 +186,7 @@ public sealed class SignalRBuilder
         if (_mode is not null) Append("mode", _mode.Value.ToString().ToLowerInvariant());
         AppendStr("method", _method);
         AppendBoolN("inOut", _inOut);
+        AppendBoolN("detailedErrors", _detailedErrors);
         if (_transport is not null) Append("transport", _transport.Value.ToString());
         AppendBoolN("messagePack", _messagePack);
         AppendStr("defaultGroup", _defaultGroup);

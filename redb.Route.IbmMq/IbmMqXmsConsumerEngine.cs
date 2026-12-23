@@ -322,7 +322,7 @@ internal sealed class IbmMqXmsConsumerEngine
         var span = RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_endpoint.Destination} receive", ActivityKind.Consumer,
-            "messaging.system", "wmq", _endpoint.Uri.NormalizedKey,
+            "messaging.system", "wmq", _endpoint.Uri.MaskedKey,
             message, TryGetStringProperty,
             destination: _endpoint.Destination, operation: "receive");
 

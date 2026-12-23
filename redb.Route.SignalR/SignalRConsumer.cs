@@ -110,7 +110,7 @@ public class SignalRConsumer : IConsumer
         using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
             (_endpoint.Component as ComponentBase)?.Context,
             $"signalr {_endpoint.HubPath} receive", ActivityKind.Consumer, "messaging.system", "signalr",
-            _endpoint.Uri.NormalizedKey, null, static (_, _) => null,
+            _endpoint.Uri.MaskedKey, null, static (_, _) => null,
             destination: _endpoint.HubPath, operation: "receive",
             links: handshake == default ? null : [new ActivityLink(handshake)]);
 
@@ -123,8 +123,6 @@ public class SignalRConsumer : IConsumer
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "SignalR message processing failed: hub={HubPath}",
-                _endpoint.HubPath);
             exchange.Exception ??= ex;
         }
         finally
@@ -133,10 +131,14 @@ public class SignalRConsumer : IConsumer
         }
 
         // The connection's own abort cancelling the route is not a failure; any other cancellation, a timeout inside
-        // the route, is.
+        // the route, is. Logged here, once, whether the route threw it or left it on the exchange: the client gets a
+        // general text, so the log is where the error is read.
         if (exchange.Exception is { } failure && !exchange.ExceptionHandled
             && (failure is not OperationCanceledException || !ct.IsCancellationRequested))
+        {
             span.Activity.RecordFailure(failure);
+            _logger?.LogError(failure, "SignalR message processing failed: hub={HubPath}", _endpoint.HubPath);
+        }
 
         Interlocked.Increment(ref _processedCount);
     }

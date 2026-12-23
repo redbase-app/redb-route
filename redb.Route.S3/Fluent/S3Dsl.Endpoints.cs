@@ -132,11 +132,15 @@ public sealed partial class S3Builder
         return this;
     }
 
-    /// <summary>Enable SSE-C encryption with customer-provided key material.</summary>
+    /// <summary>
+    /// Enable SSE-C encryption with customer-provided key material. S3 has one SSE-C algorithm, <c>AES256</c>; any other
+    /// value is refused here. The endpoint has no option for it: it always sends AES256.
+    /// </summary>
     public S3Builder UseCustomerEncryption(string algorithm, string keyId, string? keyMD5 = null)
     {
+        if (!string.Equals(algorithm, "AES256", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"SSE-C has one algorithm, AES256; '{algorithm}' is not one S3 takes.", nameof(algorithm));
         _serverSideEncryption = S3ServerSideEncryption.CustomerKey.ToString();
-        _customerAlgorithm = algorithm;
         _customerKeyId = keyId;
         _customerKeyMD5 = keyMD5;
         return this;

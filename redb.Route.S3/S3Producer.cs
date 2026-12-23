@@ -64,7 +64,7 @@ internal sealed partial class S3Producer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"s3 {operation}", ActivityKind.Client,
             "redb.system", "s3",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _endpoint.BucketName,
             operation: operation.ToString());
 

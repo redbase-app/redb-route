@@ -195,7 +195,7 @@ internal sealed class FirestoreConsumer : IConsumer
         using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
             (_endpoint.Component as ComponentBase)?.Context,
             $"firestore {_endpoint.CollectionPath} receive", ActivityKind.Consumer, "db.system", "firestore",
-            _endpoint.Uri.NormalizedKey, null, static (_, _) => null, destination: _endpoint.CollectionPath, operation: "receive");
+            _endpoint.Uri.MaskedKey, null, static (_, _) => null, destination: _endpoint.CollectionPath, operation: "receive");
         Exchange? exchange = null;
         try
         {

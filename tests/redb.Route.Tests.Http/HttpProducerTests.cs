@@ -33,6 +33,7 @@ public class HttpProducerTests : IAsyncLifetime
     private int _responseStatusCode = 200;
     private string _responseBody = """{"result":"ok"}""";
     private string _responseContentType = "application/json";
+    private byte[]? _responseBytes;
     private Dictionary<string, string> _responseHeaders = new();
 
     public async Task InitializeAsync()
@@ -86,7 +87,10 @@ public class HttpProducerTests : IAsyncLifetime
         {
             ctx.Response.Headers.Append(key, value);
         }
-        await ctx.Response.WriteAsync(_responseBody);
+        if (_responseBytes is not null)
+            await ctx.Response.Body.WriteAsync(_responseBytes);
+        else
+            await ctx.Response.WriteAsync(_responseBody);
     }
 
     private HttpEndpoint CreateEndpoint(Dictionary<string, string>? parameters = null)
@@ -415,6 +419,210 @@ public class HttpProducerTests : IAsyncLifetime
         await act.Should().ThrowAsync<HttpRequestException>();
 
         await producer.Stop();
+    }
+
+    /// <summary>The message of the exception a failed call throws, for a response the test server gives.</summary>
+    private async Task<string> ErrorMessageOf(
+        Dictionary<string, string>? parameters = null, Dictionary<string, object?>? headers = null)
+    {
+        var endpoint = CreateEndpointWithPath("/api/fail", parameters);
+        var producer = new HttpProducer(endpoint, endpoint.EndpointOptions);
+        await producer.Start();
+        try
+        {
+            var exchange = CreateExchange();
+            foreach (var (name, value) in headers ?? [])
+                exchange.In.Headers[name] = value;
+            var act = () => producer.Process(exchange);
+            var thrown = await act.Should().ThrowAsync<HttpRequestException>();
+            return thrown.Which.Message;
+        }
+        finally
+        {
+            await producer.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task Producer_Error_TextBody_IsInTheMessageAsText()
+    {
+        _responseStatusCode = 500;
+        _responseContentType = "text/plain";
+        _responseBody = "order 37 is locked";
+
+        var message = await ErrorMessageOf();
+
+        message.Should().Be("HTTP 500 Internal Server Error: order 37 is locked");
+    }
+
+    [Fact]
+    public async Task Producer_Error_LongTextBody_IsCut()
+    {
+        _responseStatusCode = 500;
+        _responseContentType = "application/json";
+        _responseBody = new string('a', 1000) + new string('b', 4000);
+
+        var message = await ErrorMessageOf();
+
+        message.Should().Be("HTTP 500 Internal Server Error: " + new string('a', 1000) + "...(cut)");
+    }
+
+    [Fact]
+    public async Task Producer_Error_BinaryBody_GivesOnlyItsSize()
+    {
+        _responseStatusCode = 500;
+        _responseContentType = "application/octet-stream";
+        _responseBytes = Enumerable.Range(0, 256).Select(i => (byte)i).ToArray();
+
+        var message = await ErrorMessageOf();
+
+        message.Should().Be("HTTP 500 Internal Server Error: 256 bytes");
+    }
+
+    [Fact]
+    public async Task Producer_Error_StreamedBody_IsNotRead()
+    {
+        _responseStatusCode = 500;
+        _responseContentType = "text/plain";
+        _responseBody = "order 37 is locked";
+
+        var message = await ErrorMessageOf(new Dictionary<string, string> { ["streamResponse"] = "true" });
+
+        message.Should().Be("HTTP 500 Internal Server Error: response body is a stream, not read");
+    }
+
+    [Fact]
+    public async Task Producer_Error_TextBody_IsDecodedWithTheCharsetOfTheResponse()
+    {
+        _responseStatusCode = 500;
+        _responseContentType = "text/plain; charset=iso-8859-1";
+        _responseBytes = Encoding.Latin1.GetBytes("Größe überschritten");
+
+        var message = await ErrorMessageOf();
+
+        message.Should().Be("HTTP 500 Internal Server Error: Größe überschritten");
+    }
+
+    [Fact]
+    public async Task Producer_Error_SecretInTheBody_IsMasked()
+    {
+        _responseStatusCode = 502;
+        _responseContentType = "text/plain";
+        _responseBody = "upstream https://partner.example/orders?token=s3cr3t-value&id=37 failed";
+
+        var message = await ErrorMessageOf();
+
+        message.Should().NotContain("s3cr3t-value");
+        message.Should().Contain("token=").And.Contain("id=37");
+    }
+
+    [Fact]
+    public async Task Producer_Error_SecretsInAJsonBody_AreMasked()
+    {
+        _responseStatusCode = 401;
+        _responseContentType = "application/json";
+        _responseBody = """{"error":"denied: key","token":"s3cr3t-1","user":{"password":"s3\"cr3t-2"},"items":[{"token":"s3cr3t-3"}]}""";
+
+        var message = await ErrorMessageOf();
+
+        message.Should().Be("HTTP 401 Unauthorized: "
+            + """{"error":"denied: key","token":"****","user":{"password":"****"},"items":[{"token":"****"}]}""");
+    }
+
+    [Fact]
+    public async Task Producer_Error_SecretAcrossTheCutOfTheBody_LeavesNoPartOfIt()
+    {
+        _responseStatusCode = 500;
+        _responseContentType = "application/json";
+        // The value starts before the 1000th character and ends after it.
+        _responseBody = "{\"note\":\"" + new string('a', 960) + "\",\"token\":\"" + new string('s', 200) + "\",\"id\":37}";
+
+        var message = await ErrorMessageOf();
+
+        message.Should().NotContain("ss");
+        message.Should().Contain("\"token\":\"****\"");
+    }
+
+    [Fact]
+    public async Task Producer_Error_SecretsInASoapFault_AreMasked()
+    {
+        _responseStatusCode = 500;
+        _responseContentType = "text/xml; charset=utf-8";
+        _responseBody = "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><s:Fault>"
+            + "<faultstring>login refused</faultstring><detail><w:Password w:Type=\"text\">s3cr3t-1</w:Password>"
+            + "<login user=\"svc\" token=\"s3cr3t-2\"/></detail></s:Fault></s:Body></s:Envelope>";
+
+        var message = await ErrorMessageOf();
+
+        message.Should().Be("HTTP 500 Internal Server Error: " + _responseBody
+            .Replace("s3cr3t-1", "****", StringComparison.Ordinal).Replace("s3cr3t-2", "****", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("{\"token\":\"", "\",\"url\":\"amqp://svc:", "@host\"}")]
+    [InlineData("{\"token\":\"", "\",\"password\":\"", "\"}")]
+    [InlineData("<a><token>", "</token><password>", "</password></a>")]
+    [InlineData("{\"token\":\"", "\",\"url\":\"amqp:\\/\\/svc:", "@host\"}")]
+    [InlineData("token=", " password='", "'")]
+    public async Task Producer_Error_SecretAcrossTheEndOfTheReadPart_LeavesNoPartOfIt(string first, string second, string last)
+    {
+        _responseStatusCode = 500;
+        _responseContentType = "text/plain";
+        // The first secret shrinks to the mask, so the text up to the end of the read part (4000 characters) is shown.
+        _responseBody = first + new string('x', 3900) + second + new string('z', 2000) + last + new string('-', 100_000);
+
+        var message = await ErrorMessageOf();
+
+        message.Should().NotContain("xx").And.NotContain("zz").And.NotContain("--");
+        message.Should().EndWith("...(cut)");
+    }
+
+    [Theory]
+    [InlineData("own-t0ken-1")]
+    [InlineData("${header.jwt}")]
+    public async Task Producer_Error_OwnTokenQuotedWithoutAName_IsMasked(string authToken)
+    {
+        _responseStatusCode = 401;
+        _responseContentType = "text/plain";
+        // Plain, across the cut of the message at 1000 characters, and across the end of the read part at 4000.
+        foreach (var before in new[] { "Invalid token ", new string('-', 995), "token=" + new string('x', 3982) + " key " })
+        {
+            _responseBody = before + "own-t0ken-1" + new string('.', 5000);
+
+            var message = await ErrorMessageOf(
+                new Dictionary<string, string> { ["authScheme"] = "Bearer", ["authToken"] = authToken, ["skipRequestHeaders"] = "true" },
+                new Dictionary<string, object?> { ["jwt"] = "own-t0ken-1" });
+
+            message.Should().NotContain("own", "the body began with {0}", before[..6]);
+            _lastRequestHeaders["Authorization"].Should().Be("Bearer own-t0ken-1");
+        }
+    }
+
+    [Fact]
+    public async Task Producer_Error_OwnBasicCredentialsQuotedWithoutAName_AreMasked()
+    {
+        var sent = Convert.ToBase64String(Encoding.ASCII.GetBytes("svc:own-p4ss"));
+        _responseStatusCode = 401;
+        _responseContentType = "text/plain";
+        _responseBody = $"refused: {sent}, that is svc and own-p4ss";
+
+        var message = await ErrorMessageOf(new Dictionary<string, string>
+        {
+            ["authScheme"] = "Basic", ["username"] = "svc", ["password"] = "own-p4ss",
+        });
+
+        message.Should().Be("HTTP 401 Unauthorized: refused: ****, that is svc and ****");
+    }
+
+    [Fact]
+    public void AFixedTokenOfTheOptions_IsMaskedInTheStatisticsOfTheEndpoint()
+    {
+        var endpoint = CreateEndpointWithPath("/api/fail");
+        endpoint.EndpointOptions.AuthToken = "own-t0ken-1"; // as a connection factory sets it
+
+        endpoint.RecordError(new InvalidOperationException("Invalid token own-t0ken-1"));
+
+        endpoint.LastErrorMessage.Should().Be("Invalid token ****");
     }
 
     [Fact]

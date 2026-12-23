@@ -37,7 +37,8 @@
 
   <!-- .NET runtime packages referenced directly. -->
   <ItemGroup>
-    <PackageVersion Include="System.IO.Pipelines" Version="10.0.13" />
+    <!-- 10.0.16: System.Text.Json 10.0.16 of the security baseline (GHSA-jhxf-6qff-p2jg) needs it. -->
+    <PackageVersion Include="System.IO.Pipelines" Version="10.0.16" />
     <PackageVersion Include="System.Text.Encoding.CodePages" Version="10.0.13" />
   </ItemGroup>
 
@@ -104,7 +105,7 @@
     <PackageVersion Include="StackExchange.Redis" Version="2.13.17" />
     <PackageVersion Include="Telegram.Bot" Version="22.10.3.3" />
     <PackageVersion Include="XPath2" Version="1.1.5" />
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <!--
@@ -152,11 +153,11 @@
 
   <!-- redb packages: the monorepo ProjectReferences, rewritten for the public repository. -->
   <ItemGroup>
-    <PackageVersion Include="redb.Core.Pro" Version="4.7.9" />
-    <PackageVersion Include="redb.MSSql" Version="4.7.9" />
-    <PackageVersion Include="redb.MSSql.Pro" Version="4.7.9" />
-    <PackageVersion Include="redb.Postgres" Version="4.7.9" />
-    <PackageVersion Include="redb.Postgres.Pro" Version="4.7.9" />
+    <PackageVersion Include="redb.Core.Pro" Version="4.7.10" />
+    <PackageVersion Include="redb.MSSql" Version="4.7.10" />
+    <PackageVersion Include="redb.MSSql.Pro" Version="4.7.10" />
+    <PackageVersion Include="redb.Postgres" Version="4.7.10" />
+    <PackageVersion Include="redb.Postgres.Pro" Version="4.7.10" />
   </ItemGroup>
 </Project>
 

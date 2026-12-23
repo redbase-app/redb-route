@@ -3,6 +3,19 @@
 What to check and change when moving to a new version. Each section lists the changes that need action;
 [CHANGELOG.md](CHANGELOG.md) has the full list of what changed.
 
+## 4.7.10
+
+### SignalR: a route error reaches the client as a general text
+
+A hub client that called a SignalR consumer whose route failed used to receive the exception text, which can carry SQL,
+paths and names of the inside. It now receives `The call '<method>' failed on the server.`; the full error is in the log
+of the route host. To keep the old behaviour, for a hub that only trusted clients call, set `detailedErrors=true` on the
+consumer. A text meant for the client goes through when the route throws a `HubException`, as in ASP.NET Core:
+
+```csharp
+.Process(ex => throw new HubException("Quota exceeded for today"))
+```
+
 ## 4.7.5
 
 ### An IBM MQ consumer with a backout threshold needs somewhere to put a poison message

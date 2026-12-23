@@ -278,7 +278,7 @@ public abstract class GenericFileConsumer<TOptions> : DrainableConsumer
             using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
                 (_endpoint.Component as ComponentBase)?.Context,
                 $"file read {_endpoint.Component.Scheme}", ActivityKind.Consumer,
-                "redb.system", _endpoint.Component.Scheme, _endpoint.Uri.NormalizedKey,
+                "redb.system", _endpoint.Component.Scheme, _endpoint.Uri.MaskedKey,
                 null, static (_, _) => null, operation: "read");
             IncrementInflight();
             try

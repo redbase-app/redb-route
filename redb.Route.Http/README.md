@@ -93,6 +93,14 @@ From("direct://proxy")
 
 > Most builder methods (Timeout, BasicAuth, AuthToken, MaxRedirects, Host, Port, MaxRequestBodySize, SslCert, ResponseCode) accept both constant values and `IExpression` for runtime resolution.
 
+## Streaming the request body
+
+`.StreamRequest()` (`streamRequest=true`) hands the route the request stream itself instead of its bytes. That request
+allows synchronous reads, so expressions (XPath, JsonPath), `Process` steps and beans can read the body; a synchronous
+read holds a pool thread while the body arrives. The XSD and JSON Schema checks, the claim check and the connectors
+read it asynchronously. A step that reads the body keeps its bytes as the body, so the next step still has it; for a
+large body put `.StreamCaching()` before a step that reads it synchronously.
+
 ## Schemes
 
 Both `http` and `https` schemes are supported. Use `Https.Get(...)` / `Https.Post(...)` for TLS endpoints.

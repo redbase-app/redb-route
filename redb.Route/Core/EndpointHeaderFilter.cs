@@ -20,7 +20,7 @@ public sealed class EndpointHeaderFilter
         // A failed resolution is not cached: a bean registered afterwards is found on the next attempt.
         _configured = new Lazy<IHeaderFilterStrategy?>(() => HeaderFilterStrategies.Resolve(
                 (endpoint.Component as ComponentBase)?.Context, reference,
-                $"{endpoint.Uri.Scheme} endpoint '{EndpointUri.Sanitize(endpoint.Uri.NormalizedKey)}'"),
+                $"{endpoint.Uri.Scheme} endpoint '{endpoint.Uri.MaskedKey}'"),
             LazyThreadSafetyMode.PublicationOnly);
     }
 

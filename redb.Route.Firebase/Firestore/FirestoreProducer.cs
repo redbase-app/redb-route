@@ -21,7 +21,7 @@ internal sealed class FirestoreProducer : ConnectableProducer
     protected override IEndpoint ProducerEndpoint => _endpoint;
 
     /// <inheritdoc />
-    protected override string ProducerName => _endpoint.Uri.NormalizedKey;
+    protected override string ProducerName => _endpoint.Uri.ToString();
 
     internal FirestoreProducer(FirestoreEndpoint endpoint, FirestoreEndpointOptions options)
     {
@@ -44,7 +44,7 @@ internal sealed class FirestoreProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"firestore {_options.Operation}", ActivityKind.Client,
             "db.system", "firestore",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _endpoint.CollectionPath,
             operation: _options.Operation.ToString());
 

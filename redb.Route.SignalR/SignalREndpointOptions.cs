@@ -45,6 +45,15 @@ public class SignalREndpointOptions : EndpointOptions
     /// </summary>
     public bool InOut { get; set; }
 
+    /// <summary>
+    /// Consumer: send the text of a route error to the calling client. Off by default: the client gets a general
+    /// text, because the exception text can carry SQL, paths or names of the inside, and the full error goes to the
+    /// log. A <see cref="Microsoft.AspNetCore.SignalR.HubException"/> thrown by the route always keeps its own text,
+    /// as in ASP.NET Core.
+    /// </summary>
+    [EndpointRole(EndpointRole.Consumer)]
+    public bool DetailedErrors { get; set; }
+
     // ── Bridge ──────────────────────────────────────────
 
     /// <summary>
@@ -81,6 +90,12 @@ public class SignalREndpointOptions : EndpointOptions
     /// Can be overridden per-exchange via signalR.Target header. Default: "All".
     /// </summary>
     public string TargetType { get; set; } = "All";
+
+    /// <summary>The targets a server-mode producer knows, for messages.</summary>
+    internal const string TargetTypes = "All, Group, User or Connection";
+
+    private static readonly HashSet<string> KnownTargetTypes =
+        new(StringComparer.OrdinalIgnoreCase) { "All", "Group", "User", "Connection" };
 
     /// <summary>Default group for server-mode producer. Overridden by signalR.Group header.</summary>
     public string? TargetGroup { get; set; }
@@ -152,5 +167,9 @@ public class SignalREndpointOptions : EndpointOptions
 
         if (MaxParallelInvocationsPerClient < 0)
             throw new ArgumentException("maxParallelInvocationsPerClient must be >= 0 (0 = SignalR default).");
+
+        // A computed target is checked when a message is sent.
+        if (!TargetType.Contains("${", StringComparison.Ordinal) && !KnownTargetTypes.Contains(TargetType))
+            throw new ArgumentException($"targetType '{TargetType}' is unknown; expected {TargetTypes}.");
     }
 }

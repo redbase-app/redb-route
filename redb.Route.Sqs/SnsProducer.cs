@@ -78,14 +78,14 @@ internal sealed class SnsProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_endpoint.TopicName} publish", ActivityKind.Producer,
             "messaging.system", "sns",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _endpoint.TopicName,
             operation: "publish");
 
         var request = new PublishRequest
         {
             TopicArn = _topicArn,
-            Message = AwsClientSupport.ResolveTextBody(exchange.In.Body),
+            Message = await AwsClientSupport.ReadTextBodyAsync(exchange, ct).ConfigureAwait(false),
             MessageAttributes = BuildAttributes(exchange, activity),
         };
 

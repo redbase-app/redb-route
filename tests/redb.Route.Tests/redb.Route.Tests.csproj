@@ -18,5 +18,9 @@
     <None Include="..\redb.Route.Tests.DataFormats\Fixtures\xmljson\ebms\**\*" Link="Fixtures\xsd\ebms\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/AsyncOnlyStream.cs" Link="Shared/AsyncOnlyStream.cs" />
+  </ItemGroup>
+
 </Project>
 

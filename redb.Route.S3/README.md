@@ -406,8 +406,7 @@ Uses `x-amz-if-none-match` — upload fails if the object key already exists.
 |---|---|---|---|
 | `serverSideEncryption` | enum | `None` | `None`, `Aes256`, `AwsKms`, `CustomerKey` |
 | `kmsKeyId` | string | `""` | KMS key ARN (required for `AwsKms`) |
-| `customerAlgorithm` | string | `""` | SSE-C algorithm |
-| `customerKeyId` | string | `""` | SSE-C key (base64) |
+| `customerKeyId` | string | `""` | SSE-C key (base64); masked in logs |
 | `customerKeyMD5` | string | `""` | SSE-C key MD5 (base64) |
 
 ### Presigned URLs

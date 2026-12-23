@@ -87,8 +87,8 @@ public abstract class EndpointBase<TOptions> : IEndpoint, IEndpointStatistics wh
     /// <inheritdoc />
     public virtual Task Stop(CancellationToken ct = default) => Task.CompletedTask;
 
-    /// <inheritdoc />
-    public override string ToString() => Uri.NormalizedKey;
+    /// <summary>The endpoint for messages and logs: <see cref="EndpointUri.MaskedKey"/>, never a lookup key.</summary>
+    public override string ToString() => Uri.MaskedKey;
 
     // ── IEndpointStatistics — read properties ──
 
@@ -375,32 +375,57 @@ public abstract class EndpointBase<TOptions> : IEndpoint, IEndpointStatistics wh
     }
 
     /// <summary>
-    /// <paramref name="text"/> as the endpoint statistics keep it: secret <c>key=value</c> pairs and URI passwords masked
-    /// (<see cref="EndpointUri.RedactSecrets"/>), and every value this endpoint knows to be secret masked wherever it
-    /// stands, plain or URL-escaped, such as a bot token in the path of a request URL. The secrets are the
-    /// <see cref="SensitiveAttribute"/> options of the endpoint and the URI parameters whose names are sensitive.
+    /// <paramref name="text"/> as the endpoint statistics keep it: secret <c>key=value</c> and JSON pairs
+    /// and URI passwords masked (<see cref="EndpointUri.RedactSecrets"/>), and every value this endpoint knows to be secret
+    /// masked wherever it stands, plain or URL-escaped, such as a bot token in the path of a request URL. The secrets are
+    /// the <see cref="SensitiveAttribute"/> options of the endpoint and the URI parameters whose names are sensitive.
     /// </summary>
-    internal string Masked(string? text)
+    internal string Masked(string? text) => WithoutValues(EndpointUri.RedactSecrets(text), SecretValues());
+
+    /// <summary>
+    /// <see cref="Masked"/> for the text of a message body (<see cref="EndpointUri.RedactBody"/>), with one more secret:
+    /// <paramref name="sentCredential"/>, what the request carried, which the options of the endpoint may hold only as an
+    /// expression. For a first part of the body (<paramref name="isWhole"/> is <c>false</c>) the beginning of a secret at
+    /// the very end is dropped, since the rest of it is not there to be recognized by.
+    /// </summary>
+    internal string MaskedBody(string text, bool isWhole, string? sentCredential)
     {
-        var masked = EndpointUri.RedactSecrets(text);
-        if (masked.Length == 0)
+        var secrets = sentCredential is null ? SecretValues() : SecretForms(SecretValues().Append(sentCredential));
+        var masked = WithoutValues(EndpointUri.RedactBody(text, isWhole), secrets);
+        if (isWhole)
             return masked;
-        foreach (var secret in _secretValues ??= SecretValues())
-            masked = masked.Replace(secret, EndpointUri.Redacted, StringComparison.Ordinal);
-        return masked;
+        var tail = secrets.Select(secret => BeginningAtTheEnd(masked, secret)).DefaultIfEmpty().Max();
+        return masked[..^tail];
     }
 
-    private string[] SecretValues()
+    private static string WithoutValues(string text, string[] secrets)
     {
-        var values = Options.SensitiveValues()
-            .Concat(Uri.RawParameters.Where(p => EndpointUri.IsSensitiveKey(p.Key)).Select(p => p.Value))
-            .Where(v => v.Length >= MinSecretLength);
-        return values
-            .SelectMany(v => new[] { v, System.Uri.EscapeDataString(v) })
-            .Distinct(StringComparer.Ordinal)
-            .OrderByDescending(v => v.Length)
-            .ToArray();
+        if (text.Length == 0)
+            return text;
+        foreach (var secret in secrets)
+            text = text.Replace(secret, EndpointUri.Redacted, StringComparison.Ordinal);
+        return text;
     }
+
+    // How many characters at the end of the text are the beginning of the secret.
+    private static int BeginningAtTheEnd(string text, string secret)
+    {
+        var length = Math.Min(text.Length, secret.Length - 1);
+        while (length > 0 && !text.AsSpan(text.Length - length).SequenceEqual(secret.AsSpan(0, length)))
+            length--;
+        return length;
+    }
+
+    private string[] SecretValues() => _secretValues ??= SecretForms(Options.SensitiveValues()
+        .Concat(Uri.RawParameters.Where(p => EndpointUri.IsSensitiveKey(p.Key)).Select(p => p.Value)));
+
+    // Each secret as it is and URL-escaped, the longest first.
+    private static string[] SecretForms(IEnumerable<string> values) => values
+        .Where(v => v.Length >= MinSecretLength)
+        .SelectMany(v => new[] { v, System.Uri.EscapeDataString(v) })
+        .Distinct(StringComparer.Ordinal)
+        .OrderByDescending(v => v.Length)
+        .ToArray();
 
     // ── Utility ──
 

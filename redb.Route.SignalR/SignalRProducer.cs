@@ -82,7 +82,7 @@ public class SignalRProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"signalr {_options.Mode} {_options.Method}", ActivityKind.Producer,
             "messaging.system", "signalr",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _endpoint.HubPath,
             operation: _options.Mode.ToString());
 
@@ -260,14 +260,25 @@ public class SignalRProducer : ConnectableProducer
         var connectionId = ResolveHeaderString(exchange, SignalRHeaders.TargetConnection);
         var userId = ResolveHeaderString(exchange, SignalRHeaders.TargetUser);
 
+        // A target that cannot be resolved is refused: falling back to every client would hand a message meant for one
+        // recipient to all of them.
         return targetType.ToUpperInvariant() switch
         {
-            "GROUP" when group is not null => _hubContext!.Clients.Group(group),
-            "USER" when userId is not null => _hubContext!.Clients.User(userId),
-            "CONNECTION" when connectionId is not null => _hubContext!.Clients.Client(connectionId),
-            _ => _hubContext!.Clients.All
+            "ALL" => _hubContext!.Clients.All,
+            "GROUP" => _hubContext!.Clients.Group(group ?? throw MissingTarget(targetType,
+                $"the header {SignalRHeaders.Group} or the option targetGroup")),
+            "USER" => _hubContext!.Clients.User(userId ?? throw MissingTarget(targetType,
+                $"the header {SignalRHeaders.TargetUser}")),
+            "CONNECTION" => _hubContext!.Clients.Client(connectionId ?? throw MissingTarget(targetType,
+                $"the header {SignalRHeaders.TargetConnection}")),
+            _ => throw new InvalidOperationException(
+                $"SignalR server-mode producer: unknown target '{targetType}'; expected {SignalREndpointOptions.TargetTypes}. " +
+                "The message was not sent.")
         };
     }
+
+    private static InvalidOperationException MissingTarget(string targetType, string missing) =>
+        new($"SignalR server-mode producer: target '{targetType}' needs {missing}. The message was not sent.");
 
     // ── Helpers ──────────────────────────────────────────────────────
 

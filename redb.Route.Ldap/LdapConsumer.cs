@@ -108,7 +108,7 @@ internal sealed class LdapConsumer : DrainableConsumer
         using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
             (_endpoint.Component as ComponentBase)?.Context,
             $"ldap {_endpoint.BaseDn} receive", ActivityKind.Consumer, "network.protocol.name", "ldap",
-            _endpoint.Uri.NormalizedKey, null, static (_, _) => null, operation: "receive");
+            _endpoint.Uri.MaskedKey, null, static (_, _) => null, operation: "receive");
         await ProcessWithTracking(exchange, span, ct).ConfigureAwait(false);
     }
 

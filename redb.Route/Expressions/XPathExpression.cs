@@ -16,8 +16,10 @@ namespace redb.Route.Expressions;
 /// </summary>
 /// <remarks>
 /// Extracts data from an XML document using W3C XPath 1.0 expressions.
-/// Supports <see cref="XDocument"/>, <see cref="XElement"/>, string XML, and POCO bodies
-/// (auto-serialized to XML). Optionally accepts an <see cref="IXmlNamespaceResolver"/>
+/// Supports <see cref="XDocument"/>, <see cref="XElement"/>, string XML, bytes and streams (in the encoding their
+/// byte order mark or declaration names), and POCO bodies
+/// (auto-serialized to XML). A body stream that cannot seek is read into memory once and its bytes become the body,
+/// so the next step still has the document; put <c>.StreamCaching()</c> first for a large one. Optionally accepts an <see cref="IXmlNamespaceResolver"/>
 /// for querying namespace-qualified documents.
 /// </remarks>
 public class XPathExpression : Expression, IPredicateExpression
@@ -321,8 +323,40 @@ public class XPathExpression : Expression, IPredicateExpression
             return SafeXml.Parse(s);
         }
 
+        // The bytes of a file: the reader takes the encoding from the byte order mark or the declaration.
+        if (body is byte[] bytes)
+        {
+            if (bytes.Length == 0)
+                throw new InvalidOperationException("Exchange body is an empty byte array. Cannot evaluate XPath expression.");
+            return SafeXml.Load(bytes);
+        }
+
+        if (body is Stream stream)
+            return LoadStream(stream);
+
         // POCO → serialize to XML via XmlSerializer
         return SerializeToXDocument(body);
+    }
+
+    /// <summary>
+    /// A stream that can seek is read from where it stands and left there, so a second expression on the same exchange
+    /// sees the same document. A body that cannot seek arrives here as its bytes (<see cref="redb.Route.Core.ForwardOnlyBody"/>);
+    /// one from elsewhere that cannot is read to its end.
+    /// </summary>
+    private static XDocument LoadStream(Stream stream)
+    {
+        if (!stream.CanSeek)
+            return SafeXml.Load(stream);
+
+        var position = stream.Position;
+        try
+        {
+            return SafeXml.Load(stream);
+        }
+        finally
+        {
+            stream.Position = position;
+        }
     }
 
     private static XDocument SerializeToXDocument(object body)

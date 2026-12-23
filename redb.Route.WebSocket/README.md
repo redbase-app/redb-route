@@ -55,11 +55,25 @@ From(Ws.Listen("0.0.0.0:8443/secure")
 
 | Category | Methods |
 |----------|---------|
-| **Server** | `Ws.Listen(hostPortPath)`, `.MaxConnections()`, `.InOut()` |
+| **Server** | `Ws.Listen(hostPortPath)`, `.MaxConnections()`, `.SendTimeout()`, `.InOut()` |
 | **Client** | `Ws.Connect(hostPortPath)`, `.ConnectTimeout()`, `.Reconnect(interval, max)` |
-| **Framing** | `.Binary()`, `.Encoding()`, `.SubProtocol()` |
+| **Framing** | `.Binary()`, `.Encoding()`, `.SubProtocol()`, `.MaxMessageSize()` |
 | **Socket** | `.ReceiveBufferSize()`, `.SendBufferSize()`, `.KeepAliveInterval()` |
 | **TLS** | `.Ssl()`, `.SslCertPath()`, `.SslCertPassword()`, `.TrustAllCertificates()` |
+
+## Message size
+
+A message, all its frames together, is limited by `maxMessageSize`: 32 MB by default, `0` for no limit. The limit
+holds for the messages a consumer reads and for the reply a producer reads with `inOut`. A larger message closes the
+connection with status 1009 (message too big) and a Warning that names the option; a producer fails the send with
+`WsMessageLimitException` and opens a new connection on the next one.
+
+## Slow clients
+
+On the server side one message to a client, a push of a `mode=Server` producer or an `inOut` reply, may take
+`sendTimeout` milliseconds: 30000 by default, `0` for no limit. A client that does not take it in time is
+disconnected with a Warning, so a stalled client never holds up the others. A broadcast sends to up to 16 clients at
+the same time.
 
 ## One port for REST and WebSocket
 

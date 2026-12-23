@@ -169,7 +169,7 @@ internal sealed class As4Consumer : IConsumer
         // The Consumer span on the core contract: the host's request span when the application traces ASP.NET Core, else the
         // sender's traceparent, else a root; the sender's baggage is put back; EnableTelemetry=false opens nothing.
         using var span = RouteTelemetryExtensions.StartConsumerSpan(
-            _endpoint.Context, $"{Path} receive", ActivityKind.Consumer, "messaging.system", "as4", _endpoint.Uri.NormalizedKey,
+            _endpoint.Context, $"{Path} receive", ActivityKind.Consumer, "messaging.system", "as4", _endpoint.Uri.MaskedKey,
             http.Request.Headers, static (headers, name) => headers.TryGetValue(name, out var value) ? value.ToString() : null,
             InboundParent.HostRequest, destination: Path, operation: "receive");
         var activity = span.Activity;

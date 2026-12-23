@@ -135,7 +135,7 @@ public class GrpcProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             "grpc.invoke", ActivityKind.Client,
             "rpc.system", "grpc",
-            _endpoint.Uri.NormalizedKey);
+            _endpoint.Uri.MaskedKey);
 
         var request = BuildRequest(exchange);
 

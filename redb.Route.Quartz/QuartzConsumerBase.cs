@@ -92,6 +92,9 @@ public abstract class QuartzConsumerBase : IConsumer
     /// <summary>Gets the endpoint URI string used as job/trigger group key.</summary>
     protected string EndpointUriKey => _endpoint.Uri.NormalizedKey;
 
+    /// <summary>The endpoint URI for messages and logs: <see cref="EndpointUri.MaskedKey"/>.</summary>
+    protected string EndpointUriMasked => _endpoint.Uri.MaskedKey;
+
     /// <summary>
     /// Builds the Quartz trigger for this consumer. Called once during <see cref="Start"/>.
     /// </summary>
@@ -136,8 +139,8 @@ public abstract class QuartzConsumerBase : IConsumer
         {
             _registryKey = null;
             throw new InvalidOperationException(
-                $"Quartz job '{jobKey}' of {EndpointUri.Sanitize(EndpointUriKey)} (context '{routeContext.ContextId}') is " +
-                $"already scheduled by {EndpointUri.Sanitize(owner.EndpointUriKey)} (context '{owner.ContextId}') on the " +
+                $"Quartz job '{jobKey}' of {EndpointUriMasked} (context '{routeContext.ContextId}') is " +
+                $"already scheduled by {owner.EndpointUriMasked} (context '{owner.ContextId}') on the " +
                 $"same scheduler. One job key, one schedule: give it its own name (another path, or jobName=/groupName=).");
         }
 
@@ -203,16 +206,45 @@ public abstract class QuartzConsumerBase : IConsumer
     /// <inheritdoc />
     public async Task Stop(CancellationToken ct = default)
     {
-        // Unregister first: a fire from now on finds no consumer on this node
-        if (_registryKey is not null)
+        if (_scheduler == null || _scheduler.IsShutdown)
         {
-            QuartzConsumerRegistry.Unregister(_registryKey, this);
-            _registryKey = null;
+            LeaveRegistry();
+            return;
         }
 
-        if (_scheduler == null || _scheduler.IsShutdown)
-            return;
+        // The consumer leaves the registry only after the trigger is paused or removed below: a fire in between would
+        // find no consumer, take the job for an orphan and remove the job and the trigger the stop is about to keep.
+        try
+        {
+            await SettleTriggerAtStop(_scheduler, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            LeaveRegistry();
+        }
 
+        // Drain in-flight jobs
+        var logger = (_endpoint.Component as ComponentBase)?.Logger;
+        await DrainAwaiter.WaitAsync(
+            () => Volatile.Read(ref _inflightCount),
+            DrainTimeout, ct, logger, GetType().Name).ConfigureAwait(false);
+
+        // Cancel any still-running processing
+        _processingCts?.Cancel();
+        _processingCts?.Dispose();
+        _processingCts = null;
+    }
+
+    private void LeaveRegistry()
+    {
+        if (_registryKey is null) return;
+        QuartzConsumerRegistry.Unregister(_registryKey, this);
+        _registryKey = null;
+    }
+
+    /// <summary>What the stop does to the job and its trigger: keeps, pauses or removes them by the endpoint's options.</summary>
+    private async Task SettleTriggerAtStop(IScheduler scheduler, CancellationToken ct)
+    {
         var effectiveJobName = _prefixJobNameWithEndpointId
             ? $"{EndpointUriKey}-{_jobName}"
             : _jobName;
@@ -228,40 +260,29 @@ public abstract class QuartzConsumerBase : IConsumer
         else if (_pauseJob)
         {
             // Pause instead of delete — trigger stays in scheduler for reuse
-            if (await _scheduler.CheckExists(triggerKey, ct).ConfigureAwait(false))
+            if (await scheduler.CheckExists(triggerKey, ct).ConfigureAwait(false))
             {
-                await _scheduler.PauseTrigger(triggerKey, ct).ConfigureAwait(false);
+                await scheduler.PauseTrigger(triggerKey, ct).ConfigureAwait(false);
             }
         }
         else if (_deleteJob)
         {
             // Unschedule trigger
-            if (await _scheduler.CheckExists(triggerKey, ct).ConfigureAwait(false))
+            if (await scheduler.CheckExists(triggerKey, ct).ConfigureAwait(false))
             {
-                await _scheduler.UnscheduleJob(triggerKey, ct).ConfigureAwait(false);
+                await scheduler.UnscheduleJob(triggerKey, ct).ConfigureAwait(false);
             }
 
             // Delete job only if no more triggers reference it and not durable
-            if (!_durableJob && await _scheduler.CheckExists(jobKey, ct).ConfigureAwait(false))
+            if (!_durableJob && await scheduler.CheckExists(jobKey, ct).ConfigureAwait(false))
             {
-                var triggers = await _scheduler.GetTriggersOfJob(jobKey, ct).ConfigureAwait(false);
+                var triggers = await scheduler.GetTriggersOfJob(jobKey, ct).ConfigureAwait(false);
                 if (triggers.Count == 0)
                 {
-                    await _scheduler.DeleteJob(jobKey, ct).ConfigureAwait(false);
+                    await scheduler.DeleteJob(jobKey, ct).ConfigureAwait(false);
                 }
             }
         }
-
-        // Drain in-flight jobs
-        var logger = (_endpoint.Component as ComponentBase)?.Logger;
-        await DrainAwaiter.WaitAsync(
-            () => Volatile.Read(ref _inflightCount),
-            DrainTimeout, ct, logger, GetType().Name).ConfigureAwait(false);
-
-        // Cancel any still-running processing
-        _processingCts?.Cancel();
-        _processingCts?.Dispose();
-        _processingCts = null;
     }
 
     /// <summary>Context id of the route this consumer serves, for the collision message of another claimant.</summary>
@@ -277,7 +298,7 @@ public abstract class QuartzConsumerBase : IConsumer
         {
             logger.LogWarning("{Endpoint}: deleteJob / pauseJob do not apply to a persistent job store — stopping a route on one node does " +
                 "not delete or pause the schedule the store shares. Pause or remove it explicitly.",
-                EndpointUri.Sanitize(EndpointUriKey));
+                EndpointUriMasked);
         }
 
         // A clustered store already fires a job on one node of the cluster; a leader-only route policy on top keeps the
@@ -314,7 +335,7 @@ public abstract class QuartzConsumerBase : IConsumer
             using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
                 (_endpoint.Component as ComponentBase)?.Context,
                 $"{_endpoint.Component.Scheme} receive", ActivityKind.Consumer, "redb.system", _endpoint.Component.Scheme,
-                _endpoint.Uri.NormalizedKey, null, static (_, _) => null, operation: "receive");
+                _endpoint.Uri.MaskedKey, null, static (_, _) => null, operation: "receive");
             try
             {
                 await _processor.Process(exchange, processingCt).ConfigureAwait(false);

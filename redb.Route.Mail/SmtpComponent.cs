@@ -105,7 +105,7 @@ public class SmtpProducer : IProducer
 
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
-            $"{_endpoint.Host} send", ActivityKind.Producer, "messaging.system", "smtp", _endpoint.Uri.NormalizedKey,
+            $"{_endpoint.Host} send", ActivityKind.Producer, "messaging.system", "smtp", _endpoint.Uri.MaskedKey,
             destination: _endpoint.Host, operation: "send");
 
         try

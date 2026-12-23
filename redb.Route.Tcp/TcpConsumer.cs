@@ -34,6 +34,7 @@ public sealed class TcpConsumer : IConsumer
     private readonly ConcurrentDictionary<string, Task> _clientTasks = new();
     private readonly SemaphoreSlim? _connectionSemaphore;
     private readonly InflightDrainGuard _drain = new();
+    private readonly TcpLogThrottle _acceptFailures = new(LogIntervalMs);
     private X509Certificate2? _serverCertificate;
 
     private ILogger? _logger;
@@ -222,15 +223,61 @@ public sealed class TcpConsumer : IConsumer
             catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
             catch (SocketException) when (ct.IsCancellationRequested) { break; }
+            catch (SocketException ex) when (ex.SocketErrorCode is SocketError.ConnectionReset or SocketError.ConnectionAborted)
+            {
+                // The client reset its connection before it was taken: its own business, the next one is accepted.
+                _logger?.LogDebug("TCP consumer {Host}:{Port}: a connection was reset before it was accepted",
+                    _options.Host, _options.Port);
+                continue;
+            }
+            catch (Exception ex)
+            {
+                // Out of descriptors or memory, a network fault: the loop goes on after a short pause, so the server
+                // keeps accepting once the cause passes and does not spin meanwhile.
+                if (_acceptFailures.Take(out var failures))
+                    _logger?.LogWarning(ex, "TCP consumer {Host}:{Port}: {Count} accept(s) failed; accepting goes on",
+                        _options.Host, _options.Port, failures);
+                try { await Task.Delay(AcceptRetryDelayMs, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+                continue;
+            }
 
+            AdmitClient(client, ct);
+        }
+    }
+
+    /// <summary>How often failed accepts are logged, at most.</summary>
+    private const long LogIntervalMs = 10_000;
+
+    /// <summary>Pause after a failed accept, so a lasting cause (no descriptors left) does not spin the loop.</summary>
+    private const int AcceptRetryDelayMs = 200;
+
+    /// <summary>
+    /// Takes an accepted connection into service, or closes it. Whatever one client's socket throws stays with that
+    /// client: the accept loop goes on.
+    /// </summary>
+    private void AdmitClient(TcpClient client, CancellationToken ct)
+    {
+        string? connectionId = null;
+        try
+        {
             ConfigureClient(client);
-            var connectionId = Guid.NewGuid().ToString("N");
+            connectionId = Guid.NewGuid().ToString("N");
             _clients[connectionId] = client;
 
             // Handle each client in a tracked task
-            var task = HandleClientAsync(client, connectionId, ct);
-            _clientTasks[connectionId] = task;
-            _ = task.ContinueWith(_ => _clientTasks.TryRemove(connectionId, out _), TaskContinuationOptions.ExecuteSynchronously);
+            var id = connectionId;
+            var task = HandleClientAsync(client, id, ct);
+            _clientTasks[id] = task;
+            _ = task.ContinueWith(_ => _clientTasks.TryRemove(id, out _), TaskContinuationOptions.ExecuteSynchronously);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogDebug(ex, "TCP consumer {Host}:{Port}: an accepted connection failed before it was served",
+                _options.Host, _options.Port);
+            if (connectionId is not null)
+                _clients.TryRemove(connectionId, out _);
+            client.Dispose();
         }
     }
 
@@ -250,6 +297,7 @@ public sealed class TcpConsumer : IConsumer
                 stream = sslStream;
             }
 
+            var lines = TcpCodec.LineReaderFor(stream, _options);
             var remoteEp = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
             var localEp = client.Client.LocalEndPoint?.ToString() ?? "unknown";
 
@@ -259,8 +307,14 @@ public sealed class TcpConsumer : IConsumer
                 try
                 {
                     data = await TcpCodec.ReadMessageAsync(
-                        stream, _options.Framing, _options.Delimiter, _options.ReadChunkSize, ct)
+                        stream, lines, _options, ct)
                         .ConfigureAwait(false);
+                }
+                catch (TcpFrameLimitException limit)
+                {
+                    _logger?.LogWarning("TCP consumer {Host}:{Port} closed the connection from {RemoteEndpoint}: {Reason}",
+                        _options.Host, _options.Port, remoteEp, limit.Message);
+                    break;
                 }
                 catch (OperationCanceledException) { break; }
                 catch (IOException) { break; }
@@ -273,7 +327,7 @@ public sealed class TcpConsumer : IConsumer
                 using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
                     (_endpoint.Component as ComponentBase)?.Context,
                     $"tcp {_options.Host}:{_options.Port} receive", ActivityKind.Consumer, "network.transport", "tcp",
-                    _endpoint.Uri.NormalizedKey, null, static (_, _) => null, operation: "receive");
+                    _endpoint.Uri.MaskedKey, null, static (_, _) => null, operation: "receive");
                 _drain.Increment();
                 try
                 {

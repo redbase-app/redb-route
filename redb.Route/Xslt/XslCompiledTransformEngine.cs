@@ -86,7 +86,9 @@ public sealed class XslCompiledTransformEngine : IXsltEngine
             }
             default: // String
             {
-                using var sw = new StringWriter();
+                // The declaration names the writer's encoding. A plain StringWriter says utf-16, while a producer
+                // writes the string as UTF-8; the declaration names UTF-8 so the bytes it is written in match it.
+                using var sw = new Utf8StringWriter();
                 _compiled.Transform(input, args, sw);
                 return sw.ToString();
             }
@@ -105,4 +107,12 @@ public sealed class XslCompiledTransformEngine : IXsltEngine
             $"XSLT input body type '{body?.GetType().Name ?? "null"}' is not supported. " +
             "Provide XML as string, byte[], Stream, XmlReader, XDocument/XElement, or IXPathNavigable."),
     };
+
+    /// <summary>A string writer whose declared encoding is UTF-8, the encoding producers write text in.</summary>
+    private sealed class Utf8StringWriter : StringWriter
+    {
+        public Utf8StringWriter() : base(System.Globalization.CultureInfo.InvariantCulture) { }
+
+        public override System.Text.Encoding Encoding { get; } = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    }
 }

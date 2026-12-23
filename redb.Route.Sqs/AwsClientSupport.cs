@@ -2,6 +2,8 @@ using System.Text;
 using System.Text.Json;
 using Amazon;
 using Amazon.Runtime;
+using redb.Route.Abstractions;
+using redb.Route.Core;
 
 namespace redb.Route.Sqs;
 
@@ -106,6 +108,13 @@ internal static class AwsClientSupport
         if (SqsHeaders.IsSqsHeader(key) || SnsHeaders.IsSnsHeader(key))
             return null;
         return key;
+    }
+
+    /// <summary>The text payload of the body, a forward-only stream read asynchronously first.</summary>
+    public static async Task<string> ReadTextBodyAsync(IExchange exchange, CancellationToken ct)
+    {
+        await ForwardOnlyBody.BufferAsync(exchange, ct).ConfigureAwait(false);
+        return ResolveTextBody(exchange.In.Body);
     }
 
     /// <summary>

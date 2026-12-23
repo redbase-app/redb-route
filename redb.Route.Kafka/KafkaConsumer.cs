@@ -501,7 +501,7 @@ public sealed class KafkaConsumer : DrainableConsumer
         var span = RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{topic} receive", ActivityKind.Consumer,
-            "messaging.system", "kafka", _endpoint.Uri.NormalizedKey,
+            "messaging.system", "kafka", _endpoint.Uri.MaskedKey,
             carrier, ReadTraceHeader,
             destination: topic, operation: "receive", links: links);
         span.Activity?.SetTag("messaging.kafka.consumer.group", _options.GroupId);

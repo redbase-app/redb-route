@@ -60,7 +60,7 @@ public sealed class RedisProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"redis {_endpoint.OperationType}", ActivityKind.Client,
             "db.system", "redis",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _endpoint.Resource,
             operation: _endpoint.OperationType.ToString());
 

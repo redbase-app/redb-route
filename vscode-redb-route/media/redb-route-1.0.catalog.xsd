@@ -5659,6 +5659,7 @@
     <xs:attribute name="bridge" type="xs:boolean" />
     <xs:attribute name="connectionFactory" type="xs:string" />
     <xs:attribute name="defaultGroup" type="xs:string" />
+    <xs:attribute name="detailedErrors" type="xs:boolean" />
     <xs:attribute name="host" type="xs:string" />
     <xs:attribute name="inOut" type="xs:boolean" />
     <xs:attribute name="maxConnections" type="xs:int" />
@@ -6253,6 +6254,8 @@
     <xs:attribute name="keepAlive" type="xs:boolean" />
     <xs:attribute name="lengthPrefixed" type="xs:boolean" />
     <xs:attribute name="maxConnections" type="xs:int" />
+    <xs:attribute name="maxFrameSize" type="xs:int" />
+    <xs:attribute name="maxLineLength" type="xs:int" />
     <xs:attribute name="maxReconnectAttempts" type="xs:int" />
     <xs:attribute name="noDelay" type="xs:boolean" />
     <xs:attribute name="port" type="xs:int" />
@@ -6303,6 +6306,8 @@
     <xs:attribute name="keepAlive" type="xs:boolean" />
     <xs:attribute name="lengthPrefixed" type="xs:boolean" />
     <xs:attribute name="maxConnections" type="xs:int" />
+    <xs:attribute name="maxFrameSize" type="xs:int" />
+    <xs:attribute name="maxLineLength" type="xs:int" />
     <xs:attribute name="maxReconnectAttempts" type="xs:int" />
     <xs:attribute name="noDelay" type="xs:boolean" />
     <xs:attribute name="port" type="xs:int" />
@@ -6689,6 +6694,7 @@
     <xs:attribute name="inOut" type="xs:boolean" />
     <xs:attribute name="keepAliveInterval" type="xs:int" />
     <xs:attribute name="maxConnections" type="xs:int" />
+    <xs:attribute name="maxMessageSize" type="xs:int" />
     <xs:attribute name="maxReconnectAttempts" type="xs:int" />
     <xs:attribute name="messageType">
       <xs:simpleType>
@@ -6730,6 +6736,7 @@
     <xs:attribute name="reconnectInterval" type="xs:int" />
     <xs:attribute name="reconnectTimeout" type="xs:int" />
     <xs:attribute name="sendBufferSize" type="xs:int" />
+    <xs:attribute name="sendTimeout" type="xs:int" />
     <xs:attribute name="ssl" type="xs:boolean" />
     <xs:attribute name="sslCertPassword" type="xs:string" />
     <xs:attribute name="sslCertPath" type="xs:string" />
@@ -6749,6 +6756,7 @@
     <xs:attribute name="inOut" type="xs:boolean" />
     <xs:attribute name="keepAliveInterval" type="xs:int" />
     <xs:attribute name="maxConnections" type="xs:int" />
+    <xs:attribute name="maxMessageSize" type="xs:int" />
     <xs:attribute name="maxReconnectAttempts" type="xs:int" />
     <xs:attribute name="messageType">
       <xs:simpleType>
@@ -6790,6 +6798,7 @@
     <xs:attribute name="reconnectInterval" type="xs:int" />
     <xs:attribute name="reconnectTimeout" type="xs:int" />
     <xs:attribute name="sendBufferSize" type="xs:int" />
+    <xs:attribute name="sendTimeout" type="xs:int" />
     <xs:attribute name="ssl" type="xs:boolean" />
     <xs:attribute name="sslCertPassword" type="xs:string" />
     <xs:attribute name="sslCertPath" type="xs:string" />
@@ -6809,6 +6818,7 @@
     <xs:attribute name="inOut" type="xs:boolean" />
     <xs:attribute name="keepAliveInterval" type="xs:int" />
     <xs:attribute name="maxConnections" type="xs:int" />
+    <xs:attribute name="maxMessageSize" type="xs:int" />
     <xs:attribute name="maxReconnectAttempts" type="xs:int" />
     <xs:attribute name="messageType">
       <xs:simpleType>
@@ -6850,6 +6860,7 @@
     <xs:attribute name="reconnectInterval" type="xs:int" />
     <xs:attribute name="reconnectTimeout" type="xs:int" />
     <xs:attribute name="sendBufferSize" type="xs:int" />
+    <xs:attribute name="sendTimeout" type="xs:int" />
     <xs:attribute name="ssl" type="xs:boolean" />
     <xs:attribute name="sslCertPassword" type="xs:string" />
     <xs:attribute name="sslCertPath" type="xs:string" />
@@ -6869,6 +6880,7 @@
     <xs:attribute name="inOut" type="xs:boolean" />
     <xs:attribute name="keepAliveInterval" type="xs:int" />
     <xs:attribute name="maxConnections" type="xs:int" />
+    <xs:attribute name="maxMessageSize" type="xs:int" />
     <xs:attribute name="maxReconnectAttempts" type="xs:int" />
     <xs:attribute name="messageType">
       <xs:simpleType>
@@ -6910,6 +6922,7 @@
     <xs:attribute name="reconnectInterval" type="xs:int" />
     <xs:attribute name="reconnectTimeout" type="xs:int" />
     <xs:attribute name="sendBufferSize" type="xs:int" />
+    <xs:attribute name="sendTimeout" type="xs:int" />
     <xs:attribute name="ssl" type="xs:boolean" />
     <xs:attribute name="sslCertPassword" type="xs:string" />
     <xs:attribute name="sslCertPath" type="xs:string" />

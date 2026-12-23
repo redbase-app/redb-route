@@ -24,6 +24,16 @@ public class WsEndpointOptions : EndpointOptions
     /// <summary>Text encoding name. Default: utf-8.</summary>
     public string Encoding { get; set; } = "utf-8";
 
+    /// <summary>The default of <see cref="MaxMessageSize"/>: 32 MB.</summary>
+    public const int DefaultMaxMessageSize = 32 * 1024 * 1024;
+
+    /// <summary>
+    /// The largest message in bytes, all its frames together, for the consumer's reads and for the reply a producer
+    /// reads. A larger one closes the connection with status 1009 (message too big), and the log line names this
+    /// option. Default 32 MB; 0 removes the limit.
+    /// </summary>
+    public int MaxMessageSize { get; set; } = DefaultMaxMessageSize;
+
     // ── Protocol ────────────────────────────────────────
 
     /// <summary>
@@ -77,6 +87,13 @@ public class WsEndpointOptions : EndpointOptions
 
     /// <summary>Maximum concurrent WebSocket connections. 0 = unlimited. Default: 0.</summary>
     public int MaxConnections { get; set; }
+
+    /// <summary>
+    /// Server side: how long one message to a client may take, in milliseconds, for a push of a server-mode producer
+    /// and for an inOut reply alike. A client that does not take it in time is disconnected, with a Warning, so one
+    /// stalled client never holds the others up. Default 30000; 0 waits without a limit.
+    /// </summary>
+    public int SendTimeout { get; set; } = 30_000;
 
     /// <summary>
     /// If true, the consumer returns the exchange Out body as a WebSocket response frame (InOut pattern).
@@ -140,6 +157,12 @@ public class WsEndpointOptions : EndpointOptions
 
         if (MaxConnections < 0)
             throw new ArgumentException("MaxConnections must be >= 0.");
+
+        if (MaxMessageSize < 0)
+            throw new ArgumentException("maxMessageSize must be >= 0 (0: no limit).");
+
+        if (SendTimeout < 0)
+            throw new ArgumentException("sendTimeout must be >= 0 (0: no limit).");
 
         // Without this the mistake surfaces as a bare framework ArgumentException from the
         // consumer's constructor, with no hint which option or which endpoint is at fault.

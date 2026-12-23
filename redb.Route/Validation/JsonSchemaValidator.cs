@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Json.Schema;
 using redb.Route.Abstractions;
+using redb.Route.Core;
 
 namespace redb.Route.Validation;
 
@@ -8,8 +9,11 @@ namespace redb.Route.Validation;
 /// Validates JSON message bodies against a JSON Schema (draft 2020-12 and earlier).
 /// Uses the <c>JsonSchema.Net</c> library internally.
 /// <para>
-/// The validator extracts the body as a string and parses it, or takes a <see cref="JsonDocument"/>
-/// / <see cref="JsonElement"/> body directly.
+/// The validator parses a string, a <see cref="T:byte[]"/> or a <see cref="Stream"/> body (UTF-8, or UTF-16 / UTF-32
+/// by the byte order mark), takes a <see cref="JsonDocument"/> / <see cref="JsonElement"/> body directly, and
+/// serializes any other object. A seekable stream is left where it was; a body stream that cannot seek is read into
+/// memory once and its bytes become the body, so the next step still has the document; put <c>.StreamCaching()</c>
+/// first for a large one.
 /// </para>
 /// </summary>
 public sealed class JsonSchemaValidator : IMessageValidator
@@ -36,13 +40,26 @@ public sealed class JsonSchemaValidator : IMessageValidator
     {
     }
 
+    /// <summary>
+    /// Reads a body stream that cannot seek asynchronously first (Kestrel's request body allows no synchronous reads),
+    /// then validates. <see cref="IMessageValidator.ValidateAsync"/> carries no cancellation token, so the read ends with
+    /// the stream: a request body fails it when the client goes away.
+    /// </summary>
+    public async Task<ValidationResult> ValidateAsync(IExchange exchange)
+    {
+        ArgumentNullException.ThrowIfNull(exchange, nameof(exchange));
+        await ForwardOnlyBody.BufferAsync(exchange, CancellationToken.None).ConfigureAwait(false);
+        return Validate(exchange);
+    }
+
     /// <inheritdoc />
     public ValidationResult Validate(IExchange exchange)
     {
         ArgumentNullException.ThrowIfNull(exchange, nameof(exchange));
 
         JsonDocument doc;
-        var body = exchange.In.Body;
+        // A stream that cannot seek is read once; its bytes become the body, so the next step still has the document.
+        var body = ForwardOnlyBody.Readable(exchange, exchange.In.Body);
 
         if (body is null)
             return ValidationResult.Failure("Message body is null");
@@ -56,13 +73,18 @@ public sealed class JsonSchemaValidator : IMessageValidator
             // Wrap JsonElement into JsonDocument via serialization round-trip
             doc = JsonDocument.Parse(jel.GetRawText());
         }
-        else if (body is string str)
+        else if (body is string or byte[] or Stream)
         {
             try
             {
-                doc = JsonDocument.Parse(str);
+                doc = body switch
+                {
+                    string str => JsonDocument.Parse(str),
+                    byte[] bytes => JsonDocument.Parse(JsonBytes.Utf8(bytes)),
+                    _ => JsonDocument.Parse(JsonBytes.Utf8((Stream)body)),
+                };
             }
-            catch (JsonException ex)
+            catch (Exception ex) when (ex is JsonException or System.Text.DecoderFallbackException)
             {
                 return ValidationResult.Failure($"Invalid JSON: {ex.Message}");
             }

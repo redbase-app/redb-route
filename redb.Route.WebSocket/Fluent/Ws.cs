@@ -42,6 +42,7 @@ public sealed class WsBuilder
     // Framing
     private string? _messageType;
     private string? _encoding;
+    private int? _maxMessageSize;
     private string? _subProtocol;
 
     // Socket
@@ -59,6 +60,7 @@ public sealed class WsBuilder
 
     // Consumer
     private int? _maxConnections;
+    private int? _sendTimeout;
     private bool? _inOut;
 
     // TLS
@@ -80,6 +82,9 @@ public sealed class WsBuilder
 
     /// <summary>Character encoding. Default utf-8.</summary>
     public WsBuilder Encoding(string encoding) { _encoding = encoding; return this; }
+
+    /// <summary>The largest message in bytes; a larger one closes the connection with 1009. Default 32 MB, 0 for no limit.</summary>
+    public WsBuilder MaxMessageSize(int bytes) { _maxMessageSize = bytes; return this; }
 
     /// <summary>WebSocket sub-protocol (e.g. <c>graphql-ws</c>, <c>json</c>).</summary>
     public WsBuilder SubProtocol(string protocol) { _subProtocol = protocol; return this; }
@@ -116,6 +121,9 @@ public sealed class WsBuilder
 
     /// <summary>Max concurrent connections. 0 = unlimited.</summary>
     public WsBuilder MaxConnections(int max) { _maxConnections = max; return this; }
+
+    /// <summary>Server side: how long one message to a client may take, in ms; a slower client is disconnected. Default 30000, 0 for no limit.</summary>
+    public WsBuilder SendTimeout(int milliseconds) { _sendTimeout = milliseconds; return this; }
 
     /// <summary>Enable request-response pattern.</summary>
     public WsBuilder InOut(bool value = true) { _inOut = value; return this; }
@@ -156,6 +164,7 @@ public sealed class WsBuilder
 
         AppendStr("messageType", _messageType);
         AppendStr("encoding", _encoding);
+        AppendInt("maxMessageSize", _maxMessageSize);
         AppendStr("subProtocol", _subProtocol);
         AppendInt("receiveBufferSize", _receiveBufferSize);
         AppendInt("sendBufferSize", _sendBufferSize);
@@ -167,6 +176,7 @@ public sealed class WsBuilder
         AppendInt("reconnectTimeout", _reconnectTimeout);
         AppendStr("mode", _mode);
         AppendInt("maxConnections", _maxConnections);
+        AppendInt("sendTimeout", _sendTimeout);
         AppendBoolN("inOut", _inOut);
         AppendBool("ssl", _ssl);
         AppendStr("sslCertPath", _sslCertPath);

@@ -594,7 +594,7 @@ public class ImapConsumer : DrainableConsumer
     {
         var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
             (_endpoint.Component as ComponentBase)?.Context,
-            $"{_endpoint.Host} receive", ActivityKind.Consumer, "messaging.system", "imap", _endpoint.Uri.NormalizedKey,
+            $"{_endpoint.Host} receive", ActivityKind.Consumer, "messaging.system", "imap", _endpoint.Uri.MaskedKey,
             null, static (_, _) => null, destination: _endpoint.Host, operation: "receive");
 
         if (span.Activity is { IsAllDataRequested: true } activity)

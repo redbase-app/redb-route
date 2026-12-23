@@ -94,7 +94,7 @@ public sealed class TelegramProducer : ConnectableProducer
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"telegram.{_endpoint.Mode} publish", ActivityKind.Producer, "messaging.system", "telegram",
-            _endpoint.Uri.NormalizedKey, operation: "publish");
+            _endpoint.Uri.MaskedKey, operation: "publish");
         if (activity is { IsAllDataRequested: true })
             activity.SetTag("messaging.telegram.mode", _endpoint.Mode);
 

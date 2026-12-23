@@ -1399,7 +1399,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
             {
                 await endpoint.Start(ct).ConfigureAwait(false);
                 startedCount++;
-                logger?.LogInformation("Endpoint {Uri} started successfully", EndpointUri.Sanitize(key));
+                logger?.LogInformation("Endpoint {Uri} started successfully", EndpointUri.Sanitize(endpoint.Uri.ToString()));
             }
             catch (Exception ex)
             {

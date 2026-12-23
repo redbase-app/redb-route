@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using redb.Route.Abstractions;
+using redb.Route.Core;
 
 namespace redb.Route.Processors;
 
@@ -84,6 +85,7 @@ public sealed class ClaimCheckProcessor : IProcessor
 
     private async Task StoreBody(IExchange exchange, string? explicitKey, CancellationToken ct)
     {
+        await ForwardOnlyBody.BufferAsync(exchange, ct).ConfigureAwait(false);
         var body = exchange.In.Body;
         var data = ClaimCheckSerializer.Serialize(body);
 
@@ -110,6 +112,7 @@ public sealed class ClaimCheckProcessor : IProcessor
 
     private async Task PushBody(IExchange exchange, CancellationToken ct)
     {
+        await ForwardOnlyBody.BufferAsync(exchange, ct).ConfigureAwait(false);
         var body = exchange.In.Body;
         var data = ClaimCheckSerializer.Serialize(body);
 

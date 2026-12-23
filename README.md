@@ -1397,6 +1397,16 @@ twice, so the receiving side deduplicates. The full recipe, both routes, is in
 .ValidateAnnotations()
 ```
 
+### A streamed body
+
+A consumer that streams its body (an HTTP request, an S3 object, a file read with `streamBody=true`) hands the route
+a stream that reads forward only. `ValidateXsd`, XPath and JsonPath read such a stream once, into memory, and the
+bytes they read become the body, so the step after them (`.To("file:…")`, for example) still has the whole document;
+the source stream is closed. A stream that can seek is read in place and left at its position. For a large streamed
+body put `.StreamCaching()` before the step: the cache spools to disk past its threshold and can seek, so the body
+stays in the cache instead of a byte array. The XSD check then reads the document as a stream; XPath and JsonPath
+still build the document tree in memory.
+
 ### Multi-file XSD schemas
 
 `ValidateXsdFile(path, targetNamespace, schemaRoot, throwOnFailure)`, `<validateXsd file="…" schemaRoot="…"/>` and

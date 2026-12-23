@@ -157,7 +157,7 @@ public sealed class IbmMqProducer : ConnectableProducer
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_endpoint.Destination} publish", ActivityKind.Producer,
-            "messaging.system", "wmq", _endpoint.Uri.NormalizedKey,
+            "messaging.system", "wmq", _endpoint.Uri.MaskedKey,
             destination: _endpoint.Destination, operation: "publish");
         if (activity is { IsAllDataRequested: true })
             activity.SetTag("messaging.ibmmq.queue_manager", _options.QueueManager);

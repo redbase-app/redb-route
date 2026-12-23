@@ -48,18 +48,25 @@ public abstract class EndpointOptions
     }
 
     /// <summary>
-    /// The values of this instance's <see cref="SensitiveAttribute"/>-marked string properties that are set: what the
-    /// endpoint knows to be secret, so a text that quotes one (a token in a request URL, a key in a driver message) can
-    /// be masked by value.
+    /// The values of this instance's <see cref="SensitiveAttribute"/>-marked text properties that are set, a
+    /// <see cref="DynamicValue{T}"/> when it is a fixed text and not an expression: what the endpoint knows to be secret,
+    /// so a text that quotes one (a token in a request URL, a key in a driver message) can be masked by value.
     /// </summary>
     internal IEnumerable<string> SensitiveValues() =>
         GetType()
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.PropertyType == typeof(string) && p.GetIndexParameters().Length == 0
+            .Where(p => p.GetIndexParameters().Length == 0
                         && p.IsDefined(typeof(SensitiveAttribute), inherit: true))
-            .Select(p => p.GetValue(this) as string)
+            .Select(p => FixedText(p.GetValue(this)))
             .OfType<string>()
             .Where(v => v.Length > 0);
+
+    private static string? FixedText(object? value) => value switch
+    {
+        string text => text,
+        DynamicValue<string> { IsDynamic: false } text => text.Resolve(null!),
+        _ => null,
+    };
 
     /// <summary>Parameters from URI that were not mapped to typed properties.</summary>
     public IReadOnlyDictionary<string, string> UnmappedParameters =>

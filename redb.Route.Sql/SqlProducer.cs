@@ -61,7 +61,7 @@ internal sealed class SqlProducer : IProducer
             (_endpoint.Component as ComponentBase)?.Context,
             "sql.execute", ActivityKind.Client,
             "db.system", _endpoint.Component.Scheme,
-            _endpoint.Uri.NormalizedKey);
+            _endpoint.Uri.MaskedKey);
 
         if (_options.Noop)
         {

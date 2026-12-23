@@ -225,7 +225,7 @@ public sealed class LlmProducer : ConnectableProducer
         var activity = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             operation == "stream" ? $"llm {factory.Provider}:{factory.ModelId} stream" : $"llm {factory.Provider}:{factory.ModelId}",
-            ActivityKind.Client, "messaging.system", "llm", _endpoint.Uri.NormalizedKey, operation: operation);
+            ActivityKind.Client, "messaging.system", "llm", _endpoint.Uri.MaskedKey, operation: operation);
 
         if (activity is { IsAllDataRequested: true })
         {

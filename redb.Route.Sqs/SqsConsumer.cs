@@ -239,7 +239,7 @@ internal sealed class SqsConsumer : DrainableConsumer
         var span = RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_endpoint.QueueName} receive", ActivityKind.Consumer,
-            "messaging.system", "sqs", _endpoint.Uri.NormalizedKey,
+            "messaging.system", "sqs", _endpoint.Uri.MaskedKey,
             msg.MessageAttributes,
             static (attrs, name) => attrs is not null && attrs.TryGetValue(name, out var value) ? value.StringValue : null,
             destination: _endpoint.QueueName, operation: "receive");

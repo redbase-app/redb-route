@@ -71,4 +71,20 @@ public class TestDatabasesTests
         moved.DataSource.Should().Be("db-test,11433");
         moved.InitialCatalog.Should().Be("tempdb");
     }
+
+    [Fact]
+    public void A_sql_server_database_replaces_the_database_only()
+    {
+        var moved = new SqlConnectionStringBuilder(TestDatabases.MsSql(Ms, "127.0.0.1,1433", "routegate_s1"));
+        var original = new SqlConnectionStringBuilder(Ms);
+
+        moved.DataSource.Should().Be("127.0.0.1,1433");
+        moved.InitialCatalog.Should().Be("routegate_s1");
+        moved.UserID.Should().Be(original.UserID);
+        moved.CommandTimeout.Should().Be(600);
+
+        new SqlConnectionStringBuilder(
+            TestDatabases.MsSql("Data Source=127.0.0.1,1433;Initial Catalog=tempdb;User Id=sa;Password=1", null, "routegate_s2"))
+            .InitialCatalog.Should().Be("routegate_s2");
+    }
 }

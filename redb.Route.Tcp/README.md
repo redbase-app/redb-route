@@ -96,7 +96,7 @@ that dials `[::1]` explicitly needs `::1` in the URI.
 |----------|---------|
 | **Server** | `TcpDsl.Listen(hostPort)`, `.Backlog()`, `.MaxConnections()`, `.InOut()` |
 | **Client** | `TcpDsl.Connect(hostPort)`, `.ConnectTimeout()`, `.Reconnect(interval, max)` |
-| **Framing** | `.TextLine()`, `.LengthPrefixed()`, `.Delimiter()`, `.Encoding()` |
+| **Framing** | `.TextLine()`, `.LengthPrefixed()`, `.Delimiter()`, `.Encoding()`, `.MaxFrameSize()`, `.MaxLineLength()` |
 | **Socket** | `.KeepAlive()`, `.NoDelay()`, `.ReceiveBufferSize()`, `.SendBufferSize()` |
 | **TLS** | `.Ssl()`, `.SslCertPath()`, `.SslCertPassword()`, `.SslTargetHost()`, `.TrustAllCertificates()`, `.ClientCert()` |
 
@@ -138,6 +138,8 @@ From("tcp://0.0.0.0:9443?textLine=true&ssl=true&sslCertPath=/certs/server.pfx&ss
 | `lengthPrefixed` | bool | `false` | Use 4-byte length-prefixed framing |
 | `delimiter` | string | `\n` | Line delimiter (TextLine mode) |
 | `encoding` | string | `utf-8` | Character encoding |
+| `maxFrameSize` | int | `33554432` | Largest LengthPrefixed frame in bytes (32 MB), for the consumer and for a producer's reply; a larger frame closes the connection. 0: no limit |
+| `maxLineLength` | int | `1048576` | Longest TextLine line in bytes (1 MB) without its delimiter, for the consumer and for a producer's reply; a longer line closes the connection. 0: no limit |
 | `keepAlive` | bool | `true` | TCP keep-alive |
 | `noDelay` | bool | `true` | Disable Nagle's algorithm |
 | `receiveBufferSize` | int | `0` | Socket receive buffer (bytes); 0 lets the system size and grow it. Also the Raw/TextLine read chunk (8192 when 0) |

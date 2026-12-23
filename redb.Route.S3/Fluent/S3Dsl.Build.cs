@@ -104,7 +104,6 @@ public sealed partial class S3Builder
         // SSE
         AppendIf("serverSideEncryption", _serverSideEncryption);
         AppendIf("kmsKeyId", _kmsKeyId);
-        AppendIf("customerAlgorithm", _customerAlgorithm);
         AppendIf("customerKeyId", _customerKeyId);
         AppendIf("customerKeyMD5", _customerKeyMD5);
 

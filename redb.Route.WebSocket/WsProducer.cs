@@ -87,7 +87,7 @@ public sealed class WsProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"ws send {_options.Mode}", ActivityKind.Producer,
             "messaging.system", "websocket",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _endpoint.ConsumerPath,
             operation: "send");
 
@@ -165,6 +165,12 @@ public sealed class WsProducer : ConnectableProducer
                 }
             }
         }
+        catch (WsMessageLimitException)
+        {
+            // The reply over the limit was closed with 1009; the server did answer, so one new connection is opened.
+            await ReplaceConnectionAsync(ct).ConfigureAwait(false);
+            throw;
+        }
         finally
         {
             _sendLock.Release();
@@ -210,6 +216,14 @@ public sealed class WsProducer : ConnectableProducer
             if (result.MessageType == WebSocketMessageType.Close)
                 return (null, WebSocketMessageType.Close);
 
+            if (WsMessageLimitException.Passes(ms.Length, result.Count, _options.MaxMessageSize))
+            {
+                // The server answered, so this is no loss of the connection; it is closed, and the next send opens a
+                // new one.
+                await WsConsumer.CloseTooBigAsync(_ws).ConfigureAwait(false);
+                throw new WsMessageLimitException(WsMessageLimitException.Describe(_options.MaxMessageSize));
+            }
+
             ms.Write(buffer, 0, result.Count);
         }
         while (!result.EndOfMessage);
@@ -250,6 +264,25 @@ public sealed class WsProducer : ConnectableProducer
         cts?.CancelAfter(_options.ConnectTimeout);
 
         await _ws.ConnectAsync(uri, cts?.Token ?? ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Opens one new connection after a reply over the size limit closed the old one. If that fails, the next send
+    /// finds no connection, as after any other loss.
+    /// </summary>
+    private async Task ReplaceConnectionAsync(CancellationToken ct)
+    {
+        _ws?.Dispose();
+        _ws = null;
+        try
+        {
+            await ConnectWsAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Logger?.LogWarning(ex, "WebSocket producer could not open a new connection to {Host}:{Port}",
+                _options.Host, _options.Port);
+        }
     }
 
     private async Task ReconnectAsync(CancellationToken ct)

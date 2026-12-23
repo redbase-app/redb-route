@@ -24,7 +24,7 @@ internal sealed class FcmProducer : ConnectableProducer
     protected override IEndpoint ProducerEndpoint => _endpoint;
 
     /// <inheritdoc />
-    protected override string ProducerName => _endpoint.Uri.NormalizedKey;
+    protected override string ProducerName => _endpoint.Uri.ToString();
 
     internal FcmProducer(FcmEndpoint endpoint, FcmEndpointOptions options)
     {
@@ -57,7 +57,7 @@ internal sealed class FcmProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"fcm {_options.Operation}", ActivityKind.Producer,
             "messaging.system", "fcm",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             operation: _options.Operation.ToString().ToLowerInvariant());
 
         try

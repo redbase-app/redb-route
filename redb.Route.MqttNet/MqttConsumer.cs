@@ -251,7 +251,7 @@ internal sealed class MqttConsumer : IConsumer
         return RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{message.Topic} receive", ActivityKind.Consumer, "messaging.system", "mqtt",
-            _endpoint.Uri.NormalizedKey, message, read,
+            _endpoint.Uri.MaskedKey, message, read,
             destination: message.Topic, operation: "receive");
     }
 

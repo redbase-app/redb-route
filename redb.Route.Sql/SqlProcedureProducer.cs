@@ -57,7 +57,7 @@ internal sealed class SqlProcedureProducer : IProducer
             (_endpoint.Component as ComponentBase)?.Context,
             "sql.procedure", ActivityKind.Client,
             "db.system", _endpoint.Component.Scheme,
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _options.ProcedureName);
 
         if (_options.Noop)

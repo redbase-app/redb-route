@@ -56,7 +56,7 @@
     -->
     <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '8'">8.0.34</RedbSecAspNetCoreVersion>
     <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '9'">9.0.23</RedbSecAspNetCoreVersion>
-    <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '10'">10.0.15</RedbSecAspNetCoreVersion>
+    <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '10'">10.0.16</RedbSecAspNetCoreVersion>
 
     <!--
       The same line for the packages that only run on top of the ASP.NET Core shared framework of the target and are
@@ -76,6 +76,15 @@
       one 9.0.x version for every line; an 8.0.x pin would be a downgrade on net8.0 (NU1109).
     -->
     <RedbSecCborVersion>9.0.24</RedbSecCborVersion>
+
+    <!--
+      Microsoft.Bcl.Cryptography and System.Text.Json: transitive, in their 10.0 packages on every line (Bcl through
+      Microsoft.Data.SqlClient and Microsoft.IdentityModel.Tokens, System.Text.Json through the Microsoft.Extensions 10.0
+      packages and the Azure and Elasticsearch clients). GHSA-jhxf-6qff-p2jg (2026-12-10) covers both up to 10.0.15, so
+      both are pinned to 10.0.16 on every line; the 10.0 packages run on net8.0 and net9.0.
+    -->
+    <RedbSecBclCryptoVersion>10.0.16</RedbSecBclCryptoVersion>
+    <RedbSecTextJsonVersion>10.0.16</RedbSecTextJsonVersion>
   </PropertyGroup>
 
   <!-- ============ Central package management: the guarded versions live here ============ -->
@@ -101,6 +110,13 @@
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="$(RedbSecCryptoVersion)" />
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="$(RedbSecCryptoVersion)" />
     <PackageVersion Include="System.Formats.Cbor" Version="$(RedbSecCborVersion)" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(RedbSecBclCryptoVersion)" />
+    <PackageVersion Include="System.Text.Json" Version="$(RedbSecTextJsonVersion)" />
+  </ItemGroup>
+
+  <!-- Transitive through Microsoft.AspNetCore.Components.Forms on net10.0 only (GHSA-rqwp-67g9-2w53); no 8.0 / 9.0 package. -->
+  <ItemGroup Condition="'$(_RedbCentral)' == 'true' and '$(_RedbNetMajor)' == '10'">
+    <PackageVersion Include="Microsoft.Extensions.Validation" Version="$(RedbSecAspNetCoreVersion)" />
   </ItemGroup>
 
   <!-- ============ No central management: raise the direct references, reference Pkcs ============ -->
@@ -122,6 +138,8 @@
     <PackageReference Update="System.Security.Cryptography.Xml" Version="$(RedbSecCryptoVersion)" />
     <PackageReference Update="System.Security.Cryptography.Pkcs" Version="$(RedbSecCryptoVersion)" />
     <PackageReference Update="System.Formats.Cbor" Version="$(RedbSecCborVersion)" />
+    <PackageReference Update="Microsoft.Bcl.Cryptography" Version="$(RedbSecBclCryptoVersion)" />
+    <PackageReference Update="System.Text.Json" Version="$(RedbSecTextJsonVersion)" />
   </ItemGroup>
 
   <!--
@@ -156,6 +174,22 @@
                           or '@(PackageReference->AnyHaveMetadataValue('Identity', 'System.Security.Cryptography.Xml'))' == 'true'
                           or '@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.AspNetCore.DataProtection'))' == 'true')">
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="$(RedbSecCryptoVersion)" />
+  </ItemGroup>
+
+  <!--
+    Microsoft.Bcl.Cryptography, the same way as Pkcs: it enters with SqlClient (and so with redb.MSSql / redb.MSSql.Pro
+    taken as packages) and with the IdentityModel token libraries.
+  -->
+  <ItemGroup Condition="'$(_RedbNetMajor)' != '' and '$(_RedbCentral)' != 'true'
+                        and '@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.Bcl.Cryptography'))' != 'true'
+                        and ('@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.Data.SqlClient'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'redb.MSSql'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'redb.MSSql.Pro'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.IdentityModel.Tokens'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'System.IdentityModel.Tokens.Jwt'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.AspNetCore.Authentication.JwtBearer'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.AspNetCore.Authentication.OpenIdConnect'))' == 'true')">
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(RedbSecBclCryptoVersion)" />
   </ItemGroup>
 
   <!--

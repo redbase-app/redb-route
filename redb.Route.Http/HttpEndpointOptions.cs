@@ -227,7 +227,7 @@ public class HttpEndpointOptions : EndpointOptions
 
     /// <summary>
     /// If true, enables streaming of request body instead of buffering.
-    /// Useful for large payloads. Default: false.
+    /// Useful for large payloads. Default: false. The body is the request stream itself: it allows synchronous reads for this request only, so expressions, Process steps and beans can read it; a synchronous read holds a pool thread while the body arrives. The XSD and JSON Schema checks, the claim check and the connectors read it asynchronously. For a large body put <c>.StreamCaching()</c> before a step that reads it synchronously.
     /// </summary>
     public bool StreamRequest { get; set; }
 

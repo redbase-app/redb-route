@@ -51,7 +51,7 @@ internal sealed class LdapProducer : ConnectableProducer
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"ldap.{_endpoint.OperationType}", ActivityKind.Client, "network.protocol.name", "ldap",
-            _endpoint.Uri.NormalizedKey);
+            _endpoint.Uri.MaskedKey);
         activity?.SetTag("ldap.operation", _endpoint.OperationType.ToString());
         activity?.SetTag("ldap.base_dn", _endpoint.BaseDn);
         activity?.SetTag("ldap.server", _options.Server);
