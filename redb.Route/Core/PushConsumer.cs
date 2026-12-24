@@ -285,8 +285,9 @@ public abstract class PushConsumer : IConsumer
     }
 
     /// <summary>
-    /// Counts one unit of work the connector runs itself (a batch) as in work, so a stop's drain waits for it; dispose
-    /// the result when the unit is done.
+    /// Counts one unit of work as in work, so a stop's drain waits for it; dispose the result when the unit is done. For
+    /// a batch the connector runs itself, and for a message settled after <see cref="DispatchAsync"/> returned, which
+    /// counts it only until then: a subscription released under the settle has the message delivered again.
     /// </summary>
     protected InflightScope TrackInflight()
     {

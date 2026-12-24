@@ -163,7 +163,7 @@ others=$(docker ps -a --filter "label=$LABEL" --format "{{.Names}}")
 mkdir -p "$WORK/nuget" "$WORK/home"
 LOG=$WORK/$PROJECT.tests.log
 FOLLOW=""
-remove_containers() { docker rm -f "$BUILD" "$MQ_NAME" "$TESTS" ${SIDE_NAME:+"$SIDE_NAME"} >/dev/null 2>&1 || true; }
+remove_containers() { docker rm -fv "$BUILD" "$MQ_NAME" "$TESTS" ${SIDE_NAME:+"$SIDE_NAME"} >/dev/null 2>&1 || true; }
 cleanup() {
   remove_containers
   [ -z "$FOLLOW" ] || wait "$FOLLOW" 2>/dev/null || true
@@ -200,7 +200,7 @@ if [ "$build_code" = timeout ]; then
   echo "packages: $(ls "$WORK/nuget" | wc -l), $(du -sh "$WORK/nuget" | cut -f1)"
   exit 3
 fi
-docker rm -f "$BUILD" >/dev/null 2>&1 || true
+docker rm -fv "$BUILD" >/dev/null 2>&1 || true
 [ "$build_code" = 0 ] || { stamp "build failed, code $build_code"; exit 1; }
 
 if [ -n "$SIDE_NAME" ]; then

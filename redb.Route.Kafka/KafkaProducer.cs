@@ -112,7 +112,7 @@ public sealed class KafkaProducer : ConnectableProducer
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_endpoint.TopicName} publish", ActivityKind.Producer,
-            "messaging.system", "kafka", _endpoint.Uri.NormalizedKey,
+            "messaging.system", "kafka", _endpoint.Uri.MaskedKey,
             destination: _endpoint.TopicName, operation: "publish");
 
         // recordMetadata: a fresh CamelKafkaRecordMeta list per call, as Camel sets one per send (filled as records go).

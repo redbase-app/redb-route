@@ -48,4 +48,23 @@ public sealed class WsRestartTests : IAsyncLifetime
         await _ctx.Start();
         (await EchoAsync(port, "second")).Should().Be("echo:second", "the WebSocket receiver replies after a restart");
     }
+
+    [Fact]
+    public async Task Consumer_with_maxConnections_admits_clients_after_the_route_is_stopped_and_started_again()
+    {
+        var port = global::redb.Route.Tests.Shared.TestPorts.Next();
+        _ctx.AddComponent(new WsComponent { ServerManager = _manager });
+        _ctx.AddRoutes(r => r.From($"ws://127.0.0.1:{port}/chat?inOut=true&maxConnections=2").RouteId("limited")
+            .Process(e => e.Out = new Message("echo:" + e.In.Body)));
+
+        await _ctx.Start();
+        (await EchoAsync(port, "first")).Should().Be("echo:first");
+
+        await _ctx.StopRoute("limited");
+        await _ctx.StartRoute("limited");
+        var second = EchoAsync(port, "second");
+        (await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(10)))).Should().BeSameAs(second,
+            "the restarted receiver admits a client within its connection limit");
+        (await second).Should().Be("echo:second");
+    }
 }

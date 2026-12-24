@@ -95,7 +95,7 @@ public class DirectVmEndpoint : EndpointBase<DirectVmEndpointOptions>
         var written = EndpointOptions.WrittenForOtherRole(Options.GetType(), Uri, EndpointRole.Consumer);
         if (written.Count > 0)
             throw new InvalidOperationException(
-                $"direct-vm consumer '{EndpointUri.Sanitize(Uri.NormalizedKey)}' sets {string.Join(", ", written)}, " +
+                $"direct-vm consumer '{Uri.MaskedKey}' sets {string.Join(", ", written)}, " +
                 "which applies to the calling side (.To), as in Apache Camel; a consumer has nothing to filter. " +
                 "Move it to the producer URI.");
         return new DirectVmConsumer(this, processor);

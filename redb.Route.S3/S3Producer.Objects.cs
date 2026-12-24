@@ -79,18 +79,27 @@ internal sealed partial class S3Producer
 
     private async Task<CompleteMultipartUploadResponse> MultiPartUploadAsync(string bucket, string key, PutObjectRequest request, CancellationToken ct)
     {
+        // The object a multipart upload makes is the one the single PUT would make: everything the PUT request carries
+        // about the object goes on the initiation, the customer key also on every part, the condition on the completion.
         var initRequest = new InitiateMultipartUploadRequest
         {
             BucketName = bucket,
             Key = key,
             ContentType = request.ContentType,
             StorageClass = request.StorageClass,
+            CannedACL = request.CannedACL,
+            ServerSideEncryptionMethod = request.ServerSideEncryptionMethod,
+            ServerSideEncryptionCustomerMethod = request.ServerSideEncryptionCustomerMethod,
+            ServerSideEncryptionCustomerProvidedKey = request.ServerSideEncryptionCustomerProvidedKey,
+            ServerSideEncryptionCustomerProvidedKeyMD5 = request.ServerSideEncryptionCustomerProvidedKeyMD5,
         };
-
-        // Copy SSE settings
-        initRequest.ServerSideEncryptionMethod = request.ServerSideEncryptionMethod;
         if (!string.IsNullOrEmpty(request.ServerSideEncryptionKeyManagementServiceKeyId))
             initRequest.ServerSideEncryptionKeyManagementServiceKeyId = request.ServerSideEncryptionKeyManagementServiceKeyId;
+        foreach (var name in request.Metadata.Keys)
+            initRequest.Metadata.Add(name, request.Metadata[name]);
+        foreach (var header in (string[])["Cache-Control", "Content-Disposition", "Content-Encoding"])
+            if (!string.IsNullOrEmpty(request.Headers[header]))
+                initRequest.Headers[header] = request.Headers[header];
 
         var initResponse = await _client!.InitiateMultipartUploadAsync(initRequest, ct).ConfigureAwait(false);
         var uploadId = initResponse.UploadId;
@@ -117,6 +126,9 @@ internal sealed partial class S3Producer
                     UploadId = uploadId,
                     PartNumber = partNumber,
                     InputStream = partStream,
+                    ServerSideEncryptionCustomerMethod = request.ServerSideEncryptionCustomerMethod,
+                    ServerSideEncryptionCustomerProvidedKey = request.ServerSideEncryptionCustomerProvidedKey,
+                    ServerSideEncryptionCustomerProvidedKeyMD5 = request.ServerSideEncryptionCustomerProvidedKeyMD5,
                 };
 
                 var uploadPartResponse = await _client.UploadPartAsync(uploadPartRequest, ct).ConfigureAwait(false);
@@ -130,6 +142,9 @@ internal sealed partial class S3Producer
                 Key = key,
                 UploadId = uploadId,
                 PartETags = partETags,
+                // conditionalWrite: S3 checks If-None-Match when the parts become the object. A 412 here leaves the
+                // existing object as it was and comes out as the single PUT's does; the catch below drops the parts.
+                IfNoneMatch = request.IfNoneMatch,
             };
 
             var completed = await _client.CompleteMultipartUploadAsync(completeRequest, ct).ConfigureAwait(false);

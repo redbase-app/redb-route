@@ -54,8 +54,8 @@
       ASP.NET Core packages follow the line of the framework they talk to (the SignalR client must match the hub's
       framework line): each .NET line gets its own patch.
     -->
-    <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '10'">10.0.15</RedbSecAspNetCoreVersion>
-    <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '11'">11.0.0</RedbSecAspNetCoreVersion>
+    <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '10'">10.0.16</RedbSecAspNetCoreVersion>
+    <RedbSecAspNetCoreVersion Condition="'$(_RedbNetMajor)' == '11'">11.0.1</RedbSecAspNetCoreVersion>
 
     <!--
       The same line for the packages that only run on top of the ASP.NET Core shared framework of the target and are
@@ -68,14 +68,20 @@
       Microsoft.AspNetCore.DataProtection of a line asks for the Xml package of the same patch or later, so one
       version for every line cannot hold. MimeKit 4.18 requires Pkcs 10.0 or later.
     -->
-    <RedbSecCryptoVersion Condition="'$(_RedbNetMajor)' == '10'">10.0.15</RedbSecCryptoVersion>
-    <RedbSecCryptoVersion Condition="'$(_RedbNetMajor)' == '11'">11.0.0</RedbSecCryptoVersion>
+    <RedbSecCryptoVersion Condition="'$(_RedbNetMajor)' == '10'">10.0.16</RedbSecCryptoVersion>
+    <RedbSecCryptoVersion Condition="'$(_RedbNetMajor)' == '11'">11.0.1</RedbSecCryptoVersion>
 
     <!--
       System.Formats.Cbor: transitive through the WebAuthn library of redb.Identity (it asks for 9.0.0 or later);
       pinned on the 10.0 servicing line for every framework.
     -->
-    <RedbSecCborVersion>10.0.15</RedbSecCborVersion>
+    <RedbSecCborVersion>10.0.16</RedbSecCborVersion>
+
+    <!--
+      Microsoft.Bcl.Cryptography: transitive through Microsoft.Data.SqlClient and Microsoft.IdentityModel.Tokens
+      (10.0.2 at 2026-12-10, vulnerable up to 10.0.15 / 11.0.0); follows the line of the target framework like Pkcs.
+    -->
+    <RedbSecBclCryptoVersion>$(RedbSecCryptoVersion)</RedbSecBclCryptoVersion>
   </PropertyGroup>
 
   <!-- ============ Central package management: the guarded versions live here ============ -->
@@ -95,12 +101,15 @@
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="$(RedbSecAspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Common" Version="$(RedbSecAspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" Version="$(RedbSecAspNetCoreVersion)" />
+    <!-- Transitive through Microsoft.AspNetCore.Components.Forms (10.0.10 in the Identity web tests at 2026-12-10). -->
+    <PackageVersion Include="Microsoft.Extensions.Validation" Version="$(RedbSecAspNetCoreVersion)" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(_RedbCentral)' == 'true' and '$(_RedbNetMajor)' != ''">
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="$(RedbSecCryptoVersion)" />
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="$(RedbSecCryptoVersion)" />
     <PackageVersion Include="System.Formats.Cbor" Version="$(RedbSecCborVersion)" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(RedbSecBclCryptoVersion)" />
   </ItemGroup>
 
   <!-- ============ No central management: raise the direct references, reference Pkcs ============ -->
@@ -116,12 +125,14 @@
     <PackageReference Update="Microsoft.AspNetCore.SignalR.Client" Version="$(RedbSecAspNetCoreVersion)" />
     <PackageReference Update="Microsoft.AspNetCore.SignalR.Common" Version="$(RedbSecAspNetCoreVersion)" />
     <PackageReference Update="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" Version="$(RedbSecAspNetCoreVersion)" />
+    <PackageReference Update="Microsoft.Extensions.Validation" Version="$(RedbSecAspNetCoreVersion)" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(_RedbNetMajor)' != '' and '$(_RedbCentral)' != 'true'">
     <PackageReference Update="System.Security.Cryptography.Xml" Version="$(RedbSecCryptoVersion)" />
     <PackageReference Update="System.Security.Cryptography.Pkcs" Version="$(RedbSecCryptoVersion)" />
     <PackageReference Update="System.Formats.Cbor" Version="$(RedbSecCborVersion)" />
+    <PackageReference Update="Microsoft.Bcl.Cryptography" Version="$(RedbSecBclCryptoVersion)" />
   </ItemGroup>
 
   <!--
@@ -166,6 +177,22 @@
                           or '@(PackageReference->AnyHaveMetadataValue('Identity', 'System.Security.Cryptography.Xml'))' == 'true'
                           or '@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.AspNetCore.DataProtection'))' == 'true')">
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="$(RedbSecCryptoVersion)" />
+  </ItemGroup>
+
+  <!--
+    Microsoft.Bcl.Cryptography, the same way as Pkcs: it enters with SqlClient (and so with redb.MSSql / redb.MSSql.Pro
+    taken as packages) and with the IdentityModel token libraries that JwtBearer and OpenIdConnect bring.
+  -->
+  <ItemGroup Condition="'$(_RedbNetMajor)' != '' and '$(_RedbCentral)' != 'true'
+                        and '@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.Bcl.Cryptography'))' != 'true'
+                        and ('@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.Data.SqlClient'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'redb.MSSql'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'redb.MSSql.Pro'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.IdentityModel.Tokens'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'System.IdentityModel.Tokens.Jwt'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.AspNetCore.Authentication.JwtBearer'))' == 'true'
+                          or '@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.AspNetCore.Authentication.OpenIdConnect'))' == 'true')">
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(RedbSecBclCryptoVersion)" />
   </ItemGroup>
 
   <!--

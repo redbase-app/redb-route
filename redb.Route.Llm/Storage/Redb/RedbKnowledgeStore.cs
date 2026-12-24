@@ -88,39 +88,37 @@ public sealed class RedbKnowledgeStore : IKnowledgeStore
 
         await using var ownedScope = owned;
 
-        var existing = await redb.Query<KnowledgeChunkProps>()
-            .WhereRedb(o => o.ValueUnique == RedbUniqueKey.Normalize(chunk.Id))
-            .FirstOrDefaultAsync()
-            .ConfigureAwait(false);
-
-        if (existing is not null)
+        // The chunk id rides in _value_unique: two concurrent ingestors of one id race to a single row. An upsert is
+        // last-writer-wins: a lost race (the id inserted by another writer, or the row deleted by one between the read
+        // and the save) reads the id again and writes onto what is there now.
+        var key = RedbUniqueKey.Normalize(chunk.Id);
+        while (true)
         {
-            Populate(existing, chunk, out var row);
-            await redb.SaveAsync(row).ConfigureAwait(false);
-            return;
-        }
-
-        // The chunk id rides in _value_unique: two concurrent ingestors of one id race
-        // to a single row — before, both inserted and searches returned duplicate hits.
-        Populate(new RedbObject<KnowledgeChunkProps>(), chunk, out var fresh);
-        fresh.ValueUnique = RedbUniqueKey.Normalize(chunk.Id);
-        try
-        {
-            await redb.SaveAsync(fresh).ConfigureAwait(false);
-        }
-        catch (RedbUniqueViolationException)
-        {
-            // Lost the creation race — an upsert is last-writer-wins, so write this
-            // chunk onto the winner's row, resolved by the key that collided.
-            var winnerKey = fresh.ValueUnique;
-            var winner = await redb.Query<KnowledgeChunkProps>()
-                .WhereRedb(o => o.ValueUnique == winnerKey)
+            ct.ThrowIfCancellationRequested();
+            var existing = await redb.Query<KnowledgeChunkProps>()
+                .WhereRedb(o => o.ValueUnique == key)
                 .FirstOrDefaultAsync()
                 .ConfigureAwait(false);
-            if (winner is null) throw; // the key vanished again (deleted mid-race)
 
-            Populate(winner, chunk, out var row);
-            await redb.SaveAsync(row).ConfigureAwait(false);
+            RedbObject<KnowledgeChunkProps> row;
+            if (existing is not null)
+            {
+                Populate(existing, chunk, out row);
+            }
+            else
+            {
+                Populate(new RedbObject<KnowledgeChunkProps>(), chunk, out row);
+                row.ValueUnique = key;
+            }
+
+            try
+            {
+                await redb.SaveAsync(row).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception ex) when (StoreRace.IsLost(ex))
+            {
+            }
         }
     }
 
@@ -144,11 +142,24 @@ public sealed class RedbKnowledgeStore : IKnowledgeStore
 
         var redb = Resolve(exchange, out var owned);
         await using var ownedScope = owned;
-        await UpsertManyCoreAsync(redb, input, retryOnRace: true, ct).ConfigureAwait(false);
+        // A concurrent ingestor may claim one of the fresh chunk ids after our lookup, or a concurrent delete may send one
+        // of the found rows to the trash; the batch is then refused whole. Rebuild from a fresh lookup (collided ids
+        // become updates, deleted ones inserts) and save again.
+        for (var lost = false; ; lost = true)
+        {
+            try
+            {
+                await UpsertManyCoreAsync(redb, input, resolveByUnique: lost, ct).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception ex) when (StoreRace.IsLost(ex))
+            {
+            }
+        }
     }
 
     private static async Task UpsertManyCoreAsync(
-        IRedbService redb, List<KnowledgeChunk> input, bool retryOnRace, CancellationToken ct)
+        IRedbService redb, List<KnowledgeChunk> input, bool resolveByUnique, CancellationToken ct)
     {
         // ONE IN-clause lookup for all keys (partial index on PG/SQLite; a scan on
         // MSSQL), then ONE bulk SaveAsync — insert/update streams are internal.
@@ -160,7 +171,7 @@ public sealed class RedbKnowledgeStore : IKnowledgeStore
             .Where(o => o.value_string is not null)
             .ToDictionary(o => o.value_string!, StringComparer.Ordinal);
 
-        if (!retryOnRace)
+        if (resolveByUnique)
         {
             // Retry pass after a lost creation race: the winners hold the unique key —
             // resolve by it too, so every collided chunk becomes an update.
@@ -203,18 +214,7 @@ public sealed class RedbKnowledgeStore : IKnowledgeStore
 
         if (rowsToSave.Count == 0) return;
 
-        try
-        {
-            await redb.SaveAsync(rowsToSave).ConfigureAwait(false);
-        }
-        catch (RedbUniqueViolationException) when (retryOnRace)
-        {
-            // A concurrent ingestor claimed one of the fresh chunk ids after our lookup
-            // and the batch rolled back whole. The winners are visible now: rebuild from
-            // a fresh lookup (collided ids become updates) and retry once — a second
-            // violation is a real error.
-            await UpsertManyCoreAsync(redb, input, retryOnRace: false, ct).ConfigureAwait(false);
-        }
+        await redb.SaveAsync(rowsToSave).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

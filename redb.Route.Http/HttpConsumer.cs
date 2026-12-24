@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
@@ -140,7 +141,7 @@ public class HttpConsumer : IConsumer
         using var span = RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{httpContext.Request.Method} {_endpoint.ConsumerPath}", ActivityKind.Server,
-            "http.method", httpContext.Request.Method, _endpoint.Uri.NormalizedKey,
+            "http.method", httpContext.Request.Method, _endpoint.Uri.MaskedKey,
             httpContext.Request.Headers, static (headers, name) => headers.TryGetValue(name, out var value) ? value.ToString() : null,
             InboundParent.HostRequest);
         try
@@ -262,6 +263,10 @@ public class HttpConsumer : IConsumer
                 // Stream passthrough — body stays as HttpRequest.Body stream.
                 // Exchange.DisposeAsync does NOT own this stream (Kestrel does),
                 // but the stream remains valid until WriteResponse completes.
+                // The route reads it from synchronous code too (expressions, Process steps, beans): this request, and
+                // only this one, allows synchronous reads, which hold a pool thread while the body arrives.
+                if (httpContext.Features.Get<IHttpBodyControlFeature>() is { } bodyControl)
+                    bodyControl.AllowSynchronousIO = true;
                 body = request.Body;
             }
             else

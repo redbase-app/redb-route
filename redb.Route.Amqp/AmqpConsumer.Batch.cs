@@ -85,7 +85,7 @@ public sealed partial class AmqpConsumer
             var items = collected.Items;
             using var span = BatchDispatcher<AmqpMessage>.StartSpan(
                 (_endpoint.Component as ComponentBase)?.Context, $"{_address} receive", "amqp",
-                _endpoint.Uri.NormalizedKey, _address,
+                _endpoint.Uri.MaskedKey, _address,
                 items.Select(m => RouteTelemetryExtensions.ExtractTraceContext(m.ApplicationProperties?.Map,
                     static (map, name) => map is not null && map.TryGetValue(name, out var raw) ? raw?.ToString() : null)),
                 items.Count);

@@ -154,7 +154,7 @@ public sealed partial class RabbitMQConsumer
     {
         using var span = BatchDispatcher<BasicDeliverEventArgs>.StartSpan(
             (_endpoint.Component as ComponentBase)?.Context, $"{items[0].Exchange} receive", "rabbitmq",
-            _endpoint.Uri.NormalizedKey, items[0].Exchange,
+            _endpoint.Uri.MaskedKey, items[0].Exchange,
             items.Select(i => RouteTelemetryExtensions.ExtractTraceContext(i.BasicProperties.Headers, ReadTraceHeader)),
             items.Count);
 

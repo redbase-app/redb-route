@@ -48,17 +48,24 @@ public abstract class EndpointOptions
     }
 
     /// <summary>
-    /// The values of this instance's <see cref="SensitiveAttribute"/>-marked string properties that are set: what the
-    /// endpoint knows to be secret, so a text that quotes one (a token in a request URL, a key in a driver message) can
-    /// be masked by value.
+    /// The values of this instance's <see cref="SensitiveAttribute"/>-marked text properties that are set, a
+    /// <see cref="DynamicValue{T}"/> when it is a fixed text and not an expression: what the endpoint knows to be secret,
+    /// so a text that quotes one (a token in a request URL, a key in a driver message) can be masked by value.
     /// </summary>
     internal IEnumerable<string> SensitiveValues() =>
         BindableOptions(GetType())
-            .Where(o => o.Member.PropertyType == typeof(string) && o.Member.GetIndexParameters().Length == 0
+            .Where(o => o.Member.GetIndexParameters().Length == 0
                         && o.Member.IsDefined(typeof(SensitiveAttribute), inherit: true))
-            .Select(o => (o.Group is null ? this : o.Group.GetValue(this)) is { } owner ? o.Member.GetValue(owner) as string : null)
+            .Select(o => (o.Group is null ? this : o.Group.GetValue(this)) is { } owner ? FixedText(o.Member.GetValue(owner)) : null)
             .OfType<string>()
             .Where(v => v.Length > 0);
+
+    private static string? FixedText(object? value) => value switch
+    {
+        string text => text,
+        DynamicValue<string> { IsDynamic: false } text => text.Resolve(null!),
+        _ => null,
+    };
 
     /// <summary>
     /// One option as a URI writes it: <see cref="Name"/> is the parameter name (the property's name, or

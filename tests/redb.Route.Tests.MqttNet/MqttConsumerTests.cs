@@ -50,9 +50,7 @@ public class MqttConsumerTests
         mockClient.IsConnected.Returns(true);
 
         mockFactory = Substitute.For<IMqttClientFactory>();
-        mockFactory.CreateConnectedClientAsync(
-                Arg.Any<MqttBrokerOptions>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(mockClient));
+        mockFactory.ReturnsClient(mockClient);
 
         mockRegistry = Substitute.For<IMqttBrokerRegistry>();
         mockRegistry.GetOptions("main").Returns(new MqttBrokerOptions { Server = "localhost" });
@@ -85,7 +83,8 @@ public class MqttConsumerTests
         await consumer.Start();
 
         await mockFactory.Received(1).CreateConnectedClientAsync(
-            Arg.Any<MqttBrokerOptions>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+            Arg.Any<MqttBrokerOptions>(), Arg.Any<string?>(),
+            Arg.Any<Func<MqttApplicationMessageReceivedEventArgs, Task>>(), Arg.Any<CancellationToken>());
 
         await mockClient.Received(1).SubscribeAsync(
             Arg.Any<MqttClientSubscribeOptions>(), Arg.Any<CancellationToken>());
@@ -134,9 +133,7 @@ public class MqttConsumerTests
         var mockClient = Substitute.For<IMqttClient>();
         mockClient.IsConnected.Returns(true);
         var mockFactory = Substitute.For<IMqttClientFactory>();
-        mockFactory.CreateConnectedClientAsync(
-                Arg.Any<MqttBrokerOptions>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(mockClient));
+        mockFactory.ReturnsClient(mockClient);
 
         endpoint.MqttComponent.ClientFactory = mockFactory;
 
@@ -147,7 +144,7 @@ public class MqttConsumerTests
 
         await mockFactory.Received(1).CreateConnectedClientAsync(
             Arg.Is<MqttBrokerOptions>(o => o.Server == "mqtt.local"),
-            Arg.Any<string?>(), Arg.Any<CancellationToken>());
+            Arg.Any<string?>(), Arg.Any<Func<MqttApplicationMessageReceivedEventArgs, Task>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

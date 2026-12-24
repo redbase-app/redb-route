@@ -3,6 +3,7 @@ using System.Xml.Linq;
 using System.Xml.Schema;
 using System.Xml.Serialization;
 using redb.Route.Abstractions;
+using redb.Route.Core;
 
 namespace redb.Route.Validation;
 
@@ -12,7 +13,11 @@ namespace redb.Route.Validation;
 /// no external NuGet packages required.
 /// <para>
 /// The validator accepts body as <see cref="XDocument"/>, <see cref="XElement"/>,
-/// <see cref="string"/> (raw XML), or a POCO (auto-serialized via <see cref="XmlSerializer"/>).
+/// <see cref="string"/> (raw XML), <see cref="T:byte[]"/> or <see cref="Stream"/> (XML in the encoding its byte order
+/// mark or declaration names, as a file consumer hands it over), or a POCO (auto-serialized via
+/// <see cref="XmlSerializer"/>). A body stream that cannot seek is read into memory
+/// once and its bytes become the body, so the next step still has the document; put <c>.StreamCaching()</c> first for a
+/// large one.
 /// </para>
 /// </summary>
 public sealed class XsdValidator : IMessageValidator
@@ -77,12 +82,25 @@ public sealed class XsdValidator : IMessageValidator
         return new XsdValidator(SchemaResolver.Load(caller, path, schemaRoot, targetNamespace));
     }
 
+    /// <summary>
+    /// Reads a body stream that cannot seek asynchronously first (Kestrel's request body allows no synchronous reads),
+    /// then validates. <see cref="IMessageValidator.ValidateAsync"/> carries no cancellation token, so the read ends with
+    /// the stream: a request body fails it when the client goes away.
+    /// </summary>
+    public async Task<ValidationResult> ValidateAsync(IExchange exchange)
+    {
+        ArgumentNullException.ThrowIfNull(exchange, nameof(exchange));
+        await ForwardOnlyBody.BufferAsync(exchange, CancellationToken.None).ConfigureAwait(false);
+        return Validate(exchange);
+    }
+
     /// <inheritdoc />
     public ValidationResult Validate(IExchange exchange)
     {
         ArgumentNullException.ThrowIfNull(exchange, nameof(exchange));
 
-        var body = exchange.In.Body;
+        // A stream that cannot seek is read once; its bytes become the body, so the next step still has the document.
+        var body = ForwardOnlyBody.Readable(exchange, exchange.In.Body);
         if (body is null)
             return ValidationResult.Failure("Message body is null");
 
@@ -99,6 +117,15 @@ public sealed class XsdValidator : IMessageValidator
         else if (body is string str)
         {
             xml = str;
+        }
+        else if (body is byte[] bytes)
+        {
+            // The bytes of a file: the reader takes the encoding from the byte order mark or the declaration.
+            return ValidateXml(settings => XmlReader.Create(new MemoryStream(bytes, writable: false), settings));
+        }
+        else if (body is Stream stream)
+        {
+            return ValidateStream(stream);
         }
         else
         {
@@ -121,10 +148,32 @@ public sealed class XsdValidator : IMessageValidator
             }
         }
 
-        return ValidateXml(xml);
+        return ValidateXml(settings => XmlReader.Create(new StringReader(xml), settings));
     }
 
-    private ValidationResult ValidateXml(string xml)
+    /// <summary>
+    /// A stream that can seek is read from where it stands and left there, so a later step reads the same document (one
+    /// that cannot arrives here as its bytes, see <see cref="ForwardOnlyBody"/>).
+    /// </summary>
+    private ValidationResult ValidateStream(Stream stream)
+    {
+        var position = stream.Position;
+        try
+        {
+            return ValidateXml(settings =>
+            {
+                stream.Position = position;
+                return XmlReader.Create(stream, settings);
+            });
+        }
+        finally
+        {
+            stream.Position = position;
+        }
+    }
+
+    /// <summary>Checks the document <paramref name="open"/> reads; it is opened twice, to find the root and to validate.</summary>
+    private ValidationResult ValidateXml(Func<XmlReaderSettings, XmlReader> open)
     {
         // The document's root must be a global element of the schema. The .NET schema processor
         // reports an element it has no declaration for as a *warning* ("Could not find schema
@@ -137,7 +186,8 @@ public sealed class XsdValidator : IMessageValidator
         XDocument document;
         try
         {
-            document = XDocument.Parse(xml);
+            using var parser = open(new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            document = XDocument.Load(parser);
         }
         catch (XmlException ex)
         {
@@ -171,8 +221,7 @@ public sealed class XsdValidator : IMessageValidator
 
         try
         {
-            using var stringReader = new StringReader(xml);
-            using var reader = XmlReader.Create(stringReader, settings);
+            using var reader = open(settings);
             while (reader.Read()) { } // Force full read to trigger all validation events
         }
         catch (XmlSchemaValidationException ex)

@@ -323,6 +323,7 @@ public class S3EndpointOptions : EndpointOptions
     public string KmsKeyId { get; set; } = "";
 
     /// <summary>Customer encryption key (base64-encoded) for SSE-C.</summary>
+    [Sensitive]
     public string CustomerKeyId { get; set; } = "";
 
     /// <summary>MD5 hash of the customer encryption key (base64-encoded) for SSE-C.</summary>

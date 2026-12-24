@@ -57,7 +57,7 @@ internal sealed class SqsProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_endpoint.QueueName} send", ActivityKind.Producer,
             "messaging.system", "sqs",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _endpoint.QueueName,
             operation: "send");
 
@@ -68,7 +68,7 @@ internal sealed class SqsProducer : ConnectableProducer
         // included (as JSON), is one message.
         var send = ListBody.Messages(exchange.In.Body) is { } messages
             ? await PrepareListAsync(exchange, messages, activity).ConfigureAwait(false)
-            : PrepareSingle(exchange, activity);
+            : PrepareSingle(exchange, await AwsClientSupport.ReadTextBodyAsync(exchange, ct).ConfigureAwait(false), activity);
 
         if (TransactedActions.Defers(exchange, _options.Transacted))
         {
@@ -88,12 +88,12 @@ internal sealed class SqsProducer : ConnectableProducer
         }
     }
 
-    private Func<CancellationToken, Task> PrepareSingle(IExchange exchange, Activity? activity)
+    private Func<CancellationToken, Task> PrepareSingle(IExchange exchange, string body, Activity? activity)
     {
         var request = new SendMessageRequest
         {
             QueueUrl = _queueUrl,
-            MessageBody = AwsClientSupport.ResolveTextBody(exchange.In.Body),
+            MessageBody = body,
             MessageAttributes = BuildAttributes(exchange, activity),
         };
 

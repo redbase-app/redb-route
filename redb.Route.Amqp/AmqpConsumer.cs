@@ -268,36 +268,19 @@ public sealed partial class AmqpConsumer : IConsumer
         // Step 1: stop accepting new messages
         _cts?.Cancel();
 
-        // Close receivers BEFORE awaiting the loops — this unblocks ReceiveAsync (which doesn't
-        // accept a CancellationToken). Then drain in-flight processing, then await the loops.
-        // Batch mode keeps the links open until the batches in flight are settled on them (the drain below), then closes
-        // them: a link receive cannot be cancelled, and closing the link ends it. The broker gives back the unsettled
-        // deliveries of a batch still being collected when its link detaches.
-        if (_options.Batch is null)
-        {
-            foreach (var w in _workers)
-            {
-                if (w.Receiver is { IsClosed: false })
-                {
-                    try { await w.Receiver.CloseAsync().ConfigureAwait(false); }
-                    catch (Exception ex) { _logger?.LogWarning(ex, "Error closing AMQP receiver link"); }
-                }
-            }
-        }
-
-        // Step 2: drain in-flight processing
+        // Step 2: drain in-flight processing. The links stay open until then: a message in work is accepted on its own
+        // link when its route ends, and a link closed under it would give it back to the broker, which delivers it again.
+        // A loop that receives a message after the stop began gives it back unprocessed (ReceiveLoopAsync).
         await _drain.DrainAsync(ct, _logger, $"amqp:{_address}").ConfigureAwait(false);
 
-        // Batch mode: the batches in flight are settled; closing the links now ends a receive that is still waiting.
-        if (_options.Batch is not null)
+        // Step 3: close the links. A link receive cannot be cancelled, and closing the link ends one still waiting; the
+        // broker gives back the unsettled deliveries of the link (prefetched ones, a batch still being collected).
+        foreach (var w in _workers)
         {
-            foreach (var w in _workers)
+            if (w.Receiver is { IsClosed: false })
             {
-                if (w.Receiver is { IsClosed: false })
-                {
-                    try { await w.Receiver.CloseAsync().ConfigureAwait(false); }
-                    catch (Exception ex) { _logger?.LogWarning(ex, "Error closing AMQP receiver link"); }
-                }
+                try { await w.Receiver.CloseAsync().ConfigureAwait(false); }
+                catch (Exception ex) { _logger?.LogWarning(ex, "Error closing AMQP receiver link"); }
             }
         }
 
@@ -364,6 +347,13 @@ public sealed partial class AmqpConsumer : IConsumer
             {
                 msg = await receiver.ReceiveAsync(receiveTimeout).ConfigureAwait(false);
                 if (msg == null) continue;
+
+                // Received after the stop began: not run, given back to the broker as not delivered.
+                if (ct.IsCancellationRequested)
+                {
+                    receiver.Release(msg);
+                    break;
+                }
 
                 _drain.Increment();
                 try
@@ -491,7 +481,7 @@ public sealed partial class AmqpConsumer : IConsumer
         var span = RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_address} receive", ActivityKind.Consumer,
-            "messaging.system", "amqp", _endpoint.Uri.NormalizedKey,
+            "messaging.system", "amqp", _endpoint.Uri.MaskedKey,
             msg.ApplicationProperties?.Map,
             static (map, name) => map is not null && map.TryGetValue(name, out var raw) ? raw?.ToString() : null,
             destination: _address, operation: "receive");

@@ -167,7 +167,7 @@ public sealed class AmqpProducer : ConnectableProducer
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_endpoint.Address} publish", ActivityKind.Producer,
-            "messaging.system", "amqp", _endpoint.Uri.NormalizedKey,
+            "messaging.system", "amqp", _endpoint.Uri.MaskedKey,
             destination: _endpoint.Address, operation: "publish");
 
         var msg = PrepareMessage(exchange);

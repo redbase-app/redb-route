@@ -1744,6 +1744,16 @@ twice, so the receiving side deduplicates. The full recipe, both routes, is in
 .ValidateAnnotations()
 ```
 
+### A streamed body
+
+A consumer that streams its body (an HTTP request, an S3 object, a file read with `streamBody=true`) hands the route
+a stream that reads forward only. `ValidateXsd`, XPath and JsonPath read such a stream once, into memory, and the
+bytes they read become the body, so the step after them (`.To("file:…")`, for example) still has the whole document;
+the source stream is closed. A stream that can seek is read in place and left at its position. For a large streamed
+body put `.StreamCaching()` before the step: the cache spools to disk past its threshold and can seek, so the body
+stays in the cache instead of a byte array. The XSD check then reads the document as a stream; XPath and JsonPath
+still build the document tree in memory.
+
 ### Multi-file XSD schemas
 
 `ValidateXsdFile(path, targetNamespace, schemaRoot, throwOnFailure)`, `<validateXsd file="…" schemaRoot="…"/>` and
@@ -2452,10 +2462,52 @@ cluster:default            (_tsak_clusters)
 | `RedbLeaderElection` | Distributed lock via redb with TTL expiry + **epoch fencing** (split-brain prevention) |
 | `RedbNodeRegistry` | Heartbeat tracking, dead node cleanup |
 | `ClusterCoordinator` | Background loop: heartbeat → leader election → (if leader) detect dead nodes + rebalance assignments |
-| `AssignmentManager` | Distributes contexts / modules across nodes |
+| `AssignmentManager` | The leader's record of which node each module is assigned to; it does not affect execution: every node runs every module it loads, and one active consumer per route comes from [`.Cluster()`](#one-active-consumer-per-route-cluster) |
 | `IContextCustomizer` | Plugin point — cluster mode injects `ClusteredRoutePolicy` to coordinate route ownership |
 
-The coordinator starts **before** module discovery to avoid races during boot. Quartz `AdoJobStore` shares scheduled jobs across all nodes — only the elected leader for a job fires it.
+The coordinator starts **before** module discovery to avoid races during boot. Quartz `AdoJobStore` shares scheduled jobs across all nodes — each fire of a job runs on one of the nodes.
+
+#### One active consumer per route: `.Cluster()`
+
+Every node of a cluster runs every route it loads. `.Cluster()` (XML: `<route cluster="true">`, off by default) asks
+for one active consumer of the route across the cluster:
+
+```csharp
+From("timer:reconcile?period=60000")
+    .Cluster()
+    .RouteId("reconcile")
+    .To("direct:reconcile");
+```
+
+```xml
+<route id="reconcile" cluster="true">
+  <from uri="timer:reconcile?period=60000"/>
+  <to uri="direct:reconcile"/>
+</route>
+```
+
+redb.Route only asks: the flag takes effect when the host registers a route policy factory (`IRoutePolicyFactory`).
+redb.Tsak registers one when `Tsak:Cluster:Enabled=true`. Each clustered route then has its own lock in redb,
+`route:{routeId}`: the node that holds it starts the route's consumer and renews the lock, the other nodes keep the
+route built but its consumer stopped, and keep trying to take the lock. A cordoned node stops the consumer and releases
+the lock; a node that stops renewing (it died or lost the database) loses the lock when it expires. Then another node
+takes the lock and starts the consumer. How soon depends on the
+cluster's lock TTL and heartbeat interval (`Tsak:Cluster:LeaderLockTtlSeconds`, `HeartbeatIntervalSeconds`, see the
+[deployment guide](https://github.com/redbase-app/redb-tsak/blob/main/DEPLOYMENT.md)).
+
+Without a factory, a `.Cluster()` route runs on every node; with `RouteEngineOptions.StartupChecks` on, the start logs
+a warning saying so. `IRouteContext.GetRoutePolicy(routeId)` reports the policy a route ended up with
+(`RoutePolicyDescriptor.EffectivePolicy`: `ClusterLeader`, `AllNodes` or `Custom`).
+
+Without `.Cluster()` a route runs on every node, and what that means depends on its consumer:
+
+| Consumer | On every node |
+|----------|---------------|
+| Queues and topics with consumer groups (RabbitMQ, Kafka, AMQP, IBM MQ, Service Bus, SQS, ...) | Competing readers: each message goes to one node. |
+| `cron:` / `qtimer:` on a clustered Quartz `AdoJobStore` | Each fire runs on one node. Don't add `.Cluster()`: redb.Tsak does not apply it to a Quartz route and logs a warning, because with the route on one node a fire taken by another node would find no consumer and be skipped. |
+| `timer:`, SQL `mode=Poll`, HTTP listeners (`From("http://0.0.0.0:8080/...")`) and other pollers or listeners | Run on each node: a timer fires on each node, a poll reads on each node, each node listens. Use `.Cluster()` where once per cluster is meant. |
+| `file:` | Polls on each node. When the nodes share the directory, `readLock=markerFile` (an atomically created `.redbLock` marker) or `readLock=rename` lets one node take a file and the others skip it. `idempotent=true` is kept in the memory of each process and does not span nodes. |
+| `ftp:` / `sftp:` | Poll on each node; there is no read lock across consumers. Use `.Cluster()` for a single reader. |
 
 ### Lifecycle & graceful shutdown
 

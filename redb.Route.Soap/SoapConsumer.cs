@@ -148,7 +148,7 @@ public sealed class SoapConsumer : IConsumer
         // the host's span when ASP.NET Core instrumentation opened it, else from traceparent; without either it is a root.
         using var span = RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
-            "soap receive", ActivityKind.Server, "rpc.system", "soap", _endpoint.Uri.NormalizedKey,
+            "soap receive", ActivityKind.Server, "rpc.system", "soap", _endpoint.Uri.MaskedKey,
             http.Request.Headers, static (headers, name) => headers.TryGetValue(name, out var value) ? value.ToString() : null,
             InboundParent.HostRequest);
         try

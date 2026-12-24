@@ -473,7 +473,7 @@ public sealed partial class RedisConsumer : DrainableConsumer
     /// </summary>
     private TransportSpan StartReceiveSpan() => RouteTelemetryExtensions.StartConsumerSpan<object?>(
         (_endpoint.Component as ComponentBase)?.Context,
-        $"redis {_endpoint.OperationType} receive", ActivityKind.Consumer, "messaging.system", "redis", _endpoint.Uri.NormalizedKey,
+        $"redis {_endpoint.OperationType} receive", ActivityKind.Consumer, "messaging.system", "redis", _endpoint.Uri.MaskedKey,
         null, static (_, _) => null, destination: _endpoint.Resource, operation: "receive");
 
     /// <summary>Marks the span failed; our own stop is not a failure, any other cancellation is.</summary>

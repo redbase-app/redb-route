@@ -65,6 +65,110 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Pending changes live in `changelog/unreleased/` until the release; `pwsh scripts/changelog.ps1 -Preview` shows them.
 
+## [4.8.2] — 2026-12-24
+
+### Breaking
+
+- **A SignalR client no longer sees the text of a route error.** It gets a general text and the full error goes to the
+  log; `detailedErrors=true` sends the text, and a `HubException` thrown by the route keeps its own. Packages: `redb.Route.SignalR`. Upgrade: [UPGRADING.md](UPGRADING.md#signalr-a-route-error-reaches-the-client-as-a-general-text).
+
+### Security
+
+- **A secret endpoint parameter whose value holds `&` or `=` is masked whole.** The `redb.route.endpoint` tag of
+  traces and metrics, option refusal texts and some error messages showed the part of such a value after the `&` or
+  `=`. The tag keeps its form. Rotate a secret of that shape that reached a monitoring system or a log.
+  `EndpointUri.MaskedKey` gives that masked form for a connector's own log lines and spans. Packages: `redb.Route`, `redb.Route.Amqp`, `redb.Route.As2`, `redb.Route.As4`, `redb.Route.AzureServiceBus`, `redb.Route.Elasticsearch`, `redb.Route.Exec`, `redb.Route.Firebase`, `redb.Route.GenericFile`, `redb.Route.Grpc`, `redb.Route.Http`, `redb.Route.IbmMq`, `redb.Route.Kafka`, `redb.Route.Ldap`, `redb.Route.Llm`, `redb.Route.Llm.Mcp`, `redb.Route.Mail`, `redb.Route.MqttNet`, `redb.Route.Quartz`, `redb.Route.RabbitMQ`, `redb.Route.Redis`, `redb.Route.S3`, `redb.Route.SignalR`, `redb.Route.Soap`, `redb.Route.Sql`, `redb.Route.Sqs`, `redb.Route.Tcp`, `redb.Route.WebSocket`.
+- **An endpoint written as text masks its secrets.** An endpoint put into a message, an exception or a log line showed
+  its address with the secret parameters as written; it now shows them as `****`, in the form of the
+  `redb.route.endpoint` tag. Rotate a secret that reached a log this way. Packages: `redb.Route`.
+- **The password of an address inside an endpoint parameter is masked in logs and error texts.** A value such as `nodes=http://user:password@es:9200` (Elasticsearch nodes, an AS2 `partnerUrl`, an S3 `serviceUrl`) was shown with its password in the start and stop lines and in refusal messages, in a comma-separated list only the first password was masked, and a password holding a semicolon was shown whole. A secret parameter holding `&` showed the part after it in the "Endpoint started successfully" line, and the password of an address written with a single slash (`http:/user:password@host`) was not masked. Rotate a password that reached a log or a monitoring system. Packages: `redb.Route`.
+- **The values of JSON pairs and quoted assignments with a secret name are written as `****` in error texts.** `EndpointUri.RedactSecrets` takes `"token": "..."` and `token="..."` as it took `token=...`, by the same names; with it the last error, warning and refusal messages of an endpoint and the redelivery log lines of `OnException` written without a stack trace. In the text of a reply body (the message of a failed HTTP call) the content of an XML element `<token>...</token>` is masked too. Packages: `redb.Route`, `redb.Route.Http`.
+- **The Service Bus connection string is masked in a producer's error texts and log lines.** An Azure Service Bus
+  producer named itself by its endpoint URI as written, so its errors ("is stopped", messages that do not fit in one
+  batch) and the log lines that carry them showed the SharedAccessKey; the Firebase and
+  SOAP producers and the SEDA and Timer consumers named themselves the same way. Rotate a key that reached a log or a
+  monitoring system. Packages: `redb.Route.AzureServiceBus`, `redb.Route.Firebase`, `redb.Route.Soap`, `redb.Route`.
+- **YamlDotNet 18.1.2.** Update the package. With the update come the YamlDotNet 18.1.1 corrections to writing and reading YAML: a string equal to `null` or `~` and a string with a tab at either end are written in quotes, block scalars with CRLF line ends are read as the YAML specification says, and types that are only read-only dictionaries are written as a mapping. Packages: `redb.Route.DataFormats.Yaml`.
+- **Exec: `environmentOverrides` is masked wherever the endpoint URI is shown.** Its `KEY=VALUE` pairs, often API keys, appeared in logs, span tags and the Tsak dashboard; the value is now shown as `****`, as other credential options are. Packages: `redb.Route.Exec`.
+- **The S3 customer encryption key (`customerKeyId`) is masked wherever the endpoint URI is shown.** Logs, error texts, metrics and health showed it in plain text. Rotate a key that reached a log or a monitoring system. Packages: `redb.Route.S3`.
+- **The Telegram connector masks a secret parameter holding `&` or `=` whole in the `redb.route.endpoint` tag.** The
+  tag of its receive and send spans showed the part of such a value after the `&` or `=`, as the other connectors did
+  before. Rotate a secret of that shape that reached a monitoring system. Packages: `redb.Route.Telegram`.
+- **Microsoft dependencies move to the December 2026 servicing line (10.0.16 / 11.0.1).** Microsoft.Extensions.*, Microsoft.Data.Sqlite, the SignalR client and System.Security.Cryptography.Xml / Pkcs are referenced at 10.0.16 (11.0.1 on .NET 11). Nothing to change in your code.
+
+### Changed
+
+- **A server-mode SignalR producer refuses a target it cannot resolve instead of sending to all clients.** `Group`,
+  `User` and `Connection` need their group, user or connection header, and an unknown `targetType` is an error; the
+  message names what is missing. Packages: `redb.Route.SignalR`.
+- **A LengthPrefixed TCP frame is limited by `maxFrameSize`, 32 MB by default.** A larger frame closes the connection,
+  and the log line names the option; a producer reading such a reply fails the send and opens a new connection on the
+  next one. Set `maxFrameSize=0` for no limit. Packages: `redb.Route.Tcp`.
+- **A TextLine TCP line is limited by `maxLineLength`, 1 MB by default.** A longer line closes the connection, and the
+  log line names the option; a producer reading such a reply fails the send and opens a new connection on the next one.
+  Set `maxLineLength=0` for no limit. Lines are now read in chunks of `receiveBufferSize` (8192 when 0), and a delimiter
+  whose first characters repeat inside it is found. Packages: `redb.Route.Tcp`.
+- **A WebSocket message is limited by `maxMessageSize`, 32 MB by default.** A larger message closes the connection with
+  status 1009, and the log line names the option; a producer reading such a reply fails the send with
+  `WsMessageLimitException` and opens a new connection on the next one. Set `maxMessageSize=0` for no limit. Packages: `redb.Route.WebSocket`.
+- **A WebSocket client that does not take a server message within `sendTimeout` is disconnected.** The limit, 30 seconds
+  by default (`0` for none), holds for a push of a `mode=Server` producer and for an `inOut` reply; a broadcast sends to
+  the clients side by side, so one stalled client no longer holds up the others. Packages: `redb.Route.WebSocket`.
+- **Route 4.8.2 is built on redb 4.8.2.** The shared connector bundles are rebuilt at 4.8.2. A database needs no
+  conversion step.
+- **VS Code extension 0.2.33: completion and validation know the new `tcp`, `ws` and `signalr` options.** A route that
+  sets `maxFrameSize` or `maxLineLength` on `tcp`, `maxMessageSize` or `sendTimeout` on `ws`, or `detailedErrors` on
+  `signalr` is no longer marked as an error in the editor.
+
+### Fixed
+
+- **JSON Schema validation and JsonPath read a byte or stream body as JSON.** `ValidateJsonSchema` serialized bytes as a
+  base64 string and a stream as an object, so JSON from a file or HTTP consumer failed it; JsonPath refused a byte order
+  mark. JSON is read as UTF-8 (its byte order mark dropped), UTF-16 and UTF-32 by their byte order mark. Packages: `redb.Route`.
+- **XSD validation, XPath and JsonPath no longer leave a streamed body empty.** A stream that reads forward only (an
+  HTTP request, an S3 object, a file read with `streamBody=true`) is read once and its bytes become the body, so a
+  following `.To("file:…")` writes the whole document. It is held in memory; for a large one put `.StreamCaching()` first. Packages: `redb.Route`.
+- **A streamed HTTP request body can be read by the steps of the route.** With `streamRequest=true` Kestrel refused the
+  synchronous read of XSD and JSON Schema checks, claim checks and expressions. Those checks, the claim check and the
+  connectors read asynchronously now; the request allows synchronous reads for expressions and your own code, which hold
+  a pool thread while the body arrives. For a large body put `.StreamCaching()` before such a step. Packages: `redb.Route`, `redb.Route.Http`, `redb.Route.Elasticsearch`, `redb.Route.Sqs`, `redb.Route.Llm.Mcp`, `redb.Route.Soap`.
+- **XSD validation and XPath read a byte or stream body as XML.** The body a file, FTP or SFTP consumer hands over failed
+  `ValidateXsd` as an undeclared `base64Binary` root and gave XPath nothing; `ConvertBody<string>()` is no longer
+  needed. The encoding is taken from the document's byte order mark or declaration; a seekable stream is left where it was. Packages: `redb.Route`.
+- **The string an XSLT step returns declares UTF-8.** It declared `utf-16`, and a file or message written from it as
+  UTF-8 named an encoding it was not in, which a reader refuses. `XsltOutput.Bytes` keeps the stylesheet's
+  `xsl:output` encoding. Packages: `redb.Route`.
+- **A callback that throws when the stop cancels in-flight work no longer cuts a consumer's stop short.** The stop goes on to release the listener, connections and sessions, and the failure is logged as a warning that names the consumer. Packages: `redb.Route`.
+- **An AMQP consumer stopped with a message in work accepts that message instead of giving it back.** The single-message consumer closed its receiver links before the route finished, so the broker delivered the finished message again after a graceful stop. The links now stay open until the messages in work are settled; a message received after the stop began goes back unprocessed. Packages: `redb.Route.Amqp`.
+- **Elasticsearch: a consumer's `sort` of several fields is sent whole.** Only the last field was sent, so `sort=timestamp:asc,eventId:asc` read in `eventId` order; the consumer now sorts by `timestamp`, then `eventId`. A route with such a sort reads in the order it names. Packages: `redb.Route.Elasticsearch`.
+- **Elasticsearch: a consumer with `deleteAfterRead=true` no longer skips documents.** It kept a `search_after` cursor between polls on the default `_doc` order, so a document indexed after Elasticsearch restarted or merged the segment of the deleted ones could fall behind the cursor and was never read. Such a consumer now searches from the start on every poll; a consumer that keeps its documents still pages with the cursor. Packages: `redb.Route.Elasticsearch`.
+- **An Elasticsearch route works again after the route context is stopped and started.** Before, the first call after
+  the restart failed with `ObjectDisposedException`. Packages: `redb.Route.Elasticsearch`.
+- **A failed HTTP call names the reply body as text, not `System.Byte[]`.** The message of the `HttpRequestException` holds a text body in the charset of the reply, cut after 1000 characters; a binary body gives its size, a streamed body is not read. In the text, `****` stands for the value of a secret name in `key=value`, quoted or not, in a JSON pair `"key": value` and in an XML element, for the password of a URI and for the credentials the endpoint itself sends. `${exception.message}` now holds up to 1000 characters of what the other server replied: a route that returns that text to its own client returns them too. Packages: `redb.Route.Http`.
+- **The redb LLM stores no longer fail when a write meets a concurrent delete of the same key.** A knowledge upsert, a tool cache set and a tool call completion that read a row another caller then deleted threw `RedbSchemeMismatchException` ("it is in the trash"). A cost budget add under repeated resets threw "keeps disappearing mid-increment". Each now reads the key again and writes, so no value is lost. Packages: `redb.Route.Llm`.
+- **`conversation=property` on a scheduled `llm:` agent persists the run.** The agent ran before its exchange entered the route, so the key was empty and nothing was stored. Now the run is keyed by the id of the agent's route. Packages: `redb.Route.Llm`.
+- **An MQTT consumer on a kept session receives what the broker held for it while it was away.** The consumer attached its message handler after the connect, so the messages a kept session delivers right after the connect reached no handler and were acknowledged unprocessed. The handler is now on before the connect. A custom `IMqttClientFactory` that connects the client itself should implement the new overload with the handler parameter and attach it before the connect. Packages: `redb.Route.MqttNet`.
+- **A Quartz route stopped with `pauseJob=true` keeps its paused job.** A fire that reached a worker while the route was stopping found no consumer and removed the job and its trigger as an orphan, so the next start lost the pause and the job data of a stateful job; now the consumer stays registered until the trigger is paused or removed, and a paused trigger is never cleaned up. Packages: `redb.Route.Quartz`.
+- **A stop waits until the message in work is acknowledged.** A RabbitMQ or MQTT consumer stopped right after a route ended could close the channel or the connection before the broker took the acknowledgement: the broker then delivered the processed message again, and with `transacted=true` the stop could take up to `continuationTimeout`. Update the package. Packages: `redb.Route.RabbitMQ`, `redb.Route.MqttNet`.
+- **A Redis consumer that could not start while Redis was down left a connection open on every attempt.** The endpoint now keeps one connection, which reconnects by itself, so start attempts no longer pile up open connections. Packages: `redb.Route.Redis`.
+- **Redis: a stream consumer counts the bytes it reads.** `BytesIn` of an `XREAD` consumer stayed 0, because an entry reaches the route as its fields; it now counts every field name and value of each entry, single or in a batch. Packages: `redb.Route.Redis`.
+- **`UseCustomerEncryption` of the S3 builder makes an endpoint that starts.** It wrote a `customerAlgorithm` parameter the endpoint does not have, so the endpoint was refused; the builder now takes `AES256` only, the one SSE-C algorithm, and writes no such parameter. Packages: `redb.Route.S3`.
+- **An S3 multipart upload (`multiPartUpload=true`, a body larger than `partSize`) writes the object as a single PUT does.** It dropped the customer encryption key (the object was stored without SSE-C), `conditionalWrite` (an existing object was overwritten), the metadata, `cannedAcl`, `cacheControl`, `contentDisposition` and `contentEncoding`. A refused conditional upload fails with 412 as a single PUT does, and its parts are dropped. Packages: `redb.Route.S3`.
+- **A TCP server keeps accepting after a client resets its connection before it is taken.** Before, such a reset, or
+  any other accept error, stopped the server from accepting while its port stayed open. An accept error is now logged
+  as a Warning, at most once in 10 seconds, and accepting goes on. Packages: `redb.Route.Tcp`.
+- **The Telegram consumer pauses before it retries a failed `getUpdates`.** A transient polling error was retried at
+  once, so an outage or a `429` turned into a stream of requests and log lines. The pause follows
+  `RedbRoute:Reconnect` (1 s growing to 30 s by default), keeps the `retry_after` of a `429`, starts over after an
+  answered poll and ends when the route stops. Packages: `redb.Route.Telegram`.
+- **A WebSocket producer with `reconnect=true` reconnects after its server comes back.** A failed send left the connection reading open, so every later send failed on it until the route restarted; now the next send reconnects. While the server is down that send waits for it, as described for `reconnect=true`; `reconnectTimeout` sets the limit. Packages: `redb.Route.WebSocket`.
+- **A WebSocket route with `maxConnections` accepts clients again after it is stopped and started.** Before, every
+  connection after the restart was refused with status 500. Packages: `redb.Route.WebSocket`.
+- **A WebSocket consumer whose stop fails part-way gives the port back.** When a callback of the route on the cancellation token threw as the stop cancelled it, the stop ended there and the listener kept the port until the process ended; now the listener is released and the failure is still logged. Packages: `redb.Route.WebSocket`.
+- **`REDB_SERVICE_GUIDE.md` registers a named database from a scope.** The example took `IRedbService` from the
+  provider's root, which fails in the Development environment: the service is scoped. It now opens a scope
+  (`CreateAsyncScope()`) and keeps it for the life of the registered instance.
+
 ## [4.8.1] — 2026-12-09
 
 ### Added

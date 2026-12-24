@@ -464,6 +464,35 @@ public sealed class AmqpIntegrationTests
     }
 
     [Fact]
+    public async Task A_stop_waits_for_the_message_in_work_and_nothing_goes_back_to_the_queue()
+    {
+        var address = $"test.stop.{Guid.NewGuid():N}";
+        await AmqpStand.Instance.PutAsync(address, "in work");
+
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = 0;
+        var processor = Substitute.For<IProcessor>();
+        processor.Process(Arg.Any<IExchange>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                started.TrySetResult();
+                await Task.Delay(500);
+                Interlocked.Increment(ref finished);
+            });
+
+        var epCons = CreateEndpoint(address);
+        var consumer = (AmqpConsumer)epCons.CreateConsumer(processor);
+        await consumer.Start();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await consumer.Stop();
+        await epCons.Stop();
+
+        Volatile.Read(ref finished).Should().Be(1, "the stop waits for the message in work");
+        (await AmqpStand.Instance.DrainAsync(address, TimeSpan.FromSeconds(1))).Should().BeEmpty(
+            "the message finished before the stop is accepted, not given back to the broker");
+    }
+
+    [Fact]
     public async Task ProducerDefaults_DurableAndPriority_SetCorrectly()
     {
         var address = $"test.defaults.{Guid.NewGuid():N}";

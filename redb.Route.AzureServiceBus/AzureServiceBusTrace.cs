@@ -49,7 +49,7 @@ internal static class AzureServiceBusTrace
         var span = RouteTelemetryExtensions.StartConsumerSpan(
             (endpoint.Component as ComponentBase)?.Context,
             $"{endpoint.EntityName} receive", ActivityKind.Consumer,
-            "messaging.system", "azureservicebus", endpoint.Uri.NormalizedKey,
+            "messaging.system", "azureservicebus", endpoint.Uri.MaskedKey,
             message.ApplicationProperties, Read,
             destination: endpoint.EntityName, operation: "receive");
         if (span.Activity is { IsAllDataRequested: true } activity && !string.IsNullOrEmpty(message.MessageId))

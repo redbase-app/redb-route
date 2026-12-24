@@ -151,4 +151,41 @@ public sealed class MqttFailedMessageTests
             await endpoint.Stop();
         }
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public async Task KeptSession_WhatTheBrokerHeld_ReachesTheRouteWhenTheConsumerStarts(int concurrentConsumers)
+    {
+        var topic = $"test/held-{Guid.NewGuid():N}";
+        var clientId = $"test-held-{Guid.NewGuid():N}";
+
+        // The session exists before the consumer: it was subscribed to the topic and left.
+        using (var client = new MqttClientFactory().CreateMqttClient())
+        {
+            await client.ConnectAsync(new MqttClientOptionsBuilder().WithTcpServer("localhost", 11883)
+                .WithClientId(clientId).WithCleanSession(false).WithSessionExpiryInterval(300).Build());
+            await client.SubscribeAsync(new MqttClientSubscribeOptionsBuilder()
+                .WithTopicFilter(topic, MqttQualityOfServiceLevel.AtLeastOnce).Build());
+            await client.DisconnectAsync();
+        }
+        await PublishAsync(topic, MqttQualityOfServiceLevel.AtLeastOnce, "m1", "m2", "m3");
+
+        var route = new Route();
+        var endpoint = CreateEndpoint(topic,
+            $"qos=1&clientId={clientId}&cleanSession=false&sessionExpiryInterval=300" +
+            $"&concurrentConsumers={concurrentConsumers}");
+        var consumer = endpoint.CreateConsumer(route);
+        await consumer.Start();
+        try
+        {
+            (await WaitUntil(() => route.Succeeded.Count == 3, 10_000)).Should().BeTrue(
+                "the messages the kept session held are delivered right after the connect, to the route");
+        }
+        finally
+        {
+            await consumer.Stop();
+            await endpoint.Stop();
+        }
+    }
 }

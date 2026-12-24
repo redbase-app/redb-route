@@ -1446,7 +1446,7 @@ public class RouteContext : IRouteContext, IAsyncDisposable
             {
                 await endpoint.Start(ct).ConfigureAwait(false);
                 startedCount++;
-                logger?.LogInformation("Endpoint {Uri} started successfully", EndpointUri.ForLog(key, logger));
+                logger?.LogInformation("Endpoint {Uri} started successfully", EndpointUri.ForLog(endpoint.Uri.ToString(), logger));
             }
             catch (Exception ex)
             {

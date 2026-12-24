@@ -3,6 +3,19 @@
 What to check and change when moving to a new version. Each section lists the changes that need action;
 [CHANGELOG.md](CHANGELOG.md) has the full list of what changed.
 
+## 4.8.2
+
+### SignalR: a route error reaches the client as a general text
+
+A hub client that called a SignalR consumer whose route failed used to receive the exception text, which can carry SQL,
+paths and names of the inside. It now receives `The call '<method>' failed on the server.`; the full error is in the log
+of the route host. To keep the old behaviour, for a hub that only trusted clients call, set `detailedErrors=true` on the
+consumer. A text meant for the client goes through when the route throws a `HubException`, as in ASP.NET Core:
+
+```csharp
+.Process(ex => throw new HubException("Quota exceeded for today"))
+```
+
 ## 4.8.0
 
 ### An agent without `AddRedbLlmStorage` deduplicates tool calls in the process
@@ -199,17 +212,17 @@ What to check:
 The MIC of an AS2 message that is encrypted and not signed (compressed or not) is now computed over the decrypted,
 uncompressed part with its MIME headers, as RFC 4130 §7.3.1 and RFC 5402 §4.2 require and OpenAS2 computes it.
 Before, redb hashed the content alone, so such a message to OpenAS2 or another conforming partner came back with
-edbAs2.mdnMicStatus = mismatch and edbAs2.mdnConfirmed = false. Signed messages and unsigned unencrypted ones,
+`redbAs2.mdnMicStatus` = `mismatch` and `redbAs2.mdnConfirmed` = `false`. Signed messages and unsigned unencrypted ones,
 compressed or plain, keep their MIC.
 
 What to check:
 
-- Two redb sides, one before and one after this change, on an agreement with Sign=false and Encrypt=true: every
-  MDN reports mismatch, so mdnConfirmed is alse; the message itself is delivered. With RequireValidMdn the
+- Two redb sides, one before and one after this change, on an agreement with `Sign=false` and `Encrypt=true`: every
+  MDN reports `mismatch`, so `mdnConfirmed` is `false`; the message itself is delivered. With `RequireValidMdn` the
   sending exchange fails and the route's error handling takes over; without it the MDN is logged and left to the
-  route. Upgrade both sides, or agree Sign=true until both have.
-- A route that worked around the mismatch with such a partner (ignoring mdnMicMatch for unsigned encrypted
-  agreements) can branch on mdnConfirmed again.
+  route. Upgrade both sides, or agree `Sign=true` until both have.
+- A route that worked around the mismatch with such a partner (ignoring `mdnMicMatch` for unsigned encrypted
+  agreements) can branch on `mdnConfirmed` again.
 
 ### An AS2 receiver refuses with 503 and Retry-After 30, and bounds its asynchronous MDNs
 

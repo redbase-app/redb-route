@@ -42,7 +42,7 @@ public sealed class McpProducer : IProducer
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"mcp.tools/call {_endpoint.ServerName}/{_endpoint.ToolName}",
-            ActivityKind.Client, "rpc.system", "mcp", _endpoint.Uri.NormalizedKey);
+            ActivityKind.Client, "rpc.system", "mcp", _endpoint.Uri.MaskedKey);
 
         if (activity is { IsAllDataRequested: true })
         {
@@ -70,7 +70,7 @@ public sealed class McpProducer : IProducer
         if (client.Status is McpClientStatus.Dead)
             throw new McpException($"MCP server '{_endpoint.ServerName}' is dead. Toolset will refresh on restart.");
 
-        var arguments = ParseArguments(exchange.In.Body);
+        var arguments = await ParseArgumentsAsync(exchange, ct).ConfigureAwait(false);
 
         using var linkedCts = CreateLinkedCts(ct, _options.CallTimeoutMs);
 
@@ -95,6 +95,13 @@ public sealed class McpProducer : IProducer
         }
     }
 
+    /// <summary>The tool call's arguments, a forward-only stream body read asynchronously first.</summary>
+    internal static async Task<JsonNode?> ParseArgumentsAsync(IExchange exchange, CancellationToken ct)
+    {
+        await ForwardOnlyBody.BufferAsync(exchange, ct).ConfigureAwait(false);
+        return ParseArguments(exchange.In.Body);
+    }
+
     private static JsonNode? ParseArguments(object? body)
     {
         return body switch
@@ -103,6 +110,7 @@ public sealed class McpProducer : IProducer
             JsonNode node => node,
             string s when string.IsNullOrWhiteSpace(s) => null,
             string s => SafeParse(s),
+            byte[] bytes => SafeParse(System.Text.Encoding.UTF8.GetString(bytes)),
             _ => SafeParse(JsonSerializer.Serialize(body)),
         };
     }

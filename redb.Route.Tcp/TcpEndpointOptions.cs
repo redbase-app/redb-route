@@ -42,6 +42,26 @@ public class TcpEndpointOptions : EndpointOptions
     /// <summary>Text encoding name for TextLine framing and string body conversion. Default: utf-8.</summary>
     public string Encoding { get; set; } = "utf-8";
 
+    /// <summary>The default of <see cref="MaxFrameSize"/>: 32 MB.</summary>
+    public const int DefaultMaxFrameSize = 32 * 1024 * 1024;
+
+    /// <summary>
+    /// The largest LengthPrefixed frame in bytes, for the consumer's reads and for the reply a producer reads. A frame
+    /// whose header names more closes the connection, and the log line names this option. Default 32 MB; 0 removes
+    /// the limit. The memory a frame takes grows with the bytes that arrive, not with the length its header names.
+    /// </summary>
+    public int MaxFrameSize { get; set; } = DefaultMaxFrameSize;
+
+    /// <summary>The default of <see cref="MaxLineLength"/>: 1 MB.</summary>
+    public const int DefaultMaxLineLength = 1024 * 1024;
+
+    /// <summary>
+    /// The longest TextLine line in bytes, without its delimiter, for the consumer's reads and for the reply a producer
+    /// reads. Once that many bytes came without a delimiter the connection is closed, and the log line names this
+    /// option. Default 1 MB; 0 removes the limit.
+    /// </summary>
+    public int MaxLineLength { get; set; } = DefaultMaxLineLength;
+
     // ── Socket options ──────────────────────────────────
 
     /// <summary>TCP keep-alive. Default: true.</summary>
@@ -174,6 +194,10 @@ public class TcpEndpointOptions : EndpointOptions
 
         if (MaxConnections < 0)
             throw new ArgumentException("MaxConnections must be >= 0.");
+        if (MaxFrameSize < 0)
+            throw new ArgumentException("maxFrameSize must be >= 0 (0: no limit).");
+        if (MaxLineLength < 0)
+            throw new ArgumentException("maxLineLength must be >= 0 (0: no limit).");
 
         // Resolve framing shortcuts
         if (TextLine) Framing = TcpFraming.TextLine;

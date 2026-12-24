@@ -85,8 +85,7 @@ public sealed class MqttConsumerConnectionLossTests
             });
 
         var factory = Substitute.For<IMqttClientFactory>();
-        factory.CreateConnectedClientAsync(Arg.Any<MqttBrokerOptions>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(client));
+        factory.ReturnsClient(client);
         var registry = Substitute.For<IMqttBrokerRegistry>();
         registry.GetOptions("main").Returns(new MqttBrokerOptions { Server = "localhost" });
         registry.Contains("main").Returns(true);

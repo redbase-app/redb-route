@@ -31,6 +31,8 @@ public sealed class TcpBuilder
     private bool _lengthPrefixed;
     private string? _delimiter;
     private string? _encoding;
+    private int? _maxFrameSize;
+    private int? _maxLineLength;
 
     // Socket
     private bool? _keepAlive;
@@ -78,6 +80,12 @@ public sealed class TcpBuilder
 
     /// <summary>Character encoding. Default utf-8.</summary>
     public TcpBuilder Encoding(string encoding) { _encoding = encoding; return this; }
+
+    /// <summary>The largest LengthPrefixed frame in bytes; a larger one closes the connection. Default 32 MB, 0 for no limit.</summary>
+    public TcpBuilder MaxFrameSize(int bytes) { _maxFrameSize = bytes; return this; }
+
+    /// <summary>The longest TextLine line in bytes; a longer one closes the connection. Default 1 MB, 0 for no limit.</summary>
+    public TcpBuilder MaxLineLength(int bytes) { _maxLineLength = bytes; return this; }
 
     // ── Socket ──────────────────────────────────────────────────────
 
@@ -158,6 +166,8 @@ public sealed class TcpBuilder
         AppendBool("lengthPrefixed", _lengthPrefixed);
         AppendStr("delimiter", _delimiter);
         AppendStr("encoding", _encoding);
+        AppendInt("maxFrameSize", _maxFrameSize);
+        AppendInt("maxLineLength", _maxLineLength);
         AppendBoolN("keepAlive", _keepAlive);
         AppendBoolN("noDelay", _noDelay);
         AppendInt("receiveBufferSize", _receiveBufferSize);

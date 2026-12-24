@@ -108,7 +108,7 @@ public sealed class LlmConsumer : IConsumer
             using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
                 (_endpoint.Component as ComponentBase)?.Context,
                 $"llm {_endpoint.ConnectionFactoryName} receive", ActivityKind.Consumer, "messaging.system", "llm",
-                _endpoint.Uri.NormalizedKey, null, static (_, _) => null, operation: "receive");
+                _endpoint.Uri.MaskedKey, null, static (_, _) => null, operation: "receive");
             try
             {
                 await FireOnceAsync(span.Activity, ct).ConfigureAwait(false);
@@ -184,7 +184,9 @@ public sealed class LlmConsumer : IConsumer
             var conversationId = _options.Conversation switch
             {
                 "header" => null, // no header on a scheduler-born exchange
-                "property" => exchange.RouteId,
+                // The engine runs before the exchange enters the route, so exchange.RouteId is not set yet: the key is
+                // the id of the route this consumer feeds.
+                "property" => (ctx as RouteContext)?.Routes.FirstOrDefault(r => ReferenceEquals(r.Consumer, this))?.RouteId,
                 _ => null
             };
 

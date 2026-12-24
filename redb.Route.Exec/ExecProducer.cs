@@ -69,7 +69,7 @@ public sealed class ExecProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"exec {executable}", ActivityKind.Client,
             "process.executable.name", executable,
-            _endpoint.Uri.NormalizedKey);
+            _endpoint.Uri.MaskedKey);
 
         try
         {

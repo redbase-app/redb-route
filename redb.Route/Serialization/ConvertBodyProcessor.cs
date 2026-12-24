@@ -53,14 +53,14 @@ public sealed class ConvertBodyProcessor : IProcessor
         // byte[] → string
         if (_targetType == typeof(string) && body is byte[] bytes)
         {
-            var encoding = GetEncoding(contentType);
+            var encoding = ContentTypeCharset.EncodingOf(contentType);
             return encoding.GetString(bytes);
         }
 
         // string → byte[]
         if (_targetType == typeof(byte[]) && body is string str)
         {
-            var encoding = GetEncoding(contentType);
+            var encoding = ContentTypeCharset.EncodingOf(contentType);
             return encoding.GetBytes(str);
         }
 
@@ -70,7 +70,7 @@ public sealed class ConvertBodyProcessor : IProcessor
 
         // string → Stream
         if (_targetType == typeof(Stream) && body is string s)
-            return new MemoryStream(GetEncoding(contentType).GetBytes(s));
+            return new MemoryStream(ContentTypeCharset.EncodingOf(contentType).GetBytes(s));
 
         // string/byte[] → T via registered serializer when ContentType is known
         if (contentType is not null)
@@ -120,34 +120,11 @@ public sealed class ConvertBodyProcessor : IProcessor
         // Stream → string
         if (_targetType == typeof(string))
         {
-            using var reader = new StreamReader(stream, GetEncoding(contentType), leaveOpen: true);
+            using var reader = new StreamReader(stream, ContentTypeCharset.EncodingOf(contentType), leaveOpen: true);
             return await reader.ReadToEndAsync(ct).ConfigureAwait(false);
         }
 
         throw new InvalidOperationException(
             $"Cannot convert body of type 'Stream' to '{_targetType.Name}'.");
-    }
-
-    private static Encoding GetEncoding(string? contentType)
-    {
-        if (contentType is null)
-            return Encoding.UTF8;
-
-        // Parse charset from ContentType, e.g. "text/plain; charset=iso-8859-1"
-        var charsetIndex = contentType.IndexOf("charset=", StringComparison.OrdinalIgnoreCase);
-        if (charsetIndex >= 0)
-        {
-            var charset = contentType[(charsetIndex + 8)..].Trim().TrimEnd(';').Trim();
-            try
-            {
-                return Encoding.GetEncoding(charset);
-            }
-            catch
-            {
-                // Unknown charset — fall back to UTF-8
-            }
-        }
-
-        return Encoding.UTF8;
     }
 }

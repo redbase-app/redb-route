@@ -73,6 +73,25 @@ public class SignalROptionsTests
         opts.Invoking(o => o.Validate()).Should().Throw<ArgumentException>();
     }
 
+    [Theory]
+    [InlineData("All")]
+    [InlineData("group")]
+    [InlineData("User")]
+    [InlineData("CONNECTION")]
+    [InlineData("${header.audience}")]
+    public void Validate_KnownOrComputedTargetType_DoesNotThrow(string targetType)
+    {
+        var opts = new SignalREndpointOptions { TargetType = targetType };
+        opts.Invoking(o => o.Validate()).Should().NotThrow();
+    }
+
+    [Fact]
+    public void Validate_UnknownTargetType_Throws()
+    {
+        var opts = new SignalREndpointOptions { TargetType = "Everyone" };
+        opts.Invoking(o => o.Validate()).Should().Throw<ArgumentException>().WithMessage("*targetType*Everyone*");
+    }
+
     // ── BindFromUri ──
 
     [Fact]

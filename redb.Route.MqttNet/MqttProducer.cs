@@ -80,7 +80,7 @@ internal sealed class MqttProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"{topic} publish", ActivityKind.Producer,
             "messaging.system", "mqtt",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: topic,
             operation: "publish");
 

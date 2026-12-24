@@ -372,6 +372,9 @@ public sealed partial class RabbitMQConsumer : PushConsumer
 
     private async Task OnMessageReceivedAsync(object sender, BasicDeliverEventArgs ea)
     {
+        // In work until it is settled, not only until the route ends: a stop closes the channel after the drain, and a
+        // channel closed under an ack gives a processed message back to the queue.
+        using var inWork = TrackInflight();
         // The channel the delivery came on: its tag is valid only there, also after a resubscribe replaced _channel.
         var channel = (sender as AsyncEventingBasicConsumer)?.Channel ?? _channel;
         // In ackMode=auto the broker settled the delivery on hand-off: there is nothing to ack or nack.
@@ -527,7 +530,7 @@ public sealed partial class RabbitMQConsumer : PushConsumer
         var span = RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{ea.Exchange} receive", ActivityKind.Consumer, "messaging.system", "rabbitmq",
-            _endpoint.Uri.NormalizedKey, ea.BasicProperties.Headers, ReadTraceHeader,
+            _endpoint.Uri.MaskedKey, ea.BasicProperties.Headers, ReadTraceHeader,
             destination: ea.Exchange, operation: "receive");
 
         if (span.Activity is { IsAllDataRequested: true } activity)

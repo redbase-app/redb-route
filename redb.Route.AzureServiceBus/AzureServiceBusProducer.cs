@@ -24,7 +24,7 @@ internal sealed class AzureServiceBusProducer : ConnectableProducer
     private ServiceBusSender? _sender;
 
     protected override IEndpoint ProducerEndpoint => _endpoint;
-    protected override string ProducerName => _endpoint.Uri.NormalizedKey;
+    protected override string ProducerName => _endpoint.Uri.ToString();
 
     internal AzureServiceBusProducer(AzureServiceBusEndpoint endpoint,
         AzureServiceBusEndpointOptions options)
@@ -57,7 +57,7 @@ internal sealed class AzureServiceBusProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_endpoint.EntityName} send", ActivityKind.Producer,
             "messaging.system", "azureservicebus",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _endpoint.EntityName,
             operation: "send");
 

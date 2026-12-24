@@ -23,6 +23,9 @@ public sealed class MqttConsumerSettleTests
         public required IConsumer Consumer { get; init; }
         public int Acks;
 
+        /// <summary>The broker takes an acknowledgement when this ends.</summary>
+        public Task AckTaken = Task.CompletedTask;
+
         public MqttApplicationMessageReceivedEventArgs Args(MqttQualityOfServiceLevel qos, string payload = "m")
         {
             var message = new MqttApplicationMessageBuilder()
@@ -32,7 +35,7 @@ public sealed class MqttConsumerSettleTests
                 .Build();
             return new MqttApplicationMessageReceivedEventArgs("c1", message,
                 new MqttPublishPacket { Topic = "test/topic", QualityOfServiceLevel = qos },
-                (_, _) => { Interlocked.Increment(ref Acks); return Task.CompletedTask; });
+                (_, _) => { Interlocked.Increment(ref Acks); return AckTaken; });
         }
 
         public Task Receive(MqttApplicationMessageReceivedEventArgs args)
@@ -68,8 +71,7 @@ public sealed class MqttConsumerSettleTests
             .Returns(Task.FromResult(new MqttClientConnectResult { IsSessionPresent = true }));
 
         var factory = Substitute.For<IMqttClientFactory>();
-        factory.CreateConnectedClientAsync(Arg.Any<MqttBrokerOptions>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(client));
+        factory.ReturnsClient(client);
         var registry = Substitute.For<IMqttBrokerRegistry>();
         registry.GetOptions("main").Returns(new MqttBrokerOptions { Server = "localhost" });
         registry.Contains("main").Returns(true);
@@ -224,6 +226,44 @@ public sealed class MqttConsumerSettleTests
         h.Acks.Should().Be(1);
         h.Mqtt.FailedReconnects.Should().Be(0, "a success resets the backoff");
     }
+
+    /// <summary>
+    /// The route has ended, the broker has not taken the acknowledgement yet: a stop waits for it before it disconnects.
+    /// A connection closed under it makes the broker send a processed message again.
+    /// </summary>
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(4, false)]
+    [InlineData(4, true)]
+    public async Task AStop_WaitsForTheAcknowledgement_BeforeItDisconnects(int concurrentConsumers, bool routeFails)
+    {
+        // A failed message is acknowledged when the session is not kept.
+        var h = await StartAsync(routeFails ? Failing() : Succeeding(), keptSession: !routeFails, concurrentConsumers);
+        var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.AckTaken = taken.Task;
+
+        // On a thread of its own: the substitute hands the message over and waits for the handler, which waits for the ack.
+        var receiving = Task.Run(() => h.Receive(h.Args(MqttQualityOfServiceLevel.AtLeastOnce)));
+        await WaitUntil(() => Volatile.Read(ref h.Acks) == 1);
+
+        var stop = h.Consumer.Stop();
+        await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(1)));
+        var disconnectedUnderIt = Disconnects(h.Client) > 0;
+        var stoppedUnderIt = stop.IsCompleted;
+
+        taken.SetResult();
+        await receiving.WaitAsync(TimeSpan.FromSeconds(10));
+        await stop.WaitAsync(TimeSpan.FromSeconds(10));
+
+        disconnectedUnderIt.Should().BeFalse("the broker had not taken the acknowledgement yet");
+        stoppedUnderIt.Should().BeFalse("a message is in work until it is settled");
+        Disconnects(h.Client).Should().Be(1, "the stop goes on once the message is settled");
+        h.Acks.Should().Be(1);
+    }
+
+    private static int Disconnects(IMqttClient client)
+        => client.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IMqttClient.DisconnectAsync));
 
     [Theory]
     [InlineData(1, 128_000, 1_000)]

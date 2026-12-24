@@ -57,7 +57,7 @@ public sealed partial class RedisConsumer
             var items = collected.Items;
             using var span = BatchDispatcher<StreamEntry>.StartSpan(
                 (_endpoint.Component as ComponentBase)?.Context, $"redis {_endpoint.OperationType} receive", "redis",
-                _endpoint.Uri.NormalizedKey, _endpoint.Resource, [], items.Count);
+                _endpoint.Uri.MaskedKey, _endpoint.Resource, [], items.Count);
 
             IncrementInflight();
             try
@@ -82,10 +82,12 @@ public sealed partial class RedisConsumer
 
     /// <summary>
     /// One stream entry as a message, the same for a single entry and an element of a batch: the body the entry's fields
-    /// (raw strings), the stream, the id and each field as headers.
+    /// (raw strings), the stream, the id and each field as headers. The entry's bytes are counted here: the core counts
+    /// a string or a byte body by itself, but the fields are an object body it counts as 0.
     /// </summary>
-    private static Message StreamMessage(StreamEntry entry, string streamName)
+    private Message StreamMessage(StreamEntry entry, string streamName)
     {
+        _endpoint.RecordBytesIn(EntryBytes(entry));
         var fields = entry.Values.ToDictionary(nv => nv.Name.ToString(), nv => (object?)nv.Value.ToString());
         var message = new Message(fields);
         message.Headers[RedisHeaders.Stream] = streamName;
@@ -95,6 +97,15 @@ public sealed partial class RedisConsumer
         foreach (var nv in entry.Values)
             message.Headers[$"{RedisHeaders.StreamFieldPrefix}{nv.Name}"] = nv.Value.ToString();
         return message;
+    }
+
+    /// <summary>The bytes of a stream entry as Redis holds them: every field name and value.</summary>
+    internal static long EntryBytes(StreamEntry entry)
+    {
+        long bytes = 0;
+        foreach (var nv in entry.Values)
+            bytes += (((byte[]?)nv.Name)?.Length ?? 0) + (((byte[]?)nv.Value)?.Length ?? 0);
+        return bytes;
     }
 
     /// <summary>

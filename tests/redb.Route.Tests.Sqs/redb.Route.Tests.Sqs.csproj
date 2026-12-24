@@ -11,6 +11,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/AsyncOnlyStream.cs" Link="Shared/AsyncOnlyStream.cs" />
     <Compile Include="../redb.Route.Tests/Telemetry/RouteTelemetryProbe.cs" Link="Shared/RouteTelemetryProbe.cs" />
   </ItemGroup>
 

@@ -18,13 +18,19 @@
     <InternalsVisibleTo Include="redb.Route.S3" />
     <InternalsVisibleTo Include="redb.Route.Tests.S3" />
     <InternalsVisibleTo Include="redb.Route.Firebase" />
+    <InternalsVisibleTo Include="redb.Route.Telegram" />
     <InternalsVisibleTo Include="redb.Route.DataFormats.XmlJson" />
     <InternalsVisibleTo Include="redb.Route.Tests.DataFormats" />
     <InternalsVisibleTo Include="redb.Route.Tests.Firebase" />
     <InternalsVisibleTo Include="redb.Route.Tests.Xml" />
     <InternalsVisibleTo Include="redb.Route.Xml.CodeGen" />
     <InternalsVisibleTo Include="redb.Route.XPath2" />
+    <InternalsVisibleTo Include="redb.Route.Http" />
     <InternalsVisibleTo Include="redb.Route.Tests.XPath2" />
+    <InternalsVisibleTo Include="redb.Route.Elasticsearch" />
+    <InternalsVisibleTo Include="redb.Route.Sqs" />
+    <InternalsVisibleTo Include="redb.Route.Llm.Mcp" />
+    <InternalsVisibleTo Include="redb.Route.Soap" />
   </ItemGroup>
 
   <!-- Microsoft.Extensions: one version for every target framework (Directory.Packages.props). -->

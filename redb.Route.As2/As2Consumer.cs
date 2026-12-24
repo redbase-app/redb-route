@@ -712,7 +712,7 @@ internal sealed class As2Consumer : IConsumer
     internal static TransportSpan StartReceiveSpan(As2Endpoint endpoint, HttpRequest request) =>
         RouteTelemetryExtensions.StartConsumerSpan(
             endpoint.Context, $"{endpoint.Uri.Path} receive", ActivityKind.Consumer,
-            "messaging.system", "as2", endpoint.Uri.NormalizedKey,
+            "messaging.system", "as2", endpoint.Uri.MaskedKey,
             request.Headers, static (headers, name) => headers.TryGetValue(name, out var value) ? value.ToString() : null,
             InboundParent.HostRequest, destination: endpoint.Uri.Path, operation: "receive");
 

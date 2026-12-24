@@ -103,63 +103,57 @@ public sealed class RedbToolResultCache : IToolCacheStore
 
         await using var ownedScope = owned;
 
-        var existing = await redb.Query<ToolCacheProps>()
-            .WhereRedb(o => o.ValueUnique == RedbUniqueKey.Normalize(cacheKey))
-            .FirstOrDefaultAsync()
-            .ConfigureAwait(false);
-
+        var key = RedbUniqueKey.Normalize(cacheKey);
         var now = DateTimeOffset.UtcNow;
         var expiresAt = ttl is { } span && span > TimeSpan.Zero ? now.Add(span) : (DateTimeOffset?)null;
 
-        if (existing is null)
+        // The cache key rides in _value_unique: of two concurrent SetAsync for one key the per-scheme unique index lets
+        // exactly one insert through. A Set is last-writer-wins: a lost race (the key inserted by another writer, or the
+        // row evicted by one between the read and the save) reads the key again and writes onto what is there now.
+        while (true)
         {
-            // The cache key rides in _value_unique: of two concurrent SetAsync for one
-            // key the per-scheme unique index lets exactly one insert through — before,
-            // both inserted and readers picked an arbitrary (possibly stale) copy.
-            var row = new RedbObject<ToolCacheProps>
+            ct.ThrowIfCancellationRequested();
+            var existing = await redb.Query<ToolCacheProps>()
+                .WhereRedb(o => o.ValueUnique == key)
+                .FirstOrDefaultAsync()
+                .ConfigureAwait(false);
+
+            RedbObject<ToolCacheProps> row;
+            if (existing is null)
             {
-                value_string = cacheKey,
-                ValueUnique = RedbUniqueKey.Normalize(cacheKey),
-                Props = new ToolCacheProps
+                row = new RedbObject<ToolCacheProps>
                 {
-                    OutputJson = outputJson,
-                    CreatedAtUtc = now,
-                    ExpiresAtUtc = expiresAt
-                }
-            };
+                    value_string = cacheKey,
+                    ValueUnique = key,
+                    Props = new ToolCacheProps
+                    {
+                        OutputJson = outputJson,
+                        CreatedAtUtc = now,
+                        ExpiresAtUtc = expiresAt
+                    }
+                };
+            }
+            else
+            {
+                // Hash-pre-check: idempotent SetAsync (same json/ttl/key) becomes
+                // a no-op instead of a round-trip through SaveAsync change-tracking.
+                var hashBefore = existing.ComputeHash();
+                existing.Props.OutputJson = outputJson;
+                existing.Props.CreatedAtUtc = now;
+                existing.Props.ExpiresAtUtc = expiresAt;
+                if (existing.ComputeHash() == hashBefore) return;
+                existing.date_modify = now;
+                row = existing;
+            }
+
             try
             {
                 await redb.SaveAsync(row).ConfigureAwait(false);
+                return;
             }
-            catch (RedbUniqueViolationException)
+            catch (Exception ex) when (StoreRace.IsLost(ex))
             {
-                // Lost the creation race — a cache Set is last-writer-wins, so write
-                // onto the winner's row, resolved by the key that collided.
-                var winnerKey = row.ValueUnique;
-                var winner = await redb.Query<ToolCacheProps>()
-                    .WhereRedb(o => o.ValueUnique == winnerKey)
-                    .FirstOrDefaultAsync()
-                    .ConfigureAwait(false);
-                if (winner is null) throw; // the key vanished again (evicted mid-race)
-
-                winner.Props.OutputJson = outputJson;
-                winner.Props.CreatedAtUtc = now;
-                winner.Props.ExpiresAtUtc = expiresAt;
-                winner.date_modify = now;
-                await redb.SaveAsync(winner).ConfigureAwait(false);
             }
-        }
-        else
-        {
-            // Hash-pre-check: idempotent SetAsync (same json/ttl/key) becomes
-            // a no-op instead of a round-trip through SaveAsync change-tracking.
-            var hashBefore = existing.ComputeHash();
-            existing.Props.OutputJson = outputJson;
-            existing.Props.CreatedAtUtc = now;
-            existing.Props.ExpiresAtUtc = expiresAt;
-            if (existing.ComputeHash() == hashBefore) return;
-            existing.date_modify = now;
-            await redb.SaveAsync(existing).ConfigureAwait(false);
         }
     }
 

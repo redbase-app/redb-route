@@ -23,7 +23,7 @@ internal sealed class FirebaseStorageProducer : ConnectableProducer
     protected override IEndpoint ProducerEndpoint => _endpoint;
 
     /// <inheritdoc />
-    protected override string ProducerName => _endpoint.Uri.NormalizedKey;
+    protected override string ProducerName => _endpoint.Uri.ToString();
 
     internal FirebaseStorageProducer(FirebaseStorageEndpoint endpoint, FirebaseStorageEndpointOptions options)
     {
@@ -48,7 +48,7 @@ internal sealed class FirebaseStorageProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"gcs {_options.Operation}", ActivityKind.Client,
             "redb.system", "gcs",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _endpoint.BucketName,
             operation: _options.Operation.ToString());
 

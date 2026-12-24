@@ -39,6 +39,12 @@ public class QuartzRouteJob : IJob
         var metaData = await context.Scheduler.GetMetaData(context.CancellationToken).ConfigureAwait(false);
         if (!metaData.JobStoreSupportsPersistence)
         {
+            // A paused trigger is kept on purpose: a route stopped with pauseJob, or an operator's pause. A fire handed
+            // to a worker just before that pause reaches here after the consumer went, and must not remove it.
+            if (await context.Scheduler.GetTriggerState(context.Trigger.Key, context.CancellationToken).ConfigureAwait(false)
+                == TriggerState.Paused)
+                return;
+
             // In-memory: the job is this process's own and its consumer is gone — clean up job + trigger.
             await QuartzConsumerBase.CleanupOrphanedJob(
                 context.Scheduler, context.JobDetail.Key, context.Trigger.Key).ConfigureAwait(false);

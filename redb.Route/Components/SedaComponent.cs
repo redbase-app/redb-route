@@ -188,14 +188,14 @@ public class SedaProducer : IProducer
     /// <inheritdoc />
     public Task Start(CancellationToken ct = default)
     {
-        _logger?.LogInformation("SEDA producer started: {Name}", EndpointUri.ForLog(_endpoint.Uri.NormalizedKey, _logger));
+        _logger?.LogInformation("SEDA producer started: {Name}", EndpointUri.ForLog(_endpoint.Uri.ToString(), _logger));
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
     public Task Stop(CancellationToken ct = default)
     {
-        _logger?.LogInformation("SEDA producer stopped: {Name}", EndpointUri.ForLog(_endpoint.Uri.NormalizedKey, _logger));
+        _logger?.LogInformation("SEDA producer stopped: {Name}", EndpointUri.ForLog(_endpoint.Uri.ToString(), _logger));
         return Task.CompletedTask;
     }
 }
@@ -214,7 +214,7 @@ public class SedaConsumer : DrainableConsumer
     protected override IEndpoint ConsumerEndpoint => _endpoint;
 
     /// <inheritdoc />
-    protected override string ConsumerName => _endpoint.Uri.NormalizedKey;
+    protected override string ConsumerName => _endpoint.Uri.ToString();
 
     /// <summary>Total number of exchanges processed across all workers.</summary>
     public long ProcessedCount => Interlocked.Read(ref _processedCount);

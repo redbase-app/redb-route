@@ -112,8 +112,10 @@ internal sealed class ElasticsearchConsumer : DrainableConsumer
 
         await ProcessHitsAsync(response.Hits, ct).ConfigureAwait(false);
 
-        // Update search_after cursor from last hit
-        if (response.Hits.Count > 0)
+        // Update search_after cursor from last hit. A consumer that deletes what it read keeps none: the hits are gone,
+        // and a cursor on the default _doc order skips a document indexed later with a lower Lucene number (a restart or
+        // a merge drops the segment of the deleted ones).
+        if (response.Hits.Count > 0 && !_options.DeleteAfterRead)
         {
             var lastHit = response.Hits.Last();
             _lastSortValues = lastHit.Sort;
@@ -240,7 +242,7 @@ internal sealed class ElasticsearchConsumer : DrainableConsumer
         using var span = RouteTelemetryExtensions.StartConsumerSpan<object?>(
             (_endpoint.Component as ComponentBase)?.Context,
             $"es {_endpoint.IndexName} receive", ActivityKind.Consumer, "db.system", "elasticsearch",
-            _endpoint.Uri.NormalizedKey, null, static (_, _) => null, destination: _endpoint.IndexName, operation: "receive");
+            _endpoint.Uri.MaskedKey, null, static (_, _) => null, destination: _endpoint.IndexName, operation: "receive");
         await ProcessWithTracking(exchange, span, ct).ConfigureAwait(false);
     }
 
@@ -263,22 +265,19 @@ internal sealed class ElasticsearchConsumer : DrainableConsumer
     {
         if (!string.IsNullOrEmpty(_options.Sort))
         {
-            // Parse "field:order,field2:order2" format
+            // Parse "field:order,field2:order2" format. One sort entry per field: a single descriptor keeps only the
+            // field set last, so "ts:asc,eid:asc" sorted by eid alone.
             var sortParts = _options.Sort.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            s.Sort(sortBuilder =>
+            s.Sort(sortParts.Select(part =>
             {
-                foreach (var part in sortParts)
-                {
-                    var fieldOrder = part.Split(':', 2);
-                    var fieldName = fieldOrder[0].Trim();
-                    var order = fieldOrder.Length > 1 &&
-                                fieldOrder[1].Trim().Equals("desc", StringComparison.OrdinalIgnoreCase)
-                        ? SortOrder.Desc
-                        : SortOrder.Asc;
-
-                    sortBuilder.Field(fieldName, f => f.Order(order));
-                }
-            });
+                var fieldOrder = part.Split(':', 2);
+                var fieldName = fieldOrder[0].Trim();
+                var order = fieldOrder.Length > 1 &&
+                            fieldOrder[1].Trim().Equals("desc", StringComparison.OrdinalIgnoreCase)
+                    ? SortOrder.Desc
+                    : SortOrder.Asc;
+                return (Action<SortOptionsDescriptor<JsonObject>>)(sortBuilder => sortBuilder.Field(fieldName, f => f.Order(order)));
+            }).ToArray());
         }
         else
         {

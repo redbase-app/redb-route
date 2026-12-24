@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Text;
 using Amazon.S3;
 using Amazon.S3.Model;
@@ -637,6 +638,51 @@ public sealed class S3IntegrationTests : IAsyncLifetime
         exchange.In.Headers[S3Headers.ProducedBucketName].Should().Be(TestBucket, "a multipart upload reports as a single PUT does");
         exchange.In.Headers[S3Headers.ProducedKey].Should().Be(key);
         exchange.In.Headers[S3Headers.ETag].Should().NotBeNull();
+
+        await CleanupPrefixAsync(TestBucket, prefix);
+    }
+
+    [Fact]
+    public async Task Producer_MultiPartUpload_KeepsTheObjectSettingsOfASinglePut()
+    {
+        var prefix = UniquePrefix();
+        var key = $"{prefix}multipart-meta.dat";
+        var ep = CreateEndpoint(TestBucket, $"keyName={key}&multiPartUpload=true&partSize=5242880" +
+            "&metadata=origin%3Droute&cacheControl=no-cache&contentDisposition=attachment&contentType=application/x-test");
+        var producer = (S3Producer)ep.CreateProducer();
+        await producer.Start();
+
+        await producer.Process(new Exchange(new Message { Body = new byte[6 * 1024 * 1024] }));
+        await producer.Stop();
+
+        var head = await _rawClient!.GetObjectMetadataAsync(TestBucket, key);
+        head.Metadata["origin"].Should().Be("route");
+        head.Headers.CacheControl.Should().Be("no-cache");
+        head.Headers.ContentDisposition.Should().Be("attachment");
+        head.Headers.ContentType.Should().Be("application/x-test");
+
+        await CleanupPrefixAsync(TestBucket, prefix);
+    }
+
+    [Fact]
+    public async Task Producer_ConditionalMultiPartUpload_LeavesAnExistingObjectAsItWas()
+    {
+        var prefix = UniquePrefix();
+        var key = $"{prefix}multipart-conditional.dat";
+        await _rawClient!.PutObjectAsync(new PutObjectRequest { BucketName = TestBucket, Key = key, ContentBody = "first" });
+        var ep = CreateEndpoint(TestBucket, $"keyName={key}&multiPartUpload=true&partSize=5242880&conditionalWrite=true");
+        var producer = (S3Producer)ep.CreateProducer();
+        await producer.Start();
+
+        var act = () => producer.Process(new Exchange(new Message { Body = new byte[6 * 1024 * 1024] }));
+
+        (await act.Should().ThrowAsync<AmazonS3Exception>()).Which.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        await producer.Stop();
+        var kept = await _rawClient.GetObjectAsync(TestBucket, key);
+        using (var reader = new StreamReader(kept.ResponseStream))
+            (await reader.ReadToEndAsync()).Should().Be("first");
+        var uploads = await _rawClient.ListMultipartUploadsAsync(new ListMultipartUploadsRequest { BucketName = TestBucket, Prefix = prefix });
+        (uploads.MultipartUploads ?? []).Should().BeEmpty("the parts of the refused upload are dropped");
 
         await CleanupPrefixAsync(TestBucket, prefix);
     }

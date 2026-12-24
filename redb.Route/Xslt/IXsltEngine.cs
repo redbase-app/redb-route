@@ -5,7 +5,7 @@ namespace redb.Route.Xslt;
 /// </summary>
 public enum XsltOutput
 {
-    /// <summary>A <see cref="string"/> (default).</summary>
+    /// <summary>A <see cref="string"/> (default); an XML declaration in it names UTF-8, the encoding producers write text in.</summary>
     String,
 
     /// <summary>A <see cref="byte"/> array, encoded per the stylesheet's <c>xsl:output</c> encoding.</summary>

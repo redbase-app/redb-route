@@ -119,7 +119,8 @@ public sealed class ElasticsearchEndpoint : EndpointBase<ElasticsearchEndpointOp
     {
         // ElasticsearchClient uses HttpClient internally — no explicit dispose needed
         _client = null;
-        _clientLock.Dispose();
+        // The lock lives as long as the endpoint: the route context keeps the endpoint and starts it again after a
+        // stop. It holds no wait handle, so there is nothing to release here.
         Logger?.LogInformation("Elasticsearch endpoint stopped: {Uri}", EndpointUri.ForLog(Uri.ToString(), Logger));
         return base.Stop(ct);
     }

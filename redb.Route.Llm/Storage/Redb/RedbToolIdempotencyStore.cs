@@ -126,51 +126,47 @@ public sealed class RedbToolIdempotencyStore : IToolIdempotencyStore
         var redb = Resolve(exchange, out var owned);
         await using var scope = owned;
 
-        var row = await redb.Query<ToolIdempotencyProps>()
-            .WhereRedb(x => x.ValueUnique == RedbUniqueKey.Normalize(key))
-            .FirstOrDefaultAsync()
-            .ConfigureAwait(false);
-
-        if (row is null)
+        // The composite key rides in _value_unique: the reservation protocol makes a second completer rare (release +
+        // re-reserve, crash recovery), but when one appears the unique index keeps the output on a single row. A lost
+        // race (the key inserted by another completer, or the row of a released call sent to the trash between the read
+        // and the save) reads the key again and writes onto what is there now.
+        var unique = RedbUniqueKey.Normalize(key);
+        while (true)
         {
-            // The composite key rides in _value_unique: the reservation protocol makes
-            // a second completer rare (release + re-reserve, crash recovery), but when
-            // one appears the unique index keeps the output on a single row.
-            row = new RedbObject<ToolIdempotencyProps>
+            ct.ThrowIfCancellationRequested();
+            var row = await redb.Query<ToolIdempotencyProps>()
+                .WhereRedb(x => x.ValueUnique == unique)
+                .FirstOrDefaultAsync()
+                .ConfigureAwait(false);
+
+            if (row is null)
             {
-                value_string = key,
-                ValueUnique = RedbUniqueKey.Normalize(key),
-                Props = new ToolIdempotencyProps
+                row = new RedbObject<ToolIdempotencyProps>
                 {
-                    ToolName = null,
-                    OutputJson = outputJson,
-                    CreatedAtUtc = DateTimeOffset.UtcNow
-                }
-            };
+                    value_string = key,
+                    ValueUnique = unique,
+                    Props = new ToolIdempotencyProps
+                    {
+                        ToolName = null,
+                        OutputJson = outputJson,
+                        CreatedAtUtc = DateTimeOffset.UtcNow
+                    }
+                };
+            }
+            else
+            {
+                row.Props.OutputJson = outputJson;
+                row.date_modify = DateTimeOffset.UtcNow;
+            }
+
             try
             {
                 await redb.SaveAsync(row).ConfigureAwait(false);
+                break;
             }
-            catch (RedbUniqueViolationException)
+            catch (Exception ex) when (StoreRace.IsLost(ex))
             {
-                // Lost the creation race — write this completion onto the winner's row.
-                var winnerKey = row.ValueUnique;
-                var winner = await redb.Query<ToolIdempotencyProps>()
-                    .WhereRedb(x => x.ValueUnique == winnerKey)
-                    .FirstOrDefaultAsync()
-                    .ConfigureAwait(false);
-                if (winner is null) throw; // the key vanished again (released mid-race)
-
-                winner.Props.OutputJson = outputJson;
-                winner.date_modify = DateTimeOffset.UtcNow;
-                await redb.SaveAsync(winner).ConfigureAwait(false);
             }
-        }
-        else
-        {
-            row.Props.OutputJson = outputJson;
-            row.date_modify = DateTimeOffset.UtcNow;
-            await redb.SaveAsync(row).ConfigureAwait(false);
         }
         await ReservationsOf(exchange).Confirm(key, ct).ConfigureAwait(false);
     }

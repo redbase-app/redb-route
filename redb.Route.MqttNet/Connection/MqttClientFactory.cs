@@ -12,6 +12,23 @@ public interface IMqttClientFactory
         MqttBrokerOptions options,
         string? clientIdOverride = null,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Creates a connected MQTT client whose messages go to <paramref name="onMessage"/> from the connect on. A kept
+    /// session sends what it holds right after the connect: a handler attached later misses it, and MQTTnet acknowledges a
+    /// message no handler takes. A factory that connects the client itself attaches the handler before the connect; the
+    /// default attaches it after <see cref="CreateConnectedClientAsync(MqttBrokerOptions, string?, CancellationToken)"/>.
+    /// </summary>
+    async Task<IMqttClient> CreateConnectedClientAsync(
+        MqttBrokerOptions options,
+        string? clientIdOverride,
+        Func<MqttApplicationMessageReceivedEventArgs, Task> onMessage,
+        CancellationToken ct = default)
+    {
+        var client = await CreateConnectedClientAsync(options, clientIdOverride, ct).ConfigureAwait(false);
+        client.ApplicationMessageReceivedAsync += onMessage;
+        return client;
+    }
 }
 
 /// <summary>
@@ -24,6 +41,13 @@ internal sealed class DefaultMqttClientFactory : IMqttClientFactory
         MqttBrokerOptions options,
         string? clientIdOverride = null,
         CancellationToken ct = default)
+    {
+        var client = Create(options, clientIdOverride, out var mqttOptions);
+        await client.ConnectAsync(mqttOptions, ct).ConfigureAwait(false);
+        return client;
+    }
+
+    private static IMqttClient Create(MqttBrokerOptions options, string? clientIdOverride, out MqttClientOptions mqttOptions)
     {
         var factory = new MqttClientFactory();
         var client = factory.CreateMqttClient();
@@ -48,8 +72,29 @@ internal sealed class DefaultMqttClientFactory : IMqttClientFactory
         if (options.UseTls)
             builder.WithTlsOptions(o => { });
 
-        var mqttOptions = builder.Build();
-        await client.ConnectAsync(mqttOptions, ct).ConfigureAwait(false);
+        mqttOptions = builder.Build();
+        return client;
+    }
+
+    /// <inheritdoc/>
+    public async Task<IMqttClient> CreateConnectedClientAsync(
+        MqttBrokerOptions options,
+        string? clientIdOverride,
+        Func<MqttApplicationMessageReceivedEventArgs, Task> onMessage,
+        CancellationToken ct = default)
+    {
+        var client = Create(options, clientIdOverride, out var mqttOptions);
+        client.ApplicationMessageReceivedAsync += onMessage;
+        try
+        {
+            await client.ConnectAsync(mqttOptions, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            client.ApplicationMessageReceivedAsync -= onMessage;
+            client.Dispose();
+            throw;
+        }
         return client;
     }
 }

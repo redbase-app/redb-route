@@ -113,7 +113,9 @@ var archiveServices = new ServiceCollection();
 // register redb for the archive database here (AddRedb... for your provider)
 var archiveProvider = archiveServices.BuildServiceProvider();
 
-context.RegisterRedbService("archive-db", archiveProvider.GetRequiredService<IRedbService>());
+// The registered instance lives in this scope: dispose the scope after the context has stopped, not before.
+var archiveScope = archiveProvider.CreateAsyncScope();
+context.RegisterRedbService("archive-db", archiveScope.ServiceProvider.GetRequiredService<IRedbService>());
 ```
 
 Because the instance knows its container, route steps get a scope per exchange and `CreateRedbScope` works, with no

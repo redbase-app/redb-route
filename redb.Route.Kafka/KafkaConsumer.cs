@@ -514,7 +514,7 @@ public sealed class KafkaConsumer : DrainableConsumer
         var records = collected.Items;
         using var span = BatchDispatcher<ConsumeResult<string, byte[]>>.StartSpan(
             (_endpoint.Component as ComponentBase)?.Context, $"{records[0].Topic} receive", "kafka",
-            _endpoint.Uri.NormalizedKey, records[0].Topic,
+            _endpoint.Uri.MaskedKey, records[0].Topic,
             records.Select(r => RouteTelemetryExtensions.ExtractTraceContext(r.Message.Headers, ReadTraceHeader)),
             records.Count);
         span.Activity?.SetTag("messaging.kafka.consumer.group", _options.GroupId);
@@ -671,7 +671,7 @@ public sealed class KafkaConsumer : DrainableConsumer
         var span = RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{topic} receive", ActivityKind.Consumer,
-            "messaging.system", "kafka", _endpoint.Uri.NormalizedKey,
+            "messaging.system", "kafka", _endpoint.Uri.MaskedKey,
             carrier, ReadTraceHeader,
             destination: topic, operation: "receive", links: links);
         span.Activity?.SetTag("messaging.kafka.consumer.group", _options.GroupId);

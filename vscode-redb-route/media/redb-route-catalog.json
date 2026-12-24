@@ -1382,7 +1382,7 @@
       {
         "name": "EnvironmentOverrides",
         "type": "string",
-        "sensitive": false
+        "sensitive": true
       },
       {
         "name": "JsonResponse",
@@ -5876,7 +5876,7 @@
         "name": "CustomerKeyId",
         "type": "string",
         "default": "",
-        "sensitive": false
+        "sensitive": true
       },
       {
         "name": "CustomerKeyMD5",
@@ -6750,6 +6750,13 @@
         "name": "DefaultGroup",
         "type": "string",
         "sensitive": false
+      },
+      {
+        "name": "DetailedErrors",
+        "type": "bool",
+        "default": "false",
+        "sensitive": false,
+        "role": "consumer"
       },
       {
         "name": "Host",
@@ -8138,6 +8145,18 @@
         "sensitive": false
       },
       {
+        "name": "MaxFrameSize",
+        "type": "int",
+        "default": "33554432",
+        "sensitive": false
+      },
+      {
+        "name": "MaxLineLength",
+        "type": "int",
+        "default": "1048576",
+        "sensitive": false
+      },
+      {
         "name": "MaxReconnectAttempts",
         "type": "int",
         "default": "0",
@@ -8753,6 +8772,12 @@
         "sensitive": false
       },
       {
+        "name": "MaxMessageSize",
+        "type": "int",
+        "default": "33554432",
+        "sensitive": false
+      },
+      {
         "name": "MaxReconnectAttempts",
         "type": "int",
         "default": "0",
@@ -8812,6 +8837,12 @@
         "name": "SendBufferSize",
         "type": "int",
         "default": "8192",
+        "sensitive": false
+      },
+      {
+        "name": "SendTimeout",
+        "type": "int",
+        "default": "30000",
         "sensitive": false
       },
       {
@@ -8894,6 +8925,12 @@
         "sensitive": false
       },
       {
+        "name": "MaxMessageSize",
+        "type": "int",
+        "default": "33554432",
+        "sensitive": false
+      },
+      {
         "name": "MaxReconnectAttempts",
         "type": "int",
         "default": "0",
@@ -8953,6 +8990,12 @@
         "name": "SendBufferSize",
         "type": "int",
         "default": "8192",
+        "sensitive": false
+      },
+      {
+        "name": "SendTimeout",
+        "type": "int",
+        "default": "30000",
         "sensitive": false
       },
       {

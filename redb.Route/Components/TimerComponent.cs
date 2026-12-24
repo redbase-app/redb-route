@@ -86,7 +86,7 @@ public class TimerConsumer : DrainableConsumer
     protected override IEndpoint ConsumerEndpoint => _endpoint;
 
     /// <inheritdoc />
-    protected override string ConsumerName => _endpoint.Uri.NormalizedKey;
+    protected override string ConsumerName => _endpoint.Uri.ToString();
 
     /// <summary>Gets the number of fires completed.</summary>
     public long FireCount { get; private set; }

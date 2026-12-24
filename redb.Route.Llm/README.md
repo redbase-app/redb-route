@@ -657,7 +657,7 @@ llm://<connectionFactoryName>
 | `temperature`, `maxTokens`, `topP` | yes | yes |
 | `systemPromptRef` | yes (header beats it) | yes |
 | `initialBodyRef` | n/a | yes |
-| `conversation` | yes | yes (`header` resolves to none — consumer-born exchanges have no inbound header) |
+| `conversation` | yes | yes (`header` resolves to none — consumer-born exchanges have no inbound header; `property` keys the run by the id of the agent's route) |
 | `stream` | yes. `calls`: every model call streamed inside the engine; tools, conversation, budget and the route transaction as without streaming; pieces to `IAgentObserver.OnDeltaAsync`; `Out.Body` is the final text. `body`: `Out.Body = IAsyncEnumerable<string>` and the agent run, tools included, happens when the body is read; `HttpConsumer` flushes as SSE, `WsConsumer` as one text frame per token; read once, released with the exchange, refused by `RequestBody` and inside `.Transacted()`. `stream=true` is refused | n/a |
 | `schedule` | n/a | required |
 | `maxIterations` | yes | yes |

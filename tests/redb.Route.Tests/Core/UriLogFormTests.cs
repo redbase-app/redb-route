@@ -106,19 +106,20 @@ public class UriLogFormTests(ITestOutputHelper output)
         var capture = new CapturingLoggerProvider();
         using var loggerFactory = LoggerFactory.Create(b => b.AddProvider(capture).SetMinimumLevel(level));
         var longDirect = "direct://" + new string('q', 200) + "?timeout=5000";
+        var wholeQ = new string('q', 200) + "?timeout=5000";
         await using var context = new RouteContext(loggerFactory: loggerFactory);
         context.AddRoutes(r => r.From(longDirect).RouteId("long-route").To("mock:out"));
 
         await context.Start();
 
         var lines = capture.Entries.Where(e => e.Level == LogLevel.Information
-            && (e.Message.StartsWith("Compiled route 'long-route'", StringComparison.Ordinal) || e.Message.StartsWith("Endpoint direct://", StringComparison.Ordinal)))
+            && (e.Message.StartsWith("Compiled route 'long-route'", StringComparison.Ordinal) || e.Message.StartsWith("Endpoint direct:", StringComparison.Ordinal)))
             .Select(e => e.Message).ToList();
         lines.Should().HaveCountGreaterThanOrEqualTo(2);
         foreach (var line in lines)
         {
-            if (whole) line.Should().Contain(longDirect).And.NotContain("chars #");
-            else line.Should().NotContain(longDirect).And.MatchRegex(@"\.\.\. \[\+\d+ chars #[0-9a-f]{8}\]");
+            if (whole) line.Should().Contain(wholeQ).And.NotContain("chars #");
+            else line.Should().NotContain(wholeQ).And.MatchRegex(@"\.\.\. \[\+\d+ chars #[0-9a-f]{8}\]");
         }
     }
 
@@ -131,6 +132,7 @@ public class UriLogFormTests(ITestOutputHelper output)
         using var loggerFactory = LoggerFactory.Create(b => b.AddProvider(capture).SetMinimumLevel(level));
         var longDirect = "direct://" + new string('d', 200);
         var longSeda = "seda://" + new string('s', 200);
+        var wholeDirect = "direct:" + new string('d', 200);
         await using (var context = new RouteContext(loggerFactory: loggerFactory))
         {
             context.AddRoutes(r =>
@@ -149,11 +151,11 @@ public class UriLogFormTests(ITestOutputHelper output)
                 && (e.Message.Contains(" started", StringComparison.Ordinal) || e.Message.Contains(" stopped", StringComparison.Ordinal)))
             .Select(e => e.Message).ToList();
         lines.Should().Contain(l => l.StartsWith("Direct consumer started: ", StringComparison.Ordinal));
-        lines.Should().Contain(l => l.StartsWith("seda://", StringComparison.Ordinal) && l.EndsWith(" started.", StringComparison.Ordinal));
+        lines.Should().Contain(l => l.StartsWith("seda:sss", StringComparison.Ordinal) && l.EndsWith(" started.", StringComparison.Ordinal));
         foreach (var line in lines)
         {
-            if (whole) line.Should().Match(l => l.Contains(longDirect) || l.Contains(longSeda)).And.NotContain("chars #");
-            else line.Should().NotContain(longDirect).And.NotContain(longSeda).And.MatchRegex(@"\.\.\. \[\+\d+ chars #[0-9a-f]{8}\]");
+            if (whole) line.Should().Match(l => l.Contains(wholeDirect) || l.Contains(new string('s', 200))).And.NotContain("chars #");
+            else line.Should().NotContain(wholeDirect).And.NotContain(new string('s', 200)).And.MatchRegex(@"\.\.\. \[\+\d+ chars #[0-9a-f]{8}\]");
         }
     }
 }

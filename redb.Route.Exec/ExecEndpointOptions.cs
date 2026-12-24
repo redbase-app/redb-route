@@ -43,6 +43,7 @@ public sealed class ExecEndpointOptions : EndpointOptions
     /// Comma-separated <c>KEY=VALUE</c> environment overrides. These are added on top of
     /// the host process environment and override any keys with the same name.
     /// </summary>
+    [Sensitive]
     public string? EnvironmentOverrides { get; set; }
 
     /// <summary>

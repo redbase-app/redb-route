@@ -183,7 +183,7 @@ public sealed class RabbitMQProducer : ConnectableProducer
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_options.Exchange} publish", ActivityKind.Producer, "messaging.system", "rabbitmq",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _options.ResolveOption(_options.Exchange, exchange) ?? _options.Exchange,
             operation: "publish");
         if (activity is { IsAllDataRequested: true })

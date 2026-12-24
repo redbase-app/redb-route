@@ -428,7 +428,7 @@ public sealed partial class IbmMqConsumer : IConsumer
         var span = RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{_endpoint.Destination} receive", ActivityKind.Consumer,
-            "messaging.system", "wmq", _endpoint.Uri.NormalizedKey,
+            "messaging.system", "wmq", _endpoint.Uri.MaskedKey,
             mqMsg, ReadProperty,
             destination: _endpoint.Destination, operation: "receive");
 

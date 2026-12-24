@@ -486,7 +486,7 @@ public static partial class ExpressionResolver
 
         // Same per-call-site cache as the one-argument form: the path is constant, the input is not.
         var expression = JsonPathExpressions.GetOrAdd(pathStr, static p => new JsonPathExpression(p));
-        return expression.EvaluateOn<object>(source, fromSource: true);
+        return expression.EvaluateOn<object>(redb.Route.Core.ForwardOnlyBody.Readable(exchange, source), fromSource: true);
     }
 
     /// <summary>Evaluates an xpath() function via AST delegation.</summary>
@@ -711,7 +711,7 @@ public static partial class ExpressionResolver
         // Lenient like the one-argument form on a null body — see Ast_JPathFrom.
         if (source is null) return null;
 
-        return new XPathExpression(pathStr).EvaluateOn<object>(source, fromSource: true);
+        return new XPathExpression(pathStr).EvaluateOn<object>(redb.Route.Core.ForwardOnlyBody.Readable(exchange, source), fromSource: true);
     }
 
     /// <summary>

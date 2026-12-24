@@ -88,12 +88,14 @@ public sealed class RedbCostBudgetStore : ICostBudgetStore
         var redb = Resolve(exchange, out var owned);
         await using var scope = owned;
 
-        // Two passes at most: a row soft-deleted mid-flight (a concurrent ResetAsync —
-        // the documented daily/monthly counter roll) sends the loop back to the
-        // first-write branch, which starts the new period with this delta instead of
-        // throwing it away.
-        for (var attempt = 0; ; attempt++)
+        // A row soft-deleted mid-flight (a concurrent ResetAsync — the documented
+        // daily/monthly counter roll) sends the loop back to the first-write branch,
+        // which starts the new period with this delta instead of throwing it away.
+        // Every pass back means another writer finished a reset or a first write, so
+        // the loop ends when the other writers of the conversation stop.
+        while (true)
         {
+            ct.ThrowIfCancellationRequested();
             // First write happens OUTSIDE the atomic block: the row carries the
             // conversation key in _value_unique, so of two concurrent first writers the
             // per-scheme unique index lets exactly one insert through. The row-lock
@@ -132,10 +134,7 @@ public sealed class RedbCostBudgetStore : ICostBudgetStore
             var updated = await TryIncrementAsync(redb, conversationId, existing?.id, delta).ConfigureAwait(false);
             if (updated is not null) return updated.Value;
 
-            // The row vanished between resolve and increment (concurrent ResetAsync).
-            if (attempt == 1)
-                throw new InvalidOperationException(
-                    $"Cost-budget row for conversation '{conversationId}' keeps disappearing mid-increment.");
+            // The row vanished between resolve and increment (concurrent ResetAsync): start again.
         }
     }
 

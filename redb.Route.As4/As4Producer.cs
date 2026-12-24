@@ -50,7 +50,7 @@ internal sealed class As4Producer : ConnectableProducer
     /// <inheritdoc />
     protected override string ProducerName => _endpoint.PartnerUrl is { } url
         ? $"as4:{EndpointUri.Sanitize(url)}"
-        : EndpointUri.Sanitize(_endpoint.Uri.NormalizedKey);
+        : _endpoint.Uri.MaskedKey;
 
     /// <inheritdoc />
     protected override Task ConnectAsync(CancellationToken ct)
@@ -284,7 +284,7 @@ internal sealed class As4Producer : ConnectableProducer
         // replacing one already there: HttpClient writes none of its own when the header is present.
         using var activity = RouteTelemetryExtensions.StartTransportSpan(
             _endpoint.Context, $"{partner.Name} send", ActivityKind.Client, "messaging.system", "as4",
-            _endpoint.Uri.NormalizedKey, destination: EndpointUri.Sanitize(address), operation: "send");
+            _endpoint.Uri.MaskedKey, destination: EndpointUri.Sanitize(address), operation: "send");
 
         using var request = new HttpRequestMessage(HttpMethod.Post, address) { Content = transmission.Content() };
         RouteTelemetryExtensions.InjectTraceContext(activity, request, static (r, name, value) =>
@@ -454,12 +454,12 @@ internal sealed class As4Producer : ConnectableProducer
         {
             if (partner.Address is not null)
                 throw new InvalidOperationException(
-                    $"AS4 send endpoint {EndpointUri.Sanitize(_endpoint.Uri.NormalizedKey)} gives an address and partner '{partner.Name}' has " +
+                    $"AS4 send endpoint {_endpoint.Uri.MaskedKey} gives an address and partner '{partner.Name}' has " +
                     "one in its Address: give it in one place.");
             return url;
         }
         return partner.Address ?? throw new InvalidOperationException(
-            $"AS4 send endpoint {EndpointUri.Sanitize(_endpoint.Uri.NormalizedKey)} has no address and partner '{partner.Name}' has no Address: " +
+            $"AS4 send endpoint {_endpoint.Uri.MaskedKey} has no address and partner '{partner.Name}' has no Address: " +
             "set the partner's Address, or send to as4s://host[:port]/path.");
     }
 

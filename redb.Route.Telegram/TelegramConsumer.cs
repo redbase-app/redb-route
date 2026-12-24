@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Telegram.Bot;
+using Telegram.Bot.Args;
 using Telegram.Bot.Exceptions;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
@@ -30,6 +31,10 @@ public sealed class TelegramConsumer : DrainableConsumer
     private TelegramBotClient.OnMessageHandler? _onMessageHandler;
     private TelegramBotClient.OnUpdateHandler? _onUpdateHandler;
     private TelegramBotClient.OnErrorHandler? _onErrorHandler;
+    private AsyncEventHandler<ApiResponseEventArgs>? _onApiResponseHandler;
+    private CancellationToken _pollCt;
+    private readonly object _pauseGate = new();
+    private TimeSpan _pause;
 
     private readonly object _handlerLock = new();
     private bool _handlersAttached;
@@ -91,7 +96,9 @@ public sealed class TelegramConsumer : DrainableConsumer
         // TelegramComponent (75s ceiling, covers the ~50s long-poll plus margin). Changing it here
         // would leak into producer sends that share the same client.
 
+        _pollCt = pollCt;
         _onErrorHandler = OnPollingError;
+        _onApiResponseHandler = (_, args, _) => OnApiResponse(args);
 
         _onMessageHandler = async (TgMessage msg, UpdateType type) =>
         {
@@ -151,6 +158,7 @@ public sealed class TelegramConsumer : DrainableConsumer
         _onMessageHandler = null;
         _onUpdateHandler = null;
         _onErrorHandler = null;
+        _onApiResponseHandler = null;
         return Task.CompletedTask;
     }
 
@@ -162,6 +170,7 @@ public sealed class TelegramConsumer : DrainableConsumer
         {
             if (_handlersAttached) return;
             if (_onErrorHandler   is not null) bot.OnError   += _onErrorHandler;
+            if (_onApiResponseHandler is not null) bot.OnApiResponseReceived += _onApiResponseHandler;
             if (_onMessageHandler is not null) bot.OnMessage += _onMessageHandler;
             if (_onUpdateHandler  is not null) bot.OnUpdate  += _onUpdateHandler;
             _handlersAttached = true;
@@ -184,6 +193,7 @@ public sealed class TelegramConsumer : DrainableConsumer
                 if (_onMessageHandler is not null) bot.OnMessage -= _onMessageHandler;
                 if (_onUpdateHandler  is not null) bot.OnUpdate  -= _onUpdateHandler;
                 if (_onErrorHandler   is not null) bot.OnError   -= _onErrorHandler;
+                if (_onApiResponseHandler is not null) bot.OnApiResponseReceived -= _onApiResponseHandler;
             }
             _handlersAttached = false;
         }
@@ -191,11 +201,59 @@ public sealed class TelegramConsumer : DrainableConsumer
 
     /// <summary>
     /// Telegram.Bot polling / handler error callback. Fatal errors (401 revoked token, 409 conflicting
-    /// webhook/second stream) detach the handlers to stop the loop — otherwise Telegram.Bot would retry
-    /// <c>getUpdates</c> with no backoff and produce an API retry-storm plus a log flood. Transient
-    /// errors are logged and left for Telegram.Bot's own retry.
+    /// webhook/second stream) detach the handlers to stop the loop. A transient error of <c>getUpdates</c> is logged
+    /// and then pauses before Telegram.Bot retries: the client waits for this callback, and would otherwise retry at
+    /// once. The pause follows the reconnect schedule (<c>RedbRoute:Reconnect</c>, 1 second growing to 30 by
+    /// default), is at least the <c>retry_after</c> the Bot API asks for, starts over after a <c>getUpdates</c> that is
+    /// answered, and ends when the consumer stops.
     /// </summary>
-    private Task OnPollingError(Exception ex, HandleErrorSource source)
+    private async Task OnPollingError(Exception ex, HandleErrorSource source)
+    {
+        LogPollingError(ex, source);
+        if (source == HandleErrorSource.PollingError && !IsFatal(ex))
+            await PauseBeforeRetry(ex).ConfigureAwait(false);
+    }
+
+    private async Task PauseBeforeRetry(Exception ex)
+    {
+        var pause = NextPause();
+        if (ex is ApiRequestException { Parameters.RetryAfter: > 0 and var retryAfter }
+            && TimeSpan.FromSeconds(retryAfter) > pause)
+            pause = TimeSpan.FromSeconds(retryAfter);
+        try
+        {
+            await Task.Delay(pause, _pollCt).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The consumer stops.
+        }
+    }
+
+    // The schedule's first pause after an answered getUpdates, then grown by each failed one.
+    private TimeSpan NextPause()
+    {
+        var options = ((_endpoint.Component as ComponentBase)?.Context as RouteContext)?.ReconnectOptions
+                      ?? new Configuration.ReconnectOptions();
+        var schedule = options.Schedule;
+        lock (_pauseGate)
+        {
+            _pause = _pause == TimeSpan.Zero ? schedule.First : schedule.Next(_pause);
+            return _pause;
+        }
+    }
+
+    /// <summary>A <c>getUpdates</c> the Bot API answered starts the schedule of the pauses over.</summary>
+    private ValueTask OnApiResponse(ApiResponseEventArgs args)
+    {
+        if (args.ResponseMessage.IsSuccessStatusCode
+            && string.Equals(args.ApiRequestEventArgs.Request.MethodName, "getUpdates", StringComparison.Ordinal))
+            lock (_pauseGate)
+                _pause = TimeSpan.Zero;
+        return ValueTask.CompletedTask;
+    }
+
+    private void LogPollingError(Exception ex, HandleErrorSource source)
     {
         if (IsFatal(ex))
         {
@@ -210,7 +268,6 @@ public sealed class TelegramConsumer : DrainableConsumer
             Logger?.LogError(ex,
                 "Telegram transient polling error ({Source}); Telegram.Bot will retry.", source);
         }
-        return Task.CompletedTask;
     }
 
     private static bool IsFatal(Exception ex) =>
@@ -234,6 +291,8 @@ public sealed class TelegramConsumer : DrainableConsumer
 
     internal Task RaiseErrorForTest(Exception ex, HandleErrorSource source) =>
         OnPollingError(ex, source);
+
+    internal Task ApiResponseForTest(ApiResponseEventArgs args) => OnApiResponse(args).AsTask();
 
     // ── Message handler ───────────────────────────────────────────────────────
 
@@ -340,7 +399,7 @@ public sealed class TelegramConsumer : DrainableConsumer
     private TransportSpan StartReceiveSpan(string name, string destination) =>
         RouteTelemetryExtensions.StartConsumerSpan<object?>(
             (_endpoint.Component as ComponentBase)?.Context,
-            name, ActivityKind.Consumer, "messaging.system", "telegram", _endpoint.Uri.NormalizedKey,
+            name, ActivityKind.Consumer, "messaging.system", "telegram", _endpoint.Uri.MaskedKey,
             null, static (_, _) => null, destination: destination, operation: "receive");
 
     // ── Exchange factories ────────────────────────────────────────────────────

@@ -156,14 +156,14 @@ public class MockProducer : IProducer
     /// <inheritdoc />
     public Task Start(CancellationToken ct = default)
     {
-        _logger?.LogInformation("Mock producer started: {Name}", EndpointUri.ForLog(_endpoint.Uri.NormalizedKey, _logger));
+        _logger?.LogInformation("Mock producer started: {Name}", EndpointUri.ForLog(_endpoint.Uri.ToString(), _logger));
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
     public Task Stop(CancellationToken ct = default)
     {
-        _logger?.LogInformation("Mock producer stopped: {Name}", EndpointUri.ForLog(_endpoint.Uri.NormalizedKey, _logger));
+        _logger?.LogInformation("Mock producer stopped: {Name}", EndpointUri.ForLog(_endpoint.Uri.ToString(), _logger));
         return Task.CompletedTask;
     }
 }

@@ -110,7 +110,6 @@ public sealed partial class S3Builder
     // SSE
     private string? _serverSideEncryption;
     private string? _kmsKeyId;
-    private string? _customerAlgorithm;
     private string? _customerKeyId;
     private string? _customerKeyMD5;
 

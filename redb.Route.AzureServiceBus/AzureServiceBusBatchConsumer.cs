@@ -139,7 +139,7 @@ internal sealed class AzureServiceBusBatchConsumer : IConsumer
             var items = collected.Items;
             using var span = BatchDispatcher<ServiceBusReceivedMessage>.StartSpan(
                 (_endpoint.Component as ComponentBase)?.Context, $"{_endpoint.EntityName} receive", "azureservicebus",
-                _endpoint.Uri.NormalizedKey, _endpoint.EntityName,
+                _endpoint.Uri.MaskedKey, _endpoint.EntityName,
                 items.Select(m => RouteTelemetryExtensions.ExtractTraceContext(m.ApplicationProperties, AzureServiceBusTrace.Read)),
                 items.Count);
 

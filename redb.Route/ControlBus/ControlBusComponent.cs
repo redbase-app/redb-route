@@ -226,7 +226,7 @@ public sealed class ControlBusProducer : IProducer
         using var span = RouteTelemetryExtensions.StartTransportSpan(
             $"controlbus {o.Command}:{o.Action?.ToString() ?? o.Language}",
             ActivityKind.Client, "messaging.system", "controlbus",
-            _endpoint.Uri.NormalizedKey, o.RouteId, o.Action?.ToString());
+            _endpoint.Uri.MaskedKey, o.RouteId, o.Action?.ToString());
 
         if (o.Command == ControlBusCommand.Language)
         {

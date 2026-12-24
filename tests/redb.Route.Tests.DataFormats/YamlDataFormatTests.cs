@@ -20,6 +20,19 @@ public class YamlDataFormatTests
         format.Deserialize<OrderRow>(bytes).Should().Be(Sample);
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("~")]
+    [InlineData("\tacme\t")]
+    public void RoundTrip_AStringThatReadsAsNullOrEndsInATab_StaysTheSameString(string customer)
+    {
+        // YamlDotNet 18.1.1 writes such a string in quotes; before, "null" and "~" came back as null.
+        var format = new YamlDataFormat();
+        var row = new OrderRow { Id = 1, Customer = customer, Amount = 1m };
+
+        format.Deserialize<OrderRow>(format.Serialize(row))!.Customer.Should().Be(customer);
+    }
+
     [Fact]
     public void DynamicTree_HasStringKeys()
     {

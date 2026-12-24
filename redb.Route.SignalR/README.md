@@ -208,6 +208,11 @@ route.AddRoutes(r => r
 
 Client calls `Invoke("Multiply", 21)` → receives `42`.
 
+When the route fails, the client gets `The call '<method>' failed on the server.` and the full error goes to the log:
+the exception text can carry SQL, paths and names of the inside. A `HubException` thrown by the route reaches the
+client with its own text, as in ASP.NET Core; `detailedErrors=true` sends the text of any error, for a hub that only
+trusted clients call.
+
 ---
 
 ## Group Management
@@ -273,6 +278,11 @@ Target audiences for server-mode producer:
 | `Group` | `redbSignalR.Group = "name"` | Send to a specific group |
 | `User` | `redbSignalR.TargetUser = "userId"` | Send to a specific user |
 | `Connection` | `redbSignalR.TargetConnection = "connId"` | Send to a specific connection |
+
+A target the producer cannot resolve is refused, and the message goes to nobody: `Group` without a group (header or
+`targetGroup`), `User` without `redbSignalR.TargetUser`, `Connection` without `redbSignalR.TargetConnection`, or a
+target name outside the four above. The error names what is missing. An unknown `targetType` written on the URI is
+refused when the endpoint is created.
 
 ```csharp
 // Broadcast to a specific group
@@ -429,6 +439,7 @@ hosting the route context, so anything the hub needs must be registered here.
 | `mode` | enum | `Client` | Producer mode: `Client` or `Server` |
 | `method` | string | `null` | Hub method to invoke/filter |
 | `inOut` | bool | `false` | Request-response exchange pattern |
+| `detailedErrors` | bool | `false` | Consumer: send the text of a route error to the client instead of a general text |
 | `bridge` | bool | `true` | Route through bridge hub (client mode). `false` = direct method calls |
 | `transport` | enum | `WebSockets` | `WebSockets`, `ServerSentEvents`, `LongPolling` |
 | `messagePack` | bool | `false` | Register the MessagePack protocol beside JSON (JSON stays the base, so existing clients keep working) |

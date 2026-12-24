@@ -93,15 +93,13 @@ internal sealed class MqttConsumer : PushConsumer
         var factory = _endpoint.MqttComponent.ClientFactory ?? new DefaultMqttClientFactory();
         try
         {
-            _client = await factory.CreateConnectedClientAsync(ResolveBrokerOptions(), _options.ClientId, ct)
-                .ConfigureAwait(false);
+            // The handler is on before the connect: a kept session sends what it holds right after it.
+            _client = await factory.CreateConnectedClientAsync(ResolveBrokerOptions(), _options.ClientId,
+                OnMessageReceived, ct).ConfigureAwait(false);
             _supervisor = SuperviseConnection($"{ConsumerName} consumer connection");
             _client.DisconnectedAsync += OnDisconnected;
 
             await _client.SubscribeAsync(BuildSubscribeOptions(), ct).ConfigureAwait(false);
-
-            // Attach handler AFTER subscribe to avoid receiving unrelated events on shared client
-            _client.ApplicationMessageReceivedAsync += OnMessageReceived;
         }
         catch (Exception ex)
         {
@@ -219,6 +217,9 @@ internal sealed class MqttConsumer : PushConsumer
 
     private async Task DispatchAndSettleAsync(MqttApplicationMessageReceivedEventArgs args, int connection)
     {
+        // In work until it is settled, not only until the route ends: a stop disconnects after the drain, and a
+        // connection closed under an acknowledgement makes the broker send a processed message again.
+        using var inWork = TrackInflight();
         using var span = StartReceiveSpan(args.ApplicationMessage);
         var dispatch = await DispatchAsync(() => CreateExchange(args.ApplicationMessage), span).ConfigureAwait(false);
         switch (dispatch.Outcome)
@@ -480,7 +481,7 @@ internal sealed class MqttConsumer : PushConsumer
         return RouteTelemetryExtensions.StartConsumerSpan(
             (_endpoint.Component as ComponentBase)?.Context,
             $"{message.Topic} receive", ActivityKind.Consumer, "messaging.system", "mqtt",
-            _endpoint.Uri.NormalizedKey, message, read,
+            _endpoint.Uri.MaskedKey, message, read,
             destination: message.Topic, operation: "receive");
     }
 

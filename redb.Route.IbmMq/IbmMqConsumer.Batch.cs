@@ -66,7 +66,7 @@ public sealed partial class IbmMqConsumer
             var items = collected.Items;
             using var span = BatchDispatcher<MQMessage>.StartSpan(
                 (_endpoint.Component as ComponentBase)?.Context, $"{_endpoint.Destination} receive", "wmq",
-                _endpoint.Uri.NormalizedKey, _endpoint.Destination,
+                _endpoint.Uri.MaskedKey, _endpoint.Destination,
                 items.Select(m => RouteTelemetryExtensions.ExtractTraceContext(m, ReadProperty)), items.Count);
 
             _drain.Increment();

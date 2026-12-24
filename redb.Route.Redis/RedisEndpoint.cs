@@ -79,20 +79,28 @@ public sealed class RedisEndpoint : EndpointBase<RedisEndpointOptions>, IDisposa
         return new RedisConsumer(this, processor, Options);
     }
 
-    /// <summary>Gets or creates a shared <see cref="IConnectionMultiplexer"/>.</summary>
+    /// <summary>Opens a multiplexer; replaced by tests.</summary>
+    internal Func<ConfigurationOptions, Task<IConnectionMultiplexer>> Connect { get; set; } =
+        static async config => await ConnectionMultiplexer.ConnectAsync(config).ConfigureAwait(false);
+
+    /// <summary>
+    /// Gets or creates the endpoint's one <see cref="IConnectionMultiplexer"/>. A multiplexer that is not connected is
+    /// kept: it reconnects by itself. Replacing it left the old one open and reconnecting, one more on every start
+    /// attempt of a consumer while Redis was down.
+    /// </summary>
     internal async Task<IConnectionMultiplexer> GetOrCreateConnectionAsync(CancellationToken ct = default)
     {
-        if (_connection is { IsConnected: true })
+        if (_connection is not null)
             return _connection;
 
         await _connectionLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_connection is { IsConnected: true })
+            if (_connection is not null)
                 return _connection;
 
             var config = BuildConfiguration();
-            _connection = await ConnectionMultiplexer.ConnectAsync(config).ConfigureAwait(false);
+            _connection = await Connect(config).ConfigureAwait(false);
 
             _connection.ConnectionFailed += (_, args) =>
                 Logger?.LogError("Redis connection failed: {EndPoint} - {FailureType}", args.EndPoint, args.FailureType);

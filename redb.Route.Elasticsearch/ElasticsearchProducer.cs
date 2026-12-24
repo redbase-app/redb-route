@@ -64,7 +64,7 @@ internal sealed class ElasticsearchProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"es {operation}", ActivityKind.Client,
             "db.system", "elasticsearch",
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: _endpoint.IndexName,
             operation: operation.ToString());
 
@@ -129,7 +129,7 @@ internal sealed class ElasticsearchProducer : ConnectableProducer
     {
         var index = ResolveIndex(exchange);
         var documentId = ResolveDocumentId(exchange);
-        var body = ResolveBodyAsJsonObject(exchange);
+        var body = await ReadBodyAsJsonObjectAsync(exchange, ct).ConfigureAwait(false);
 
         var response = await _client!.IndexAsync(body, r =>
         {
@@ -262,7 +262,7 @@ internal sealed class ElasticsearchProducer : ConnectableProducer
     {
         var index = ResolveIndex(exchange);
         var documentId = RequireDocumentId(exchange, "UPDATE");
-        var body = ResolveBodyAsJsonObject(exchange);
+        var body = await ReadBodyAsJsonObjectAsync(exchange, ct).ConfigureAwait(false);
 
         var response = await _client!.UpdateAsync<JsonObject, JsonObject>(
             index, documentId, r =>
@@ -483,6 +483,13 @@ internal sealed class ElasticsearchProducer : ConnectableProducer
             !string.IsNullOrEmpty(val))
             return val;
         return defaultValue;
+    }
+
+    /// <summary>The body as the document to send, a forward-only stream read asynchronously first.</summary>
+    internal static async Task<JsonObject> ReadBodyAsJsonObjectAsync(IExchange exchange, CancellationToken ct)
+    {
+        await ForwardOnlyBody.BufferAsync(exchange, ct).ConfigureAwait(false);
+        return ResolveBodyAsJsonObject(exchange);
     }
 
     private static JsonObject ResolveBodyAsJsonObject(IExchange exchange)

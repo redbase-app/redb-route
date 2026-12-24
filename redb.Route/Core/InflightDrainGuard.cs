@@ -40,7 +40,8 @@ public sealed class InflightDrainGuard : IDisposable
 
     /// <summary>
     /// Drains in-flight exchanges and force-cancels if drain times out.
-    /// Call in consumer Stop() after stopping acceptance of new work.
+    /// Call in consumer Stop() after stopping acceptance of new work. A callback the route put on the processing token
+    /// that throws on the force-cancel is logged as a warning and does not cut the stop short.
     /// </summary>
     public async Task DrainAsync(CancellationToken ct, ILogger? logger = null, string? consumerName = null)
     {
@@ -54,7 +55,18 @@ public sealed class InflightDrainGuard : IDisposable
             if (!drained && _processingCts != null)
             {
                 logger?.LogWarning("[{Consumer}] Force-cancelling in-flight processing.", consumerName);
-                await _processingCts.CancelAsync().ConfigureAwait(false);
+                try
+                {
+                    await _processingCts.CancelAsync().ConfigureAwait(false);
+                }
+                catch (AggregateException ex)
+                {
+                    // The exchanges are cancelled all the same; what failed is the route's own reaction to it, and the
+                    // consumer still has its listener, connections and sessions to release.
+                    logger?.LogWarning(ex,
+                        "[{Consumer}] A callback on the processing token failed when the stop cancelled it; the stop goes on.",
+                        consumerName);
+                }
             }
         }
     }

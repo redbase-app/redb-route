@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using redb.Route.Abstractions;
 using redb.Route.Core;
+using redb.Route.Serialization;
 using redb.Route.Telemetry;
 using SysHttpMethod = System.Net.Http.HttpMethod;
 
@@ -88,7 +89,7 @@ public class HttpProducer : ConnectableProducer
             (_endpoint.Component as ComponentBase)?.Context,
             $"HTTP {method.Method}", ActivityKind.Client,
             "http.method", method.Method,
-            _endpoint.Uri.NormalizedKey,
+            _endpoint.Uri.MaskedKey,
             destination: url);
 
         using var request = new HttpRequestMessage(method, url);
@@ -126,6 +127,10 @@ public class HttpProducer : ConnectableProducer
             r.Headers.Remove(name);
             r.Headers.TryAddWithoutValidation(name, value);
         });
+
+        // What this request authenticates with, an expression already resolved; a redirect may take it off the request.
+        var authorization = request.Headers.Authorization ?? _httpClient!.DefaultRequestHeaders.Authorization;
+        var sentCredential = authorization?.Parameter ?? authorization?.Scheme;
 
         HttpResponseMessage response;
         try
@@ -166,8 +171,8 @@ public class HttpProducer : ConnectableProducer
 
             if (_options.ThrowOnError && !response.IsSuccessStatusCode)
             {
+                var body = ErrorBody(exchange, response, sentCredential);
                 response.Dispose();
-                var body = exchange.HasOut ? exchange.Out!.Body?.ToString() : null;
                 throw new HttpRequestException(
                     $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}: {body}",
                     inner: null,
@@ -184,7 +189,7 @@ public class HttpProducer : ConnectableProducer
                 // Throw on error if configured
                 if (_options.ThrowOnError && !response.IsSuccessStatusCode)
                 {
-                    var body = exchange.HasOut ? exchange.Out!.Body?.ToString() : null;
+                    var body = ErrorBody(exchange, response, sentCredential);
                     throw new HttpRequestException(
                         $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}: {body}",
                         inner: null,
@@ -193,6 +198,14 @@ public class HttpProducer : ConnectableProducer
             }
         }
     }
+
+    /// <summary>
+    /// The reply body for the message of a failed call: text in the charset of the reply, cut and masked; a binary body
+    /// as its size; a streamed body not read (<see cref="ErrorBodyText"/>).
+    /// </summary>
+    private string ErrorBody(IExchange exchange, HttpResponseMessage response, string? sentCredential) =>
+        ErrorBodyText.Of(exchange.HasOut ? exchange.Out!.Body : null, response.Content.Headers.ContentType?.ToString(),
+            (text, isWhole) => _endpoint.MaskedBody(text, isWhole, sentCredential));
 
     private string ResolveUrl(IExchange exchange)
     {

@@ -197,4 +197,52 @@ public class SignalRServerProducerTests : IAsyncLifetime
         var act = async () => await producer.Start();
         act.Should().ThrowAsync<InvalidOperationException>();
     }
+
+    // ── A target that cannot be resolved is refused, never sent to everyone ──
+
+    [Theory]
+    [InlineData("Group", SignalRHeaders.Group)]
+    [InlineData("User", SignalRHeaders.TargetUser)]
+    [InlineData("Connection", SignalRHeaders.TargetConnection)]
+    public async Task ServerMode_TargetWithoutItsHeader_IsRefused_AndNobodyReceives(string target, string missingHeader)
+    {
+        var (_, producer) = await CreateServerPair();
+        var received = await ListenAsync("Secret");
+
+        var exchange = new Exchange(new Message("for one recipient"));
+        exchange.In.Headers[SignalRHeaders.Method] = "Secret";
+        exchange.In.Headers[SignalRHeaders.Target] = target;
+
+        var act = async () => await producer.Process(exchange);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain(missingHeader);
+        await Task.Delay(300);
+        lock (received) received.Should().BeEmpty("a message for one recipient must not reach every client");
+    }
+
+    [Fact]
+    public async Task ServerMode_UnknownTarget_IsRefused_AndNobodyReceives()
+    {
+        var (_, producer) = await CreateServerPair();
+        var received = await ListenAsync("Secret");
+
+        var exchange = new Exchange(new Message("for one recipient"));
+        exchange.In.Headers[SignalRHeaders.Method] = "Secret";
+        exchange.In.Headers[SignalRHeaders.Target] = "Grup";
+
+        var act = async () => await producer.Process(exchange);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("Grup");
+        await Task.Delay(300);
+        lock (received) received.Should().BeEmpty("an unknown target must not fall back to every client");
+    }
+
+    private async Task<List<string>> ListenAsync(string method)
+    {
+        var received = new List<string>();
+        var client = await ConnectClient();
+        client.On<string>(method, msg => { lock (received) received.Add(msg); });
+        await Task.Delay(100);
+        return received;
+    }
 }

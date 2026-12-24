@@ -14,6 +14,8 @@ namespace redb.Route.Expressions;
 /// <remarks>
 /// Accepts JSON text, <c>byte[]</c>, <see cref="Stream"/>, a System.Text.Json tree (<see cref="JsonNode"/>,
 /// <see cref="JsonElement"/>, <see cref="JsonDocument"/>) or a POCO (serialized with its C# member names).
+/// A body stream that cannot seek is read into memory once and its bytes become the body, so the next step still has
+/// the document; put <c>.StreamCaching()</c> first for a large one.
 /// JSON text may contain comments and trailing commas. Results convert to the requested type the way
 /// they always did: a scalar to <typeparamref name="T"/>, an array to a typed CLR array / list, an object
 /// to a POCO or dictionary, anything to <c>string</c> as its text (compact JSON for arrays and objects,
@@ -134,30 +136,25 @@ internal static class JsonPathValues
         JsonElement element => JsonSerializer.SerializeToNode(element),
         JsonDocument document => JsonSerializer.SerializeToNode(document.RootElement),
         string text => JsonNode.Parse(text, documentOptions: lenient),
-        byte[] bytes => JsonNode.Parse(bytes, documentOptions: lenient),
+        byte[] bytes => JsonNode.Parse(JsonBytes.Utf8(bytes).Span, documentOptions: lenient),
         Stream stream => ParseStream(stream, lenient),
         _ => JsonSerializer.SerializeToNode(body, pocoOptions),
     };
 
     /// <summary>
-    /// A stream body is read from its current position and left there afterwards, so a second
-    /// expression on the same exchange (or a redelivery) sees the same JSON. A stream that cannot seek
-    /// is consumed — there is nothing to restore.
+    /// A stream body is read from its current position and left there afterwards (UTF-8, or UTF-16 / UTF-32 by its byte order mark, see <see cref="JsonBytes"/>), so a second
+    /// expression on the same exchange (or a redelivery) sees the same JSON. A body that cannot
+    /// seek arrives here as its bytes (<see cref="redb.Route.Core.ForwardOnlyBody"/>); one from elsewhere that cannot
+    /// is read to its end.
     /// </summary>
     private static JsonNode? ParseStream(Stream stream, JsonDocumentOptions lenient)
     {
-        if (!stream.CanSeek)
-            return JsonNode.Parse(stream, documentOptions: lenient);
+        if (stream.CanSeek)
+            return JsonNode.Parse(JsonBytes.Utf8(stream).Span, documentOptions: lenient);
 
-        var position = stream.Position;
-        try
-        {
-            return JsonNode.Parse(stream, documentOptions: lenient);
-        }
-        finally
-        {
-            stream.Position = position;
-        }
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return JsonNode.Parse(JsonBytes.Utf8(copy.ToArray()).Span, documentOptions: lenient);
     }
 
     /// <summary>A singular path: one node or nothing (the old <c>SelectToken</c> branch).</summary>

@@ -129,7 +129,7 @@ public class VmEndpoint : EndpointBase<VmEndpointOptions>
         var written = EndpointOptions.WrittenForOtherRole(Options.GetType(), Uri, EndpointRole.Consumer);
         if (written.Count > 0)
             throw new InvalidOperationException(
-                $"vm consumer '{EndpointUri.Sanitize(Uri.NormalizedKey)}' sets {string.Join(", ", written)}, which " +
+                $"vm consumer '{Uri.MaskedKey}' sets {string.Join(", ", written)}, which " +
                 "applies to the sending side (.To); a consumer has nothing to filter. Move it to the producer URI.");
         return new VmConsumer(this, processor, Options);
     }

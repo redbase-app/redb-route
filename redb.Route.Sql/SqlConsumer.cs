@@ -770,7 +770,7 @@ internal sealed class SqlConsumer : DrainableConsumer
     /// </summary>
     private TransportSpan StartReceiveSpan() => RouteTelemetryExtensions.StartConsumerSpan<object?>(
         (_endpoint.Component as ComponentBase)?.Context,
-        "sql.receive", ActivityKind.Consumer, "db.system", _endpoint.Component.Scheme, _endpoint.Uri.NormalizedKey,
+        "sql.receive", ActivityKind.Consumer, "db.system", _endpoint.Component.Scheme, _endpoint.Uri.MaskedKey,
         null, static (_, _) => null);
 
     /// <summary>Marks the span failed when the exchange failed; our own stop (the poll's token) is not a failure.</summary>

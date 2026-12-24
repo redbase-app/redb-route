@@ -61,7 +61,7 @@ internal sealed partial class SqsConsumer
             var items = collected.Items;
             using var span = BatchDispatcher<SqsMessage>.StartSpan(
                 (_endpoint.Component as ComponentBase)?.Context, $"{_endpoint.QueueName} receive", "sqs",
-                _endpoint.Uri.NormalizedKey, _endpoint.QueueName,
+                _endpoint.Uri.MaskedKey, _endpoint.QueueName,
                 items.Select(m => RouteTelemetryExtensions.ExtractTraceContext(m.MessageAttributes,
                     static (attrs, name) => attrs is not null && attrs.TryGetValue(name, out var value) ? value.StringValue : null)),
                 items.Count);

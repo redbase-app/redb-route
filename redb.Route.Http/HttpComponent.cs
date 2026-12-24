@@ -321,7 +321,7 @@ public class HttpEndpoint : EndpointBase<HttpEndpointOptions>
             return;
 
         throw new InvalidOperationException(
-            $"http producer '{EndpointUri.Sanitize(Uri.NormalizedKey)}' sets {string.Join(", ", written)}: these options " +
+            $"http producer '{Uri.MaskedKey}' sets {string.Join(", ", written)}: these options " +
             "tell a consumer which callers to accept, and a producer checks nobody. For the credentials a producer sends, " +
             "use authScheme with username/password or authToken.");
     }
@@ -342,7 +342,7 @@ public class HttpEndpoint : EndpointBase<HttpEndpointOptions>
             return;
 
         throw new InvalidOperationException(
-            $"http consumer '{EndpointUri.Sanitize(Uri.NormalizedKey)}' sets {string.Join(", ", written)}, but an " +
+            $"http consumer '{Uri.MaskedKey}' sets {string.Join(", ", written)}, but an " +
             "http: consumer does not check callers with them — these options are what a producer sends. As written the endpoint " +
             "would accept every caller while looking protected. To check callers, use inboundAuth=basic with " +
             "inboundUsername/inboundPassword, or inboundAuth=bearer with tokenValidator=#name.");

@@ -125,7 +125,7 @@ The consumer polls an Elasticsearch index and delivers each document as an excha
 .From(Es.Index("events")
     .Nodes("http://localhost:9200")
     .Query("""{"range":{"timestamp":{"gte":"now-1h"}}}""")
-    .Sort("timestamp:asc,_id:asc")
+    .Sort("timestamp:asc,eventId:asc")   // eventId: a keyword field unique per document
     .Size(200)
     .SourceIncludes("title,body,timestamp")
     .DeleteAfterRead()
@@ -136,6 +136,20 @@ The consumer polls an Elasticsearch index and delivers each document as an excha
 
 - **`search_after`** (default) — stateful cursor-based pagination using sort values from the last hit. Efficient for deep pagination.  
 - **Scroll API** — enabled when `scrollTimeout` is set (e.g., `scrollTimeout=1m`). Legacy approach, deprecated in ES 8.x.
+
+**Set `sort` on a consumer that does not delete what it reads.** Without `sort` the consumer orders by `_doc`, the
+internal document number, which is not stable: it differs between replicas and changes when segments merge and when a
+node restarts, so the `search_after` cursor can skip documents or read them again. Sort by a field whose value is unique
+per document, or by a time field followed by such a field as the tie-breaker (a keyword field of your own: Elasticsearch 8
+refuses to sort by `_id` by default). The cursor takes the documents strictly after the last sort values, so documents
+that share all their sort values across a page boundary are skipped. The cursor is kept in memory: after a restart the
+consumer reads the index from the start. For example:
+
+```csharp
+.From(Es.Index("events")
+    .Nodes("http://localhost:9200")
+    .Sort("timestamp:asc,eventId:asc"))   // eventId: a keyword field unique per document
+```
 
 ### Delete After Read
 
