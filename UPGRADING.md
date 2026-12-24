@@ -16,6 +16,42 @@ consumer. A text meant for the client goes through when the route throws a `HubE
 .Process(ex => throw new HubException("Quota exceeded for today"))
 ```
 
+### TCP and WebSocket: limits on message size and send time close a connection
+
+Up to 4.8.1 there was no limit on the size of a message or on the time a send to a WebSocket client takes. Now there are
+four limits. They are on by default, and a connection that passes one is closed:
+
+| Option | Default | What happens over it | No limit |
+|---|---|---|---|
+| TCP `maxFrameSize` (`framing=LengthPrefixed`) | 32 MB (33554432) | the connection is closed | `maxFrameSize=0` |
+| TCP `maxLineLength` (`framing=TextLine`) | 1 MB (1048576) | the connection is closed | `maxLineLength=0` |
+| WebSocket `maxMessageSize` | 32 MB (33554432) | the connection is closed with status 1009 | `maxMessageSize=0` |
+| WebSocket `sendTimeout` (server) | 30 seconds (30000) for one message to one client | the client is disconnected | `sendTimeout=0` |
+
+The three size limits are in bytes, `sendTimeout` is in milliseconds. The size limits hold for the messages a consumer
+reads and for the reply a producer reads with `inOut=true`. When a reply is over the limit, the send fails, and the
+producer opens a new connection for the next send. The log line or the error names the option.
+
+What to do:
+
+- a consumer that receives larger messages: set the option on the consumer to the largest size you expect;
+- a producer with `inOut=true` that receives larger replies: set the option on the producer;
+- WebSocket clients that read slowly: raise `sendTimeout` on the consumer.
+
+```text
+tcp://0.0.0.0:9100?framing=LengthPrefixed&maxFrameSize=134217728
+```
+
+### SignalR: a producer with a target it cannot resolve fails
+
+A server-mode SignalR producer with `targetType` `Group`, `User` or `Connection` needs a group, a user or a connection
+to send to. When it had none, versions up to 4.8.1 sent the message to all connected clients; the same happened with an
+unknown `targetType`. Now the message goes to nobody and the send fails; the error names what is missing. An unknown
+`targetType` written in the address stops the route at start.
+
+What to do: set the target before the step, in the header `redbSignalR.Group` (or `targetGroup` on the endpoint),
+`redbSignalR.TargetUser` or `redbSignalR.TargetConnection`. A route that meant all clients says `targetType=All`.
+
 ## 4.8.0
 
 ### An agent without `AddRedbLlmStorage` deduplicates tool calls in the process
